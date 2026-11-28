@@ -13,7 +13,7 @@ import { ThemeCustomizerSheet } from '@/components/layout/ThemeCustomizerSheet'
 export function LoginPage() {
   const navigate = useNavigate()
   const setAuth = useAuthStore((s) => s.setAuth)
-  const [username, setUsername] = useState('admin')
+  const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [themeOpen, setThemeOpen] = useState(false)
@@ -56,7 +56,7 @@ export function LoginPage() {
           </div>
           <CardTitle className="text-2xl font-bold tracking-tight">CyberLens 网瞳</CardTitle>
           <CardDescription>
-            多源网络空间测绘聚合查询平台 · 360 Quake v3 &amp; ZoomEye v2
+            多源网络空间测绘聚合查询平台 · 360 Quake v3 · ZoomEye v2 · FOFA v1
           </CardDescription>
         </CardHeader>
 
@@ -97,13 +97,6 @@ export function LoginPage() {
             <Button type="submit" className="w-full" disabled={loading}>
               {loading ? '正在验证身份...' : '登录平台'}
             </Button>
-
-            <div className="rounded-lg border border-dashed bg-muted/30 p-3 text-center text-xs text-muted-foreground">
-              首次启动默认管理员：<span className="font-mono text-foreground">admin</span> /{' '}
-              <span className="font-mono text-foreground">CyberLens@2026</span>
-              <br />
-              （登录后请在左下角及时修改密码并创建团队成员账号）
-            </div>
           </form>
         </CardContent>
       </Card>
