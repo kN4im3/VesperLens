@@ -1,0 +1,194 @@
+package model
+
+import "time"
+
+type Role string
+
+const (
+	RoleAdmin   Role = "admin"
+	RoleAnalyst Role = "analyst"
+	RoleViewer  Role = "viewer"
+)
+
+func (r Role) IsValid() bool {
+	return r == RoleAdmin || r == RoleAnalyst || r == RoleViewer
+}
+
+type User struct {
+	ID              uint       `gorm:"primaryKey" json:"id"`
+	Username        string     `gorm:"uniqueIndex;size:64;not null" json:"username"`
+	DisplayName     string     `gorm:"size:128" json:"display_name"`
+	Email           string     `gorm:"size:128" json:"email"`
+	PasswordHash    string     `gorm:"size:255;not null" json:"-"`
+	Role            Role       `gorm:"size:20;not null;default:'viewer'" json:"role"`
+	Active          bool       `gorm:"not null;default:true" json:"active"`
+	DailyQueryLimit int        `gorm:"not null;default:0" json:"daily_query_limit"` // 0 = unlimited
+	LastLoginAt     *time.Time `json:"last_login_at"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+}
+
+type ProviderConfig struct {
+	ID           uint      `gorm:"primaryKey" json:"id"`
+	Name         string    `gorm:"uniqueIndex;size:32;not null" json:"name"` // quake, zoomeye, fofa
+	DisplayName  string    `gorm:"size:64;not null" json:"display_name"`
+	BaseURL      string    `gorm:"size:255;not null" json:"base_url"`
+	APIKeyEnc    string    `gorm:"type:text" json:"-"` // encrypted single or newline-separated key pool
+	APIKeyMasked string    `gorm:"size:255" json:"api_key_masked"`
+	HasKey       bool      `gorm:"-" json:"has_key"`
+	KeyCount     int       `gorm:"-" json:"key_count"`
+	Enabled      bool      `gorm:"not null;default:false" json:"enabled"`
+	TimeoutSec   int       `gorm:"not null;default:20" json:"timeout_sec"`
+	Description  string    `gorm:"size:255" json:"description"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+type QueryCache struct {
+	ID           uint      `gorm:"primaryKey"`
+	CacheKey     string    `gorm:"uniqueIndex;size:128;not null"`
+	Provider     string    `gorm:"index;size:32;not null"`
+	Query        string    `gorm:"type:text;not null"`
+	ResponseJSON string    `gorm:"type:text;not null"`
+	ExpiresAt    time.Time `gorm:"index;not null"`
+	CreatedAt    time.Time
+}
+
+type QueryHistory struct {
+	ID         uint      `gorm:"primaryKey" json:"id"`
+	UserID     uint      `gorm:"index;not null" json:"user_id"`
+	Username   string    `gorm:"size:64" json:"username"`
+	Mode       string    `gorm:"size:20;not null" json:"mode"` // single, aggregate, batch, export
+	Providers  string    `gorm:"size:128;not null" json:"providers"`
+	Query      string    `gorm:"type:text;not null" json:"query"`
+	Page       int       `json:"page"`
+	PageSize   int       `json:"page_size"`
+	Total      int64     `json:"total"`
+	ResultCnt  int       `json:"result_count"`
+	FromCache  bool      `json:"from_cache"`
+	DurationMs int64     `json:"duration_ms"`
+	Status     string    `gorm:"size:20;not null" json:"status"` // success, error
+	ErrorMsg   string    `gorm:"type:text" json:"error_msg,omitempty"`
+	CreatedAt  time.Time `gorm:"index" json:"created_at"`
+}
+
+type SavedQuery struct {
+	ID          uint      `gorm:"primaryKey" json:"id"`
+	UserID      uint      `gorm:"index;not null" json:"user_id"`
+	Username    string    `gorm:"size:64" json:"username"`
+	Name        string    `gorm:"size:128;not null" json:"name"`
+	Provider    string    `gorm:"size:32;not null" json:"provider"` // quake, zoomeye, fofa, aggregate
+	Query       string    `gorm:"type:text;not null" json:"query"`
+	Tags        string    `gorm:"size:255" json:"tags"`
+	Description string    `gorm:"size:255" json:"description"`
+	IsShared    bool      `gorm:"not null;default:false" json:"is_shared"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type SystemSetting struct {
+	Key       string    `gorm:"primaryKey;size:64" json:"key"`
+	Value     string    `gorm:"type:text" json:"value"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+type AuditLog struct {
+	ID        uint      `gorm:"primaryKey" json:"id"`
+	UserID    uint      `gorm:"index" json:"user_id"`
+	Username  string    `gorm:"size:64" json:"username"`
+	Action    string    `gorm:"index;size:64;not null" json:"action"`
+	Target    string    `gorm:"size:128" json:"target"`
+	Detail    string    `gorm:"type:text" json:"detail"`
+	IP        string    `gorm:"size:64" json:"ip"`
+	CreatedAt time.Time `gorm:"index" json:"created_at"`
+}
+
+// Project represents a team asset workspace/ledger.
+type Project struct {
+	ID          uint      `gorm:"primaryKey" json:"id"`
+	Name        string    `gorm:"size:128;not null" json:"name"`
+	Description string    `gorm:"type:text" json:"description"`
+	OwnerID     uint      `gorm:"index;not null" json:"owner_id"`
+	OwnerName   string    `gorm:"size:64" json:"owner_name"`
+	AssetCount  int64     `gorm:"-" json:"asset_count"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type ProjectAsset struct {
+	ID        uint      `gorm:"primaryKey" json:"id"`
+	ProjectID uint      `gorm:"index;not null;uniqueIndex:idx_proj_asset_key" json:"project_id"`
+	AssetKey  string    `gorm:"size:255;not null;uniqueIndex:idx_proj_asset_key" json:"asset_key"`
+	IP        string    `gorm:"index;size:64" json:"ip"`
+	Port      int       `json:"port"`
+	Domain    string    `gorm:"size:255" json:"domain"`
+	URL       string    `gorm:"size:512" json:"url"`
+	Title     string    `gorm:"size:512" json:"title"`
+	Service   string    `gorm:"size:64" json:"service"`
+	Product   string    `gorm:"size:128" json:"product"`
+	Country   string    `gorm:"size:64" json:"country"`
+	City      string    `gorm:"size:64" json:"city"`
+	Sources   string    `gorm:"size:64" json:"sources"`
+	Status    string    `gorm:"size:32;not null;default:'pending'" json:"status"` // pending, critical, resolved, ignored
+	Tags      string    `gorm:"size:255" json:"tags"`
+	Notes     string    `gorm:"type:text" json:"notes"`
+	AssetJSON string    `gorm:"type:text" json:"-"`
+	AddedBy   string    `gorm:"size:64" json:"added_by"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// ExportTask tracks background multi-page fetching & Excel/CSV/JSON export jobs.
+type ExportTask struct {
+	ID            uint       `gorm:"primaryKey" json:"id"`
+	UserID        uint       `gorm:"index;not null" json:"user_id"`
+	Username      string     `gorm:"size:64" json:"username"`
+	Provider      string     `gorm:"size:64;not null" json:"provider"`
+	Query         string     `gorm:"type:text;not null" json:"query"`
+	Format        string     `gorm:"size:16;not null" json:"format"` // xlsx, csv, json
+	TargetCount   int        `json:"target_count"`
+	FetchedCount  int        `json:"fetched_count"`
+	EstimatedCost int        `json:"estimated_cost"`
+	Status        string     `gorm:"size:20;not null;default:'pending'" json:"status"` // pending, running, completed, failed
+	FilePath      string     `gorm:"size:512" json:"-"`
+	FileName      string     `gorm:"size:255" json:"file_name"`
+	ErrorMsg      string     `gorm:"type:text" json:"error_msg,omitempty"`
+	CreatedAt     time.Time  `gorm:"index" json:"created_at"`
+	FinishedAt    *time.Time `json:"finished_at"`
+}
+
+// MonitorTask tracks scheduled asset discovery & change alerts.
+type MonitorTask struct {
+	ID               uint       `gorm:"primaryKey" json:"id"`
+	UserID           uint       `gorm:"index;not null" json:"user_id"`
+	Username         string     `gorm:"size:64" json:"username"`
+	Name             string     `gorm:"size:128;not null" json:"name"`
+	Provider         string     `gorm:"size:32;not null" json:"provider"` // quake, zoomeye, fofa
+	Query            string     `gorm:"type:text;not null" json:"query"`
+	IntervalMinutes  int        `gorm:"not null;default:1440" json:"interval_minutes"`
+	PageSize         int        `gorm:"not null;default:50" json:"page_size"`
+	WebhookURL       string     `gorm:"size:512" json:"webhook_url"`
+	WebhookType      string     `gorm:"size:32;not null;default:'generic'" json:"webhook_type"` // generic, feishu, dingtalk, wecom
+	Enabled          bool       `gorm:"not null;default:true" json:"enabled"`
+	LastRunAt        *time.Time `json:"last_run_at"`
+	NextRunAt        *time.Time `gorm:"index" json:"next_run_at"`
+	LastTotal        int64      `json:"last_total"`
+	LastStatus       string     `gorm:"size:20" json:"last_status"`
+	LastError        string     `gorm:"type:text" json:"last_error,omitempty"`
+	SnapshotKeysJSON string     `gorm:"type:text" json:"-"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
+}
+
+type MonitorAlert struct {
+	ID            uint      `gorm:"primaryKey" json:"id"`
+	MonitorTaskID uint      `gorm:"index;not null" json:"monitor_task_id"`
+	MonitorName   string    `gorm:"size:128" json:"monitor_name"`
+	Provider      string    `gorm:"size:32" json:"provider"`
+	Query         string    `gorm:"type:text" json:"query"`
+	NewCount      int       `json:"new_count"`
+	TotalCount    int64     `json:"total_count"`
+	NewAssetsJSON string    `gorm:"type:text" json:"new_assets_json"`
+	Notified      bool      `json:"notified"`
+	NotifyError   string    `gorm:"type:text" json:"notify_error,omitempty"`
+	CreatedAt     time.Time `gorm:"index" json:"created_at"`
+}

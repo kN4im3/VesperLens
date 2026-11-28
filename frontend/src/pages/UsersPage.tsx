@@ -1,0 +1,386 @@
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { UserPlus, KeyRound, Trash2, Shield } from 'lucide-react'
+import { toast } from 'sonner'
+import { api } from '@/lib/api'
+import { formatDateTime, roleLabel } from '@/lib/utils'
+import { useAuthStore } from '@/store/authStore'
+import type { Role, User } from '@/types'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Badge } from '@/components/ui/badge'
+import { Switch } from '@/components/ui/switch'
+import { Card, CardContent } from '@/components/ui/card'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+
+export function UsersPage() {
+  const currentUser = useAuthStore((s) => s.user)
+  const qc = useQueryClient()
+
+  const [createOpen, setCreateOpen] = useState(false)
+  const [resetTarget, setResetTarget] = useState<User | null>(null)
+  const [resetPwd, setResetPwd] = useState('')
+  const [form, setForm] = useState({
+    username: '',
+    display_name: '',
+    email: '',
+    password: '',
+    role: 'analyst' as Role,
+    daily_query_limit: 0,
+  })
+
+  const { data: users } = useQuery({
+    queryKey: ['users'],
+    queryFn: api.listUsers,
+  })
+
+  const createMutation = useMutation({
+    mutationFn: () => api.createUser(form),
+    onSuccess: () => {
+      toast.success('账号创建成功')
+      setCreateOpen(false)
+      setForm({ username: '', display_name: '', email: '', password: '', role: 'analyst', daily_query_limit: 0 })
+      qc.invalidateQueries({ queryKey: ['users'] })
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const updateMutation = useMutation({
+    mutationFn: ({
+      id,
+      payload,
+    }: {
+      id: number
+      payload: { role?: Role; active?: boolean; daily_query_limit?: number }
+    }) => api.updateUser(id, payload),
+    onSuccess: () => {
+      toast.success('权限已更新')
+      qc.invalidateQueries({ queryKey: ['users'] })
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const resetMutation = useMutation({
+    mutationFn: () => api.resetUserPassword(resetTarget!.id, resetPwd),
+    onSuccess: () => {
+      toast.success(`已重置 ${resetTarget?.username} 的密码`)
+      setResetTarget(null)
+      setResetPwd('')
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: api.deleteUser,
+    onSuccess: () => {
+      toast.success('账号已删除')
+      qc.invalidateQueries({ queryKey: ['users'] })
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-xl font-bold">用户与 RBAC 权限管理</h1>
+          <p className="text-sm text-muted-foreground">
+            管理平台登录账号与角色权限隔离，保护昂贵的测绘 API 积分安全。
+          </p>
+        </div>
+        <Button onClick={() => setCreateOpen(true)}>
+          <UserPlus className="h-4 w-4" /> 新增账号
+        </Button>
+      </div>
+
+      {/* RBAC Matrix Legend */}
+      <div className="grid gap-3 md:grid-cols-3">
+        <RoleCard
+          title="超级管理员 (admin)"
+          desc="全部权限：引擎 API Key 配置、网络代理、风控策略、用户与权限管理、全量查询/导出及审计日志。"
+          badge="default"
+        />
+        <RoleCard
+          title="安全分析员 (analyst)"
+          desc="可进行单引擎与多引擎聚合查询、强制刷新缓存、导出 CSV/JSON/IP:Port/URLs、管理共享语法书签。"
+          badge="success"
+        />
+        <RoleCard
+          title="只读审计员 (viewer)"
+          desc="仅允许受限条数查询（优先走本地缓存，禁止强制刷新烧积分）、不可批量导出数据与修改系统配置。"
+          badge="secondary"
+        />
+      </div>
+
+      <Card className="overflow-hidden">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>账号</TableHead>
+              <TableHead>姓名 / 邮箱</TableHead>
+              <TableHead>角色权限</TableHead>
+              <TableHead>每日实时限额</TableHead>
+              <TableHead>状态</TableHead>
+              <TableHead>最近登录</TableHead>
+              <TableHead className="text-right">操作</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {users?.map((u) => {
+              const isSelf = u.id === currentUser?.id
+              return (
+                <TableRow key={u.id}>
+                  <TableCell className="font-mono text-xs font-semibold">
+                    {u.username}
+                    {isSelf && (
+                      <Badge variant="outline" className="ml-2 text-[10px]">
+                        当前账号
+                      </Badge>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <div className="text-xs font-medium">{u.display_name || '-'}</div>
+                    <div className="text-[11px] text-muted-foreground">{u.email || '-'}</div>
+                  </TableCell>
+                  <TableCell>
+                    <select
+                      value={u.role}
+                      disabled={isSelf}
+                      onChange={(e) =>
+                        updateMutation.mutate({
+                          id: u.id,
+                          payload: { role: e.target.value as Role },
+                        })
+                      }
+                      className="h-7 rounded-md border bg-background px-2 text-xs disabled:opacity-60"
+                    >
+                      <option value="admin">{roleLabel('admin')} (admin)</option>
+                      <option value="analyst">{roleLabel('analyst')} (analyst)</option>
+                      <option value="viewer">{roleLabel('viewer')} (viewer)</option>
+                    </select>
+                  </TableCell>
+                  <TableCell>
+                    <Input
+                      type="number"
+                      min={0}
+                      defaultValue={u.daily_query_limit ?? 0}
+                      disabled={u.role === 'admin'}
+                      title="0 表示不限制；仅限制非缓存实时查询次数"
+                      onBlur={(e) => {
+                        const val = Number(e.target.value)
+                        if (!Number.isNaN(val) && val !== u.daily_query_limit) {
+                          updateMutation.mutate({ id: u.id, payload: { daily_query_limit: val } })
+                        }
+                      }}
+                      className="h-7 w-24 font-mono text-xs"
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex items-center gap-2">
+                      <Switch
+                        checked={u.active}
+                        disabled={isSelf}
+                        onCheckedChange={(checked) =>
+                          updateMutation.mutate({ id: u.id, payload: { active: checked } })
+                        }
+                      />
+                      <span className="text-xs text-muted-foreground">
+                        {u.active ? '启用' : '禁用'}
+                      </span>
+                    </div>
+                  </TableCell>
+                  <TableCell className="font-mono text-xs text-muted-foreground">
+                    {formatDateTime(u.last_login_at)}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex justify-end gap-1">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 text-xs"
+                        onClick={() => setResetTarget(u)}
+                      >
+                        <KeyRound className="h-3.5 w-3.5" /> 重置密码
+                      </Button>
+                      {!isSelf && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                          onClick={() => {
+                            if (confirm(`确认删除账号 ${u.username} 吗？`)) {
+                              deleteMutation.mutate(u.id)
+                            }
+                          }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
+                    </div>
+                  </TableCell>
+                </TableRow>
+              )
+            })}
+          </TableBody>
+        </Table>
+      </Card>
+
+      {/* Create User Modal */}
+      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>创建平台账号</DialogTitle>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              createMutation.mutate()
+            }}
+            className="space-y-3"
+          >
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label>登录账号 *</Label>
+                <Input
+                  required
+                  minLength={3}
+                  value={form.username}
+                  onChange={(e) => setForm({ ...form, username: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label>显示名称</Label>
+                <Input
+                  value={form.display_name}
+                  onChange={(e) => setForm({ ...form, display_name: e.target.value })}
+                />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <Label>邮箱</Label>
+              <Input
+                type="email"
+                value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label>初始密码（≥8位）*</Label>
+                <Input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={form.password}
+                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label>分配角色 *</Label>
+                <select
+                  value={form.role}
+                  onChange={(e) => setForm({ ...form, role: e.target.value as Role })}
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                >
+                  <option value="analyst">安全分析员 (analyst)</option>
+                  <option value="viewer">只读审计员 (viewer)</option>
+                  <option value="admin">超级管理员 (admin)</option>
+                </select>
+              </div>
+            </div>
+            <div className="space-y-1">
+              <Label>每日实时查询限额（0 = 不限制，防止刷光积分）</Label>
+              <Input
+                type="number"
+                min={0}
+                value={form.daily_query_limit}
+                onChange={(e) => setForm({ ...form, daily_query_limit: Number(e.target.value) })}
+                className="font-mono text-xs"
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
+                取消
+              </Button>
+              <Button type="submit" disabled={createMutation.isPending}>
+                创建账号
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Reset Password Modal */}
+      <Dialog open={Boolean(resetTarget)} onOpenChange={(o) => !o && setResetTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>重置密码：{resetTarget?.username}</DialogTitle>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              resetMutation.mutate()
+            }}
+            className="space-y-3"
+          >
+            <div className="space-y-1">
+              <Label>新密码（不少于 8 位）</Label>
+              <Input
+                type="password"
+                required
+                minLength={8}
+                value={resetPwd}
+                onChange={(e) => setResetPwd(e.target.value)}
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setResetTarget(null)}>
+                取消
+              </Button>
+              <Button type="submit" disabled={resetMutation.isPending}>
+                确认重置
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
+
+function RoleCard({
+  title,
+  desc,
+  badge,
+}: {
+  title: string
+  desc: string
+  badge: 'default' | 'success' | 'secondary'
+}) {
+  return (
+    <Card>
+      <CardContent className="p-4">
+        <div className="flex items-center gap-2">
+          <Shield className="h-4 w-4 text-primary" />
+          <Badge variant={badge}>{title}</Badge>
+        </div>
+        <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{desc}</p>
+      </CardContent>
+    </Card>
+  )
+}

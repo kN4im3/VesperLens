@@ -1,0 +1,97 @@
+import { create } from 'zustand'
+import type { User } from '@/types'
+import {
+  applyThemeConfig,
+  DEFAULT_THEME_CONFIG,
+  type ThemeConfig,
+} from '@/lib/theme'
+
+interface AuthState {
+  token: string | null
+  user: User | null
+  themeConfig: ThemeConfig
+  theme: 'dark' | 'light' // resolved effective theme
+  setAuth: (token: string, user: User) => void
+  setUser: (user: User) => void
+  logout: () => void
+  setThemeConfig: (patch: Partial<ThemeConfig>) => void
+  resetThemeConfig: () => void
+  toggleTheme: () => void
+}
+
+const TOKEN_KEY = 'cyberlens_token'
+const USER_KEY = 'cyberlens_user'
+const THEME_CONFIG_KEY = 'cyberlens_theme_config'
+
+function loadInitialUser(): User | null {
+  try {
+    const raw = localStorage.getItem(USER_KEY)
+    return raw ? (JSON.parse(raw) as User) : null
+  } catch {
+    return null
+  }
+}
+
+function loadInitialThemeConfig(): ThemeConfig {
+  try {
+    const raw = localStorage.getItem(THEME_CONFIG_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<ThemeConfig>
+      return { ...DEFAULT_THEME_CONFIG, ...parsed }
+    }
+  } catch {
+    // ignore invalid storage
+  }
+  return DEFAULT_THEME_CONFIG
+}
+
+const initialThemeConfig = loadInitialThemeConfig()
+const initialResolved = applyThemeConfig(initialThemeConfig)
+
+export const useAuthStore = create<AuthState>((set) => ({
+  token: localStorage.getItem(TOKEN_KEY),
+  user: loadInitialUser(),
+  themeConfig: initialThemeConfig,
+  theme: initialResolved,
+
+  setAuth: (token, user) => {
+    localStorage.setItem(TOKEN_KEY, token)
+    localStorage.setItem(USER_KEY, JSON.stringify(user))
+    set({ token, user })
+  },
+
+  setUser: (user) => {
+    localStorage.setItem(USER_KEY, JSON.stringify(user))
+    set({ user })
+  },
+
+  logout: () => {
+    localStorage.removeItem(TOKEN_KEY)
+    localStorage.removeItem(USER_KEY)
+    set({ token: null, user: null })
+  },
+
+  setThemeConfig: (patch) =>
+    set((state) => {
+      const next: ThemeConfig = { ...state.themeConfig, ...patch }
+      localStorage.setItem(THEME_CONFIG_KEY, JSON.stringify(next))
+      const resolved = applyThemeConfig(next)
+      return { themeConfig: next, theme: resolved }
+    }),
+
+  resetThemeConfig: () =>
+    set(() => {
+      localStorage.setItem(THEME_CONFIG_KEY, JSON.stringify(DEFAULT_THEME_CONFIG))
+      const resolved = applyThemeConfig(DEFAULT_THEME_CONFIG)
+      return { themeConfig: DEFAULT_THEME_CONFIG, theme: resolved }
+    }),
+
+  toggleTheme: () =>
+    set((state) => {
+      const nextMode = state.theme === 'dark' ? 'light' : 'dark'
+      const next: ThemeConfig = { ...state.themeConfig, mode: nextMode }
+      localStorage.setItem(THEME_CONFIG_KEY, JSON.stringify(next))
+      const resolved = applyThemeConfig(next)
+      return { themeConfig: next, theme: resolved }
+    }),
+}))

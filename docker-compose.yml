@@ -1,0 +1,49 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: cyberlens-postgres
+    restart: unless-stopped
+    ports:
+      - "${CYBERLENS_PG_PORT:-5433}:5432"
+    environment:
+      - POSTGRES_USER=${CYBERLENS_DB_USER:-cyberlens}
+      - POSTGRES_PASSWORD=${CYBERLENS_DB_PASSWORD:-CyberLens@2026}
+      - POSTGRES_DB=${CYBERLENS_DB_NAME:-cyberlens}
+      - TZ=Asia/Shanghai
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${CYBERLENS_DB_USER:-cyberlens} -d ${CYBERLENS_DB_NAME:-cyberlens}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  cyberlens:
+    build: .
+    container_name: cyberlens
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${CYBERLENS_PORT:-8088}:8088"
+    environment:
+      - GIN_MODE=release
+      - CYBERLENS_ADDR=:8088
+      - CYBERLENS_DATA_DIR=/app/data
+      - CYBERLENS_STATIC_DIR=/app/static
+      - CYBERLENS_DB_HOST=postgres
+      - CYBERLENS_DB_PORT=5432
+      - CYBERLENS_DB_USER=${CYBERLENS_DB_USER:-cyberlens}
+      - CYBERLENS_DB_PASSWORD=${CYBERLENS_DB_PASSWORD:-CyberLens@2026}
+      - CYBERLENS_DB_NAME=${CYBERLENS_DB_NAME:-cyberlens}
+      - CYBERLENS_DB_SSLMODE=disable
+      - CYBERLENS_DB_TIMEZONE=Asia/Shanghai
+      - CYBERLENS_ADMIN_USER=${CYBERLENS_ADMIN_USER:-admin}
+      - CYBERLENS_ADMIN_PASS=${CYBERLENS_ADMIN_PASS:-CyberLens@2026}
+      - CYBERLENS_CORS_ORIGINS=${CYBERLENS_CORS_ORIGINS:-*}
+    volumes:
+      - ./data:/app/data
+
+volumes:
+  pgdata:

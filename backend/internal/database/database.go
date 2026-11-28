@@ -1,0 +1,140 @@
+package database
+
+import (
+	"fmt"
+	"log"
+	"time"
+
+	"cyberlens/internal/config"
+	"cyberlens/internal/crypto"
+	"cyberlens/internal/model"
+
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+)
+
+func Init(cfg *config.Config) (*gorm.DB, error) {
+	db, err := gorm.Open(postgres.Open(cfg.PostgresDSN()), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Warn),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("connect postgresql failed: %w", err)
+	}
+
+	sqlDB, err := db.DB()
+	if err != nil {
+		return nil, fmt.Errorf("get underlying sql.DB: %w", err)
+	}
+	sqlDB.SetMaxIdleConns(10)
+	sqlDB.SetMaxOpenConns(50)
+	sqlDB.SetConnMaxLifetime(time.Hour)
+
+	if err := sqlDB.Ping(); err != nil {
+		return nil, fmt.Errorf("ping postgresql failed: %w", err)
+	}
+
+	if err := db.AutoMigrate(
+		&model.User{},
+		&model.ProviderConfig{},
+		&model.QueryCache{},
+		&model.QueryHistory{},
+		&model.SavedQuery{},
+		&model.SystemSetting{},
+		&model.AuditLog{},
+		&model.Project{},
+		&model.ProjectAsset{},
+		&model.ExportTask{},
+		&model.MonitorTask{},
+		&model.MonitorAlert{},
+	); err != nil {
+		return nil, fmt.Errorf("auto migrate: %w", err)
+	}
+
+	if err := seedDefaults(db, cfg); err != nil {
+		return nil, err
+	}
+
+	log.Printf("[CyberLens] Connected to PostgreSQL (%s:%s/%s)", cfg.DBHost, cfg.DBPort, cfg.DBName)
+	return db, nil
+}
+
+func seedDefaults(db *gorm.DB, cfg *config.Config) error {
+	// 1. Seed default admin user if no users exist
+	var userCount int64
+	db.Model(&model.User{}).Count(&userCount)
+	if userCount == 0 {
+		hash, err := crypto.HashPassword(cfg.DefaultAdminPass)
+		if err != nil {
+			return err
+		}
+		admin := model.User{
+			Username:     cfg.DefaultAdminUser,
+			DisplayName:  "系统管理员",
+			Email:        "admin@cyberlens.local",
+			PasswordHash: hash,
+			Role:         model.RoleAdmin,
+			Active:       true,
+		}
+		if err := db.Create(&admin).Error; err != nil {
+			return err
+		}
+		log.Printf("[CyberLens] Initialized default admin account: username=%s", cfg.DefaultAdminUser)
+	}
+
+	// 2. Seed provider configs (Quake v3, ZoomEye v2, FOFA v1)
+	defaultProviders := []model.ProviderConfig{
+		{
+			Name:        "quake",
+			DisplayName: "360 Quake",
+			BaseURL:     "https://quake.360.net",
+			Enabled:     false,
+			TimeoutSec:  20,
+			Description: "360 网络空间测绘系统 (API v3，X-QuakeToken 认证，支持每行一个多 Key 轮询)",
+		},
+		{
+			Name:        "zoomeye",
+			DisplayName: "ZoomEye",
+			BaseURL:     "https://api.zoomeye.ai",
+			Enabled:     false,
+			TimeoutSec:  20,
+			Description: "知道创宇钟馗之眼测绘引擎 (API v2，API-KEY 认证，支持每行一个多 Key 轮询)",
+		},
+		{
+			Name:        "fofa",
+			DisplayName: "FOFA",
+			BaseURL:     "https://fofa.info",
+			Enabled:     false,
+			TimeoutSec:  20,
+			Description: "华顺信安 FOFA 测绘引擎 (API v1，填 Key 或 email:key，支持多 Key 轮询)",
+		},
+	}
+	for _, p := range defaultProviders {
+		var existing model.ProviderConfig
+		if db.Where("name = ?", p.Name).Limit(1).Find(&existing).RowsAffected == 0 {
+			if err := db.Create(&p).Error; err != nil {
+				return err
+			}
+		}
+	}
+
+	// 3. Seed default system settings
+	defaultSettings := map[string]string{
+		"proxy_url":          "",
+		"cache_ttl_minutes":  "30",
+		"max_page_size":      "100",
+		"viewer_max_size":    "20",
+		"enable_query_cache": "true",
+		"max_export_rows":    "1000",
+	}
+	for k, v := range defaultSettings {
+		var s model.SystemSetting
+		if db.Where("key = ?", k).Limit(1).Find(&s).RowsAffected == 0 {
+			if err := db.Create(&model.SystemSetting{Key: k, Value: v}).Error; err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}

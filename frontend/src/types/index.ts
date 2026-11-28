@@ -1,0 +1,317 @@
+export type Role = 'admin' | 'analyst' | 'viewer'
+
+export interface User {
+  id: number
+  username: string
+  display_name: string
+  email: string
+  role: Role
+  active: boolean
+  daily_query_limit: number
+  last_login_at?: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface ProviderConfig {
+  id: number
+  name: string
+  display_name: string
+  base_url: string
+  api_key_masked: string
+  has_key: boolean
+  key_count: number
+  enabled: boolean
+  timeout_sec: number
+  description: string
+  updated_at: string
+}
+
+export interface QuotaInfo {
+  provider: string
+  display_name: string
+  enabled: boolean
+  configured: boolean
+  connected: boolean
+  username?: string
+  plan?: string
+  remaining_credits: number
+  monthly_credits: number
+  persistent_credits: number
+  expire_date?: string
+  message?: string
+  checked_at: string
+}
+
+export interface Asset {
+  id: string
+  ip: string
+  port: number
+  transport: string
+  domain: string
+  host: string
+  url: string
+  service: string
+  protocol: string
+  title: string
+  status_code: number
+  product: string
+  version: string
+  os: string
+  components?: string[]
+  banner: string
+  headers: string
+  ssl: string
+  icp: string
+  country: string
+  province: string
+  city: string
+  isp: string
+  asn: string
+  org: string
+  updated_at: string
+  sources: string[]
+  raw_data?: Record<string, unknown>
+}
+
+export interface FacetBucket {
+  key: string
+  count: number
+}
+
+export interface Facets {
+  countries?: FacetBucket[]
+  ports?: FacetBucket[]
+  services?: FacetBucket[]
+  products?: FacetBucket[]
+}
+
+export interface StructuredQuery {
+  ip?: string
+  domain?: string
+  port?: string
+  title?: string
+  service?: string
+  component?: string
+  country?: string
+  city?: string
+  asn?: string
+  org?: string
+  raw_query?: string
+}
+
+export interface SearchRequest {
+  mode: 'single' | 'aggregate'
+  providers: string[]
+  query: string
+  structured?: StructuredQuery
+  page: number
+  page_size: number
+  force_live: boolean
+  sub_type?: string
+  quake_latest?: boolean
+}
+
+export interface ProviderSummary {
+  provider: string
+  query_used: string
+  total: number
+  duration_ms: number
+  error?: string
+}
+
+export interface SearchResponse {
+  mode: string
+  providers: string[]
+  total: number
+  page: number
+  page_size: number
+  from_cache: boolean
+  duration_ms: number
+  assets: Asset[]
+  facets: Facets
+  provider_summary: ProviderSummary[]
+  warnings?: string[]
+}
+
+export interface BatchChunkReport {
+  provider: string
+  chunk_index: number
+  query_used: string
+  hit_count: number
+  error?: string
+}
+
+export interface BatchSearchResponse {
+  total_targets: number
+  total_assets: number
+  duration_ms: number
+  assets: Asset[]
+  facets: Facets
+  chunks: BatchChunkReport[]
+  warnings?: string[]
+}
+
+export interface PresetQuery {
+  name: string
+  category: string
+  description: string
+  quake_query: string
+  zoomeye_query: string
+  fofa_query: string
+}
+
+export interface QueryHistory {
+  id: number
+  user_id: number
+  username: string
+  mode: string
+  providers: string
+  query: string
+  page: number
+  page_size: number
+  total: number
+  result_count: number
+  from_cache: boolean
+  duration_ms: number
+  status: string
+  error_msg?: string
+  created_at: string
+}
+
+export interface SavedQuery {
+  id: number
+  user_id: number
+  username: string
+  name: string
+  provider: string
+  query: string
+  tags: string
+  description: string
+  is_shared: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface ExportTask {
+  id: number
+  user_id: number
+  username: string
+  provider: string
+  query: string
+  format: string
+  target_count: number
+  fetched_count: number
+  estimated_cost: number
+  status: 'pending' | 'running' | 'completed' | 'failed'
+  file_name: string
+  error_msg?: string
+  created_at: string
+  finished_at?: string | null
+}
+
+export interface Project {
+  id: number
+  name: string
+  description: string
+  owner_id: number
+  owner_name: string
+  asset_count: number
+  created_at: string
+  updated_at: string
+}
+
+export interface ProjectAsset {
+  id: number
+  project_id: number
+  asset_key: string
+  ip: string
+  port: number
+  domain: string
+  url: string
+  title: string
+  service: string
+  product: string
+  country: string
+  city: string
+  sources: string
+  status: 'pending' | 'critical' | 'resolved' | 'ignored'
+  tags: string
+  notes: string
+  added_by: string
+  created_at: string
+  updated_at: string
+}
+
+export interface MonitorTask {
+  id: number
+  user_id: number
+  username: string
+  name: string
+  provider: string
+  query: string
+  interval_minutes: number
+  page_size: number
+  webhook_url: string
+  webhook_type: 'generic' | 'feishu' | 'dingtalk' | 'wecom'
+  enabled: boolean
+  last_run_at?: string | null
+  next_run_at?: string | null
+  last_total: number
+  last_status: string
+  last_error?: string
+  created_at: string
+}
+
+export interface MonitorAlert {
+  id: number
+  monitor_task_id: number
+  monitor_name: string
+  provider: string
+  query: string
+  new_count: number
+  total_count: number
+  new_assets_json: string
+  notified: boolean
+  notify_error?: string
+  created_at: string
+}
+
+export interface FaviconHashResult {
+  source_url?: string
+  size_bytes: number
+  mmh3: number
+  md5: string
+  fofa_query: string
+  quake_query: string
+  zoomeye_query: string
+  shodan_query: string
+}
+
+export interface DashboardStats {
+  summary: {
+    total_queries: number
+    cached_queries: number
+    cache_hit_rate: number
+    total_projects: number
+    total_project_assets: number
+    active_monitors: number
+    total_alerts: number
+    enabled_engines: number
+  }
+  query_trend: { date: string; total: number; cached: number; live: number }[]
+  engine_breakdown: { name: string; value: number }[]
+  asset_status: { name: string; value: number }[]
+  recent_alerts: MonitorAlert[]
+}
+
+export interface AuditLog {
+  id: number
+  user_id: number
+  username: string
+  action: string
+  target: string
+  detail: string
+  ip: string
+  created_at: string
+}

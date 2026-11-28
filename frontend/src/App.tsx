@@ -1,0 +1,108 @@
+import { useEffect } from 'react'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { Toaster } from 'sonner'
+import { api } from '@/lib/api'
+import { useAuthStore } from '@/store/authStore'
+import { AppLayout } from '@/components/layout/AppLayout'
+import { LoginPage } from '@/pages/LoginPage'
+import { DashboardPage } from '@/pages/DashboardPage'
+import { SearchPage } from '@/pages/SearchPage'
+import { BatchSearchPage } from '@/pages/BatchSearchPage'
+import { ProjectsPage } from '@/pages/ProjectsPage'
+import { MonitorsPage } from '@/pages/MonitorsPage'
+import { ToolboxPage } from '@/pages/ToolboxPage'
+import { HistoryPage } from '@/pages/HistoryPage'
+import { ProvidersPage } from '@/pages/ProvidersPage'
+import { UsersPage } from '@/pages/UsersPage'
+import { SettingsPage } from '@/pages/SettingsPage'
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: 1,
+      refetchOnWindowFocus: false,
+    },
+  },
+})
+
+function ProtectedRoute({
+  children,
+  adminOnly = false,
+}: {
+  children: React.ReactNode
+  adminOnly?: boolean
+}) {
+  const { token, user } = useAuthStore()
+  if (!token) {
+    return <Navigate to="/login" replace />
+  }
+  if (adminOnly && user?.role !== 'admin') {
+    return <Navigate to="/" replace />
+  }
+  return <>{children}</>
+}
+
+function SessionHydrator() {
+  const { token, setUser, logout, themeConfig, setThemeConfig } = useAuthStore()
+  useEffect(() => {
+    if (!token) return
+    api
+      .me()
+      .then(setUser)
+      .catch(() => logout())
+  }, [token, setUser, logout])
+
+  useEffect(() => {
+    if (themeConfig.mode !== 'system' || !window.matchMedia) return
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
+    const onChange = () => setThemeConfig({ mode: 'system' })
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [themeConfig.mode, setThemeConfig])
+
+  return null
+}
+
+export default function App() {
+  const theme = useAuthStore((s) => s.theme)
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <SessionHydrator />
+      <BrowserRouter>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route
+            path="/"
+            element={
+              <ProtectedRoute>
+                <AppLayout />
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<SearchPage />} />
+            <Route path="dashboard" element={<DashboardPage />} />
+            <Route path="batch" element={<BatchSearchPage />} />
+            <Route path="projects" element={<ProjectsPage />} />
+            <Route path="monitors" element={<MonitorsPage />} />
+            <Route path="toolbox" element={<ToolboxPage />} />
+            <Route path="history" element={<HistoryPage />} />
+            <Route path="providers" element={<ProvidersPage />} />
+            <Route
+              path="users"
+              element={
+                <ProtectedRoute adminOnly>
+                  <UsersPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route path="settings" element={<SettingsPage />} />
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </BrowserRouter>
+      <Toaster richColors position="top-right" theme={theme} />
+    </QueryClientProvider>
+  )
+}
