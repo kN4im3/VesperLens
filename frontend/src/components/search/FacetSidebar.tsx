@@ -1,13 +1,15 @@
 import { Globe2, Hash, Layers, Cpu } from 'lucide-react'
 import type { FacetBucket, Facets } from '@/types'
+import { cn } from '@/lib/utils'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
 interface FacetSidebarProps {
   facets?: Facets
+  className?: string
   onSelectFacet: (field: 'country' | 'port' | 'service' | 'component', value: string) => void
 }
 
-export function FacetSidebar({ facets, onSelectFacet }: FacetSidebarProps) {
+export function FacetSidebar({ facets, className, onSelectFacet }: FacetSidebarProps) {
   const sections: {
     title: string
     field: 'country' | 'port' | 'service' | 'component'
@@ -24,7 +26,7 @@ export function FacetSidebar({ facets, onSelectFacet }: FacetSidebarProps) {
   if (!hasAny) return null
 
   return (
-    <div className="w-64 shrink-0 space-y-3">
+    <div className={cn('w-64 shrink-0 space-y-3', className)}>
       {sections.map((sec) => {
         if (!sec.buckets || sec.buckets.length === 0) return null
         const Icon = sec.icon

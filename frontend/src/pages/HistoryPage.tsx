@@ -71,7 +71,7 @@ export function HistoryPage() {
       </div>
 
       <Tabs defaultValue={initialTab}>
-        <TabsList>
+        <TabsList className="max-w-full overflow-x-auto">
           <TabsTrigger value="history" className="gap-1.5">
             <Clock className="h-3.5 w-3.5" /> 查询历史 ({history?.length ?? 0})
           </TabsTrigger>

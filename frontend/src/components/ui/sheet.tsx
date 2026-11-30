@@ -17,7 +17,7 @@ export function SheetContent({
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs" />
       <DialogPrimitive.Content
         className={cn(
-          'fixed inset-y-0 right-0 z-50 flex h-full w-full max-w-2xl flex-col border-l bg-card shadow-2xl',
+          'fixed inset-y-0 right-0 z-50 flex h-[100dvh] w-[94vw] max-w-2xl flex-col border-l bg-card shadow-2xl',
           className
         )}
         {...props}

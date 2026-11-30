@@ -70,7 +70,7 @@ export function QueryBuilderModal({ open, onOpenChange, onApply }: QueryBuilderM
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="IP / CIDR" placeholder="如 1.1.1.1 或 10.0.0.0/24" value={form.ip || ''} onChange={(v) => updateField('ip', v)} />
           <Field label="域名 (Domain)" placeholder="如 example.com" value={form.domain || ''} onChange={(v) => updateField('domain', v)} />
           <Field label="端口 (Port)" placeholder="如 443" value={form.port || ''} onChange={(v) => updateField('port', v)} />

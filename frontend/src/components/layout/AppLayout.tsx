@@ -26,11 +26,15 @@ import {
   ExternalLink,
   PanelLeftClose,
   PanelLeftOpen,
+  Menu,
+  X,
+  Coins,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
 import { cn, formatDateTime, roleLabel } from '@/lib/utils'
 import { useAuthStore } from '@/store/authStore'
+import type { QuotaInfo } from '@/types'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
@@ -45,17 +49,60 @@ import {
 } from '@/components/ui/dialog'
 
 const ROUTE_BREADCRUMBS: Record<string, { group?: string; label: string }> = {
-  '/': { group: '资产测绘', label: '测绘工作台' },
-  '/dashboard': { group: '平台总览', label: '概览大盘' },
-  '/batch': { group: '资产测绘', label: '批量测绘' },
+  '/': { group: '核心测绘', label: '测绘工作台' },
+  '/dashboard': { group: '核心测绘', label: '概览大盘' },
+  '/batch': { group: '核心测绘', label: '批量测绘' },
   '/projects': { group: '资产运营', label: '资产台账' },
   '/monitors': { group: '资产运营', label: '监控告警' },
-  '/toolbox': { group: '实用工具', label: '测绘工具箱' },
-  '/history': { group: '数据留存', label: '导出与历史' },
-  '/providers': { group: '系统管理', label: '测绘引擎' },
-  '/users': { group: '系统管理', label: '用户与权限' },
-  '/settings': { group: '系统管理', label: '系统设置' },
+  '/toolbox': { group: '效率工具', label: '测绘工具箱' },
+  '/history': { group: '效率工具', label: '导出与历史' },
+  '/providers': { group: '平台管理', label: '测绘引擎' },
+  '/users': { group: '平台管理', label: '用户与权限' },
+  '/settings': { group: '平台管理', label: '系统设置' },
 }
+
+interface NavGroup {
+  title: string
+  items: {
+    to: string
+    label: string
+    icon: typeof Search
+    roles: string[]
+  }[]
+}
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    title: '核心测绘',
+    items: [
+      { to: '/dashboard', label: '概览大盘', icon: LayoutDashboard, roles: ['admin', 'analyst', 'viewer'] },
+      { to: '/', label: '测绘工作台', icon: Search, roles: ['admin', 'analyst', 'viewer'] },
+      { to: '/batch', label: '批量测绘', icon: ListChecks, roles: ['admin', 'analyst'] },
+    ],
+  },
+  {
+    title: '资产运营',
+    items: [
+      { to: '/projects', label: '资产台账', icon: FolderKanban, roles: ['admin', 'analyst', 'viewer'] },
+      { to: '/monitors', label: '监控告警', icon: BellRing, roles: ['admin', 'analyst', 'viewer'] },
+    ],
+  },
+  {
+    title: '效率工具',
+    items: [
+      { to: '/toolbox', label: '测绘工具箱', icon: Wrench, roles: ['admin', 'analyst', 'viewer'] },
+      { to: '/history', label: '导出与历史', icon: History, roles: ['admin', 'analyst', 'viewer'] },
+    ],
+  },
+  {
+    title: '平台管理',
+    items: [
+      { to: '/providers', label: '测绘引擎', icon: Cpu, roles: ['admin', 'analyst', 'viewer'] },
+      { to: '/users', label: '用户与权限', icon: Users, roles: ['admin'] },
+      { to: '/settings', label: '系统设置', icon: Settings, roles: ['admin', 'analyst', 'viewer'] },
+    ],
+  },
+]
 
 const SIDEBAR_KEY = 'cyberlens_sidebar_collapsed'
 
@@ -64,23 +111,39 @@ export function AppLayout() {
   const location = useLocation()
   const { user, logout, theme, toggleTheme } = useAuthStore()
 
+  // Desktop / iPad sidebar collapse state (auto-collapse on iPad portrait 768-1023px if not explicitly saved)
   const [collapsed, setCollapsed] = useState<boolean>(() => {
-    return localStorage.getItem(SIDEBAR_KEY) === 'true'
+    const saved = localStorage.getItem(SIDEBAR_KEY)
+    if (saved !== null) return saved === 'true'
+    if (typeof window !== 'undefined') {
+      return window.innerWidth >= 768 && window.innerWidth < 1024
+    }
+    return false
   })
+
+  // Mobile (< 768px) slide-out drawer state
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
   const [pwdOpen, setPwdOpen] = useState(false)
   const [oldPwd, setOldPwd] = useState('')
   const [newPwd, setNewPwd] = useState('')
   const [savingPwd, setSavingPwd] = useState(false)
 
-  // Inline popover below clicked engine quota pill
+  // Inline popover below clicked engine quota pill (desktop/tablet) or mobile summary popover
   const [openQuotaProvider, setOpenQuotaProvider] = useState<string | null>(null)
+  const [mobileQuotaOpen, setMobileQuotaOpen] = useState(false)
   const [refreshingSingle, setRefreshingSingle] = useState(false)
   const quotaAreaRef = useRef<HTMLDivElement | null>(null)
+  const mobileQuotaRef = useRef<HTMLDivElement | null>(null)
 
   // Top-right user menu dropdown
   const [userMenuOpen, setUserMenuOpen] = useState(false)
   const userMenuRef = useRef<HTMLDivElement | null>(null)
+
+  // Close mobile drawer on route change
+  useEffect(() => {
+    setMobileMenuOpen(false)
+  }, [location.pathname])
 
   useEffect(() => {
     const onClickOutside = (e: MouseEvent) => {
@@ -90,6 +153,9 @@ export function AppLayout() {
       }
       if (quotaAreaRef.current && !quotaAreaRef.current.contains(target)) {
         setOpenQuotaProvider(null)
+      }
+      if (mobileQuotaRef.current && !mobileQuotaRef.current.contains(target)) {
+        setMobileQuotaOpen(false)
       }
     }
     document.addEventListener('mousedown', onClickOutside)
@@ -115,18 +181,10 @@ export function AppLayout() {
     retry: false,
   })
 
-  const navItems = [
-    { to: '/dashboard', label: '概览大盘', icon: LayoutDashboard, roles: ['admin', 'analyst', 'viewer'] },
-    { to: '/', label: '测绘工作台', icon: Search, roles: ['admin', 'analyst', 'viewer'] },
-    { to: '/batch', label: '批量测绘', icon: ListChecks, roles: ['admin', 'analyst'] },
-    { to: '/projects', label: '资产台账', icon: FolderKanban, roles: ['admin', 'analyst', 'viewer'] },
-    { to: '/monitors', label: '监控告警', icon: BellRing, roles: ['admin', 'analyst', 'viewer'] },
-    { to: '/toolbox', label: '测绘工具箱', icon: Wrench, roles: ['admin', 'analyst', 'viewer'] },
-    { to: '/history', label: '导出与历史', icon: History, roles: ['admin', 'analyst', 'viewer'] },
-    { to: '/providers', label: '测绘引擎', icon: Cpu, roles: ['admin', 'analyst', 'viewer'] },
-    { to: '/users', label: '用户与权限', icon: Users, roles: ['admin'] },
-    { to: '/settings', label: '系统设置', icon: Settings, roles: ['admin', 'analyst', 'viewer'] },
-  ].filter((item) => !user || item.roles.includes(user.role))
+  const filteredGroups = NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => !user || item.roles.includes(user.role)),
+  })).filter((g) => g.items.length > 0)
 
   const handleLogout = () => {
     setUserMenuOpen(false)
@@ -151,11 +209,11 @@ export function AppLayout() {
     }
   }
 
-  const handleRefreshSingle = async (displayName: string) => {
+  const handleRefreshSingle = async (displayName?: string) => {
     setRefreshingSingle(true)
     try {
       await refetchQuotas()
-      toast.success(`已刷新 ${displayName} 账号配额`)
+      toast.success(displayName ? `已刷新 ${displayName} 账号配额` : '已刷新全部平台配额')
     } finally {
       setRefreshingSingle(false)
     }
@@ -163,117 +221,218 @@ export function AppLayout() {
 
   const initials = (user?.display_name || user?.username || 'U').slice(0, 1).toUpperCase()
   const crumb = ROUTE_BREADCRUMBS[location.pathname] || { label: '工作台' }
+  const onlineEngines = quotas?.filter((q) => q.connected).length ?? 0
 
-  return (
-    <div className="flex h-screen overflow-hidden bg-background text-foreground">
-      {/* Collapsible Sidebar */}
-      <aside
-        className={cn(
-          'flex shrink-0 flex-col border-r bg-card/60 transition-all duration-200',
-          collapsed ? 'w-16' : 'w-56'
-        )}
-      >
-        <div
-          className={cn(
-            'flex h-14 items-center border-b',
-            collapsed ? 'justify-center px-2' : 'gap-2.5 px-4'
-          )}
-        >
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary">
-            <Radar className="h-5 w-5" />
-          </div>
-          {!collapsed && (
-            <div className="min-w-0 leading-tight">
-              <div className="truncate text-sm font-bold tracking-wide">CyberLens</div>
-              <div className="truncate text-[11px] text-muted-foreground">网瞳 · 空间测绘平台</div>
+  const renderSidebarNav = (isCompact: boolean) => (
+    <nav className={cn('flex-1 overflow-y-auto', isCompact ? 'px-2 py-4 space-y-4' : 'px-3.5 py-4 space-y-5')}>
+      {filteredGroups.map((group, gIdx) => (
+        <div key={group.title} className="space-y-1">
+          {!isCompact ? (
+            <div className="px-3 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground/70">
+              {group.title}
             </div>
+          ) : (
+            gIdx > 0 && <div className="mx-2 my-2 h-px bg-border/60" />
           )}
-        </div>
 
-        <nav className="flex-1 space-y-1 overflow-y-auto p-2.5">
-          {navItems.map((item) => {
+          {group.items.map((item) => {
             const Icon = item.icon
             return (
               <NavLink
                 key={item.to}
                 to={item.to}
                 end={item.to === '/'}
-                title={collapsed ? item.label : undefined}
+                title={isCompact ? item.label : undefined}
                 className={({ isActive }) =>
                   cn(
-                    'flex items-center rounded-lg text-sm font-medium transition-colors',
-                    collapsed ? 'justify-center px-2 py-2.5' : 'gap-2.5 px-3 py-2',
+                    'group relative flex items-center rounded-lg text-[13.5px] font-medium transition-all duration-150',
+                    isCompact ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2.5',
                     isActive
-                      ? 'bg-primary/15 text-primary'
-                      : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+                      ? 'bg-primary/12 text-primary shadow-2xs'
+                      : 'text-muted-foreground hover:bg-accent/80 hover:text-foreground'
                   )
                 }
               >
-                <Icon className="h-4 w-4 shrink-0" />
-                {!collapsed && <span className="truncate">{item.label}</span>}
+                {({ isActive }) => (
+                  <>
+                    {isActive && !isCompact && (
+                      <span className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-primary" />
+                    )}
+                    <Icon
+                      className={cn(
+                        'h-[17px] w-[17px] shrink-0 transition-transform duration-150',
+                        isActive ? 'text-primary' : 'text-muted-foreground group-hover:text-foreground'
+                      )}
+                    />
+                    {!isCompact && <span className="truncate">{item.label}</span>}
+                  </>
+                )}
               </NavLink>
             )
           })}
-        </nav>
+        </div>
+      ))}
+    </nav>
+  )
 
-        <div className={cn('border-t py-3 text-[11px] text-muted-foreground', collapsed ? 'px-2 text-center' : 'px-4')}>
-          {collapsed ? (
-            <div title="CyberLens 网瞳 v1.0 · 多源网络空间测绘平台" className="font-mono font-semibold opacity-80">
+  const renderSidebarFooter = (isCompact: boolean) => (
+    <div className={cn('border-t border-border/70', isCompact ? 'p-2.5 text-center' : 'p-3.5')}>
+      {isCompact ? (
+        <div
+          title={`CyberLens 网瞳 v1.0 · ${onlineEngines} 个测绘引擎在线`}
+          className="mx-auto flex flex-col items-center gap-1 font-mono text-[10px] font-semibold text-muted-foreground"
+        >
+          <span
+            className={cn(
+              'h-2 w-2 rounded-full',
+              onlineEngines > 0 ? 'bg-emerald-400' : 'bg-zinc-500'
+            )}
+          />
+          <span>v1.0</span>
+        </div>
+      ) : (
+        <div className="rounded-xl border border-border/70 bg-background/60 px-3.5 py-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold tracking-tight text-foreground/90">
+              CyberLens 网瞳
+            </span>
+            <span className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
               v1.0
-            </div>
-          ) : (
-            <div className="space-y-0.5">
-              <div className="flex items-center justify-between font-medium text-foreground/80">
-                <span>CyberLens 网瞳</span>
-                <span className="font-mono text-[10px] text-muted-foreground">v1.0</span>
-              </div>
-              <div className="truncate text-[10px] text-muted-foreground/80">
-                Quake · ZoomEye · FOFA
-              </div>
+            </span>
+          </div>
+          <div className="mt-1.5 flex items-center justify-between text-[11px] text-muted-foreground">
+            <span className="truncate">Quake · ZoomEye · FOFA</span>
+            <span className="ml-2 flex shrink-0 items-center gap-1 font-mono text-[10px]">
+              <span
+                className={cn(
+                  'h-1.5 w-1.5 rounded-full',
+                  onlineEngines > 0 ? 'bg-emerald-400' : 'bg-zinc-500'
+                )}
+              />
+              {onlineEngines}/{quotas?.length ?? 3}
+            </span>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+
+  return (
+    <div className="flex h-[100dvh] overflow-hidden bg-background text-foreground">
+      {/* Desktop & iPad Collapsible Sidebar (hidden on mobile < md) */}
+      <aside
+        className={cn(
+          'hidden md:flex shrink-0 flex-col border-r border-border/80 bg-card/65 backdrop-blur-sm transition-all duration-200',
+          collapsed ? 'w-[68px]' : 'w-60'
+        )}
+      >
+        <div
+          className={cn(
+            'flex h-14 items-center border-b border-border/70',
+            collapsed ? 'justify-center px-2' : 'gap-3 px-4'
+          )}
+        >
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary ring-1 ring-primary/25">
+            <Radar className="h-5 w-5" />
+          </div>
+          {!collapsed && (
+            <div className="min-w-0 leading-tight">
+              <div className="truncate text-[15px] font-bold tracking-tight">CyberLens</div>
+              <div className="truncate text-[11px] text-muted-foreground">网络空间测绘中枢</div>
             </div>
           )}
         </div>
+
+        {renderSidebarNav(collapsed)}
+        {renderSidebarFooter(collapsed)}
       </aside>
 
-      {/* Main area */}
+      {/* Mobile Slide-Over Drawer (< md) */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 flex md:hidden">
+          <div
+            className="fixed inset-0 bg-black/60 backdrop-blur-xs"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <aside className="relative z-10 flex h-full w-68 max-w-[82vw] flex-col border-r bg-card shadow-2xl">
+            <div className="flex h-14 items-center justify-between border-b px-4">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary/15 text-primary ring-1 ring-primary/25">
+                  <Radar className="h-4.5 w-4.5" />
+                </div>
+                <div className="leading-tight">
+                  <div className="text-sm font-bold tracking-tight">CyberLens</div>
+                  <div className="text-[11px] text-muted-foreground">网络空间测绘中枢</div>
+                </div>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+            {renderSidebarNav(false)}
+            {renderSidebarFooter(false)}
+          </aside>
+        </div>
+      )}
+
+      {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Topbar */}
-        <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b bg-card/40 px-4">
-          {/* Left: Sidebar Toggle + Breadcrumb */}
-          <div className="flex min-w-0 items-center gap-2.5">
+        <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border/80 bg-card/50 px-3 sm:px-5 backdrop-blur-xs">
+          {/* Left: Mobile Hamburger OR Tablet/Desktop Collapse Button + Breadcrumb */}
+          <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
+            {/* Mobile Drawer Trigger */}
             <Button
               variant="ghost"
               size="icon"
-              className="h-8 w-8 shrink-0"
+              className="h-8 w-8 shrink-0 md:hidden"
+              onClick={() => setMobileMenuOpen(true)}
+              title="打开导航菜单"
+            >
+              <Menu className="h-4.5 w-4.5" />
+            </Button>
+
+            {/* Tablet / Desktop Sidebar Collapse Trigger */}
+            <Button
+              variant="ghost"
+              size="icon"
+              className="hidden h-8 w-8 shrink-0 md:inline-flex"
               onClick={toggleSidebar}
               title={collapsed ? '展开侧边栏' : '收起侧边栏'}
             >
               {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
             </Button>
 
-            <div className="h-4 w-px bg-border" />
+            <div className="hidden h-4 w-px bg-border sm:block" />
 
             <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-xs">
               <Link
                 to="/dashboard"
-                className="shrink-0 font-medium text-muted-foreground transition-colors hover:text-foreground"
+                className="hidden shrink-0 font-medium text-muted-foreground transition-colors hover:text-foreground sm:inline"
               >
                 CyberLens
               </Link>
               {crumb.group && (
                 <>
-                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60" />
-                  <span className="hidden shrink-0 text-muted-foreground sm:inline">{crumb.group}</span>
+                  <ChevronRight className="hidden h-3.5 w-3.5 shrink-0 text-muted-foreground/60 lg:inline" />
+                  <span className="hidden shrink-0 text-muted-foreground lg:inline">{crumb.group}</span>
                 </>
               )}
-              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60" />
-              <span className="truncate font-semibold text-foreground">{crumb.label}</span>
+              <ChevronRight className="hidden h-3.5 w-3.5 shrink-0 text-muted-foreground/60 sm:inline" />
+              <span className="truncate text-sm font-semibold text-foreground sm:text-xs">
+                {crumb.label}
+              </span>
             </nav>
           </div>
 
-          {/* Right: Clickable Quota Popovers + Dark/Light Icon + User Dropdown */}
-          <div className="flex shrink-0 items-center gap-2">
-            {/* Engine Quota Pills with inline dropdown popover directly underneath */}
+          {/* Right: Quotas + Dark/Light Icon + User Avatar Dropdown */}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {/* Desktop & iPad Landscape/Portrait: Clickable Engine Quota Pills */}
             <div ref={quotaAreaRef} className="hidden items-center gap-1.5 md:flex">
               {quotas?.map((q) => {
                 const isOpen = openQuotaProvider === q.provider
@@ -291,7 +450,7 @@ export function AppLayout() {
                     >
                       <span
                         className={cn(
-                          'h-2 w-2 rounded-full',
+                          'h-2 w-2 shrink-0 rounded-full',
                           q.connected
                             ? 'bg-emerald-400'
                             : q.configured
@@ -299,8 +458,10 @@ export function AppLayout() {
                             : 'bg-zinc-500'
                         )}
                       />
-                      <span className="font-medium">{q.display_name}</span>
-                      <span className="font-mono text-muted-foreground">
+                      <span className="font-medium">
+                        {q.provider === 'quake' ? 'Quake' : q.display_name}
+                      </span>
+                      <span className="hidden font-mono text-muted-foreground lg:inline">
                         {q.connected
                           ? `${q.remaining_credits.toLocaleString()} pts`
                           : q.configured
@@ -315,111 +476,16 @@ export function AppLayout() {
                       />
                     </button>
 
-                    {/* Floating Account Info Card directly below the clicked pill */}
                     {isOpen && (
-                      <div className="absolute right-0 top-10 z-50 w-76 rounded-xl border bg-popover p-4 text-popover-foreground shadow-xl">
-                        <div className="flex items-center justify-between gap-2 border-b pb-2.5">
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-semibold">{q.display_name}</span>
-                            <Badge
-                              variant={
-                                q.provider === 'quake'
-                                  ? 'quake'
-                                  : q.provider === 'fofa'
-                                  ? 'fofa'
-                                  : 'zoomeye'
-                              }
-                            >
-                              {q.provider === 'quake'
-                                ? 'API v3'
-                                : q.provider === 'fofa'
-                                ? 'API v1'
-                                : 'API v2'}
-                            </Badge>
-                          </div>
-                          <span className="flex items-center gap-1 text-[11px] font-medium">
-                            {q.connected ? (
-                              <>
-                                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-                                <span className="text-emerald-400">已连通</span>
-                              </>
-                            ) : (
-                              <>
-                                <XCircle className="h-3.5 w-3.5 text-amber-400" />
-                                <span className="text-amber-400">{q.configured ? '异常' : '未配置'}</span>
-                              </>
-                            )}
-                          </span>
-                        </div>
-
-                        <div className="mt-3 grid grid-cols-2 gap-2.5 text-xs">
-                          <div>
-                            <div className="text-[11px] text-muted-foreground">平台账号</div>
-                            <div className="mt-0.5 truncate font-mono font-semibold" title={q.username || '-'}>
-                              {q.username || '-'}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-[11px] text-muted-foreground">会员等级</div>
-                            <div className="mt-0.5 truncate font-medium">{q.plan || '-'}</div>
-                          </div>
-                          <div>
-                            <div className="text-[11px] text-muted-foreground">总可用积分</div>
-                            <div className="mt-0.5 font-mono text-sm font-bold text-primary">
-                              {q.connected ? q.remaining_credits.toLocaleString() : '-'}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-[11px] text-muted-foreground">到期时间</div>
-                            <div className="mt-0.5 font-mono text-[11px]">{q.expire_date || '-'}</div>
-                          </div>
-                          <div>
-                            <div className="text-[11px] text-muted-foreground">月度 / 常规</div>
-                            <div className="mt-0.5 font-mono">
-                              {q.connected ? q.monthly_credits.toLocaleString() : '-'}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-[11px] text-muted-foreground">永久 / 扩展</div>
-                            <div className="mt-0.5 font-mono">
-                              {q.connected ? q.persistent_credits.toLocaleString() : '-'}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="mt-3 rounded-lg bg-muted/40 px-2.5 py-1.5 text-[11px] text-muted-foreground">
-                          <div className="truncate" title={q.message || ''}>
-                            状态：{q.message || '-'}
-                          </div>
-                          <div className="mt-0.5 font-mono text-[10px] opacity-80">
-                            更新：{formatDateTime(q.checked_at)}
-                          </div>
-                        </div>
-
-                        <div className="mt-3 flex items-center justify-between gap-2">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="h-7 flex-1 text-xs"
-                            disabled={refreshingSingle}
-                            onClick={() => handleRefreshSingle(q.display_name)}
-                          >
-                            <RefreshCw className={cn('h-3 w-3', refreshingSingle && 'animate-spin')} />
-                            刷新
-                          </Button>
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            className="h-7 flex-1 text-xs"
-                            onClick={() => {
-                              setOpenQuotaProvider(null)
-                              navigate('/providers')
-                            }}
-                          >
-                            <ExternalLink className="h-3 w-3" /> 引擎配置
-                          </Button>
-                        </div>
-                      </div>
+                      <QuotaPopoverCard
+                        q={q}
+                        refreshing={refreshingSingle}
+                        onRefresh={() => handleRefreshSingle(q.display_name)}
+                        onManage={() => {
+                          setOpenQuotaProvider(null)
+                          navigate('/providers')
+                        }}
+                      />
                     )}
                   </div>
                 )
@@ -435,6 +501,78 @@ export function AppLayout() {
               >
                 <RefreshCw className={cn('h-3.5 w-3.5', refreshingQuotas && 'animate-spin')} />
               </Button>
+            </div>
+
+            {/* Mobile (< md): Compact Quotas Summary Button + Dropdown */}
+            <div ref={mobileQuotaRef} className="relative md:hidden">
+              <Button
+                variant="outline"
+                size="icon"
+                className="h-8 w-8"
+                onClick={() => setMobileQuotaOpen((v) => !v)}
+                title="查看测绘引擎账号与积分"
+              >
+                <Coins className="h-4 w-4 text-primary" />
+              </Button>
+
+              {mobileQuotaOpen && (
+                <div className="fixed right-3 top-14 z-50 w-[calc(100vw-1.5rem)] max-w-sm rounded-xl border bg-popover p-3.5 text-popover-foreground shadow-2xl">
+                  <div className="mb-2.5 flex items-center justify-between border-b pb-2">
+                    <span className="text-xs font-semibold">测绘引擎账号与剩余积分</span>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 px-2 text-xs"
+                      disabled={refreshingSingle}
+                      onClick={() => handleRefreshSingle()}
+                    >
+                      <RefreshCw className={cn('h-3 w-3', refreshingSingle && 'animate-spin')} /> 刷新
+                    </Button>
+                  </div>
+                  <div className="space-y-2">
+                    {quotas?.map((q) => (
+                      <div
+                        key={q.provider}
+                        className="rounded-lg border bg-background/60 p-2.5 text-xs"
+                      >
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-1.5 font-semibold">
+                            <span
+                              className={cn(
+                                'h-2 w-2 rounded-full',
+                                q.connected
+                                  ? 'bg-emerald-400'
+                                  : q.configured
+                                  ? 'bg-amber-400'
+                                  : 'bg-zinc-500'
+                              )}
+                            />
+                            {q.display_name}
+                          </div>
+                          <span className="font-mono font-bold text-primary">
+                            {q.connected ? `${q.remaining_credits.toLocaleString()} pts` : q.configured ? '异常' : '未配置'}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex items-center justify-between text-[11px] text-muted-foreground">
+                          <span className="truncate font-mono">{q.username || '未登录'}</span>
+                          <span>{q.plan || q.message || '-'}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="mt-3 h-8 w-full text-xs"
+                    onClick={() => {
+                      setMobileQuotaOpen(false)
+                      navigate('/providers')
+                    }}
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" /> 前往测绘引擎配置
+                  </Button>
+                </div>
+              )}
             </div>
 
             <div className="hidden h-5 w-px bg-border md:block" />
@@ -455,13 +593,15 @@ export function AppLayout() {
               <button
                 type="button"
                 onClick={() => setUserMenuOpen((v) => !v)}
-                className="flex items-center gap-2 rounded-full border bg-background/80 py-1 pl-1.5 pr-2.5 text-left transition-colors hover:border-primary/50 hover:bg-accent cursor-pointer"
+                className="flex items-center gap-1.5 rounded-full border bg-background/80 py-1 pl-1 pr-2 sm:gap-2 sm:pl-1.5 sm:pr-2.5 text-left transition-colors hover:border-primary/50 hover:bg-accent cursor-pointer"
               >
                 <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
                   {initials}
                 </span>
                 <div className="hidden leading-tight sm:block">
-                  <div className="text-xs font-semibold">{user?.display_name || user?.username}</div>
+                  <div className="max-w-24 truncate text-xs font-semibold">
+                    {user?.display_name || user?.username}
+                  </div>
                 </div>
                 <Badge
                   variant={
@@ -471,7 +611,7 @@ export function AppLayout() {
                       ? 'success'
                       : 'secondary'
                   }
-                  className="hidden h-4 px-1.5 text-[10px] sm:inline-flex"
+                  className="hidden h-4 px-1.5 text-[10px] lg:inline-flex"
                 >
                   {roleLabel(user?.role || '')}
                 </Badge>
@@ -544,8 +684,8 @@ export function AppLayout() {
           </div>
         </header>
 
-        {/* Page Content */}
-        <main className="flex-1 overflow-auto p-5">
+        {/* Page Content with responsive padding */}
+        <main className="flex-1 overflow-auto p-3 sm:p-5 lg:p-6">
           <Outlet />
         </main>
       </div>
@@ -588,6 +728,112 @@ export function AppLayout() {
           </form>
         </DialogContent>
       </Dialog>
+    </div>
+  )
+}
+
+function QuotaPopoverCard({
+  q,
+  refreshing,
+  onRefresh,
+  onManage,
+}: {
+  q: QuotaInfo
+  refreshing: boolean
+  onRefresh: () => void
+  onManage: () => void
+}) {
+  return (
+    <div className="absolute right-0 top-10 z-50 w-76 rounded-xl border bg-popover p-4 text-popover-foreground shadow-xl">
+      <div className="flex items-center justify-between gap-2 border-b pb-2.5">
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-semibold">{q.display_name}</span>
+          <Badge
+            variant={
+              q.provider === 'quake'
+                ? 'quake'
+                : q.provider === 'fofa'
+                ? 'fofa'
+                : 'zoomeye'
+            }
+          >
+            {q.provider === 'quake' ? 'API v3' : q.provider === 'fofa' ? 'API v1' : 'API v2'}
+          </Badge>
+        </div>
+        <span className="flex items-center gap-1 text-[11px] font-medium">
+          {q.connected ? (
+            <>
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+              <span className="text-emerald-400">已连通</span>
+            </>
+          ) : (
+            <>
+              <XCircle className="h-3.5 w-3.5 text-amber-400" />
+              <span className="text-amber-400">{q.configured ? '异常' : '未配置'}</span>
+            </>
+          )}
+        </span>
+      </div>
+
+      <div className="mt-3 grid grid-cols-2 gap-2.5 text-xs">
+        <div>
+          <div className="text-[11px] text-muted-foreground">平台账号</div>
+          <div className="mt-0.5 truncate font-mono font-semibold" title={q.username || '-'}>
+            {q.username || '-'}
+          </div>
+        </div>
+        <div>
+          <div className="text-[11px] text-muted-foreground">会员等级</div>
+          <div className="mt-0.5 truncate font-medium">{q.plan || '-'}</div>
+        </div>
+        <div>
+          <div className="text-[11px] text-muted-foreground">总可用积分</div>
+          <div className="mt-0.5 font-mono text-sm font-bold text-primary">
+            {q.connected ? q.remaining_credits.toLocaleString() : '-'}
+          </div>
+        </div>
+        <div>
+          <div className="text-[11px] text-muted-foreground">到期时间</div>
+          <div className="mt-0.5 font-mono text-[11px]">{q.expire_date || '-'}</div>
+        </div>
+        <div>
+          <div className="text-[11px] text-muted-foreground">月度 / 常规</div>
+          <div className="mt-0.5 font-mono">
+            {q.connected ? q.monthly_credits.toLocaleString() : '-'}
+          </div>
+        </div>
+        <div>
+          <div className="text-[11px] text-muted-foreground">永久 / 扩展</div>
+          <div className="mt-0.5 font-mono">
+            {q.connected ? q.persistent_credits.toLocaleString() : '-'}
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-3 rounded-lg bg-muted/40 px-2.5 py-1.5 text-[11px] text-muted-foreground">
+        <div className="truncate" title={q.message || ''}>
+          状态：{q.message || '-'}
+        </div>
+        <div className="mt-0.5 font-mono text-[10px] opacity-80">
+          更新：{formatDateTime(q.checked_at)}
+        </div>
+      </div>
+
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-7 flex-1 text-xs"
+          disabled={refreshing}
+          onClick={onRefresh}
+        >
+          <RefreshCw className={cn('h-3 w-3', refreshing && 'animate-spin')} />
+          刷新
+        </Button>
+        <Button variant="secondary" size="sm" className="h-7 flex-1 text-xs" onClick={onManage}>
+          <ExternalLink className="h-3 w-3" /> 引擎配置
+        </Button>
+      </div>
     </div>
   )
 }

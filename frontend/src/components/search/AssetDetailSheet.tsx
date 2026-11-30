@@ -66,9 +66,9 @@ export function AssetDetailSheet({ asset, open, onOpenChange }: AssetDetailSheet
           </div>
         </SheetHeader>
 
-        <div className="flex-1 overflow-auto p-6">
+        <div className="flex-1 overflow-auto p-4 sm:p-6">
           <Tabs defaultValue="overview">
-            <TabsList className="w-full justify-start">
+            <TabsList className="w-full justify-start overflow-x-auto">
               <TabsTrigger value="overview">资产概览</TabsTrigger>
               <TabsTrigger value="banner">Banner / Header</TabsTrigger>
               <TabsTrigger value="ssl">SSL 证书</TabsTrigger>
@@ -76,7 +76,7 @@ export function AssetDetailSheet({ asset, open, onOpenChange }: AssetDetailSheet
             </TabsList>
 
             <TabsContent value="overview" className="space-y-5">
-              <div className="grid grid-cols-2 gap-3 rounded-lg border bg-muted/20 p-4 text-sm">
+              <div className="grid grid-cols-1 gap-3 rounded-lg border bg-muted/20 p-4 text-sm sm:grid-cols-2">
                 <InfoItem label="IP 地址" value={asset.ip} mono />
                 <InfoItem label="端口 / 传输层" value={`${asset.port} / ${asset.transport || 'tcp'}`} mono />
                 <InfoItem label="域名 / Host" value={asset.domain || asset.host || '-'} mono />

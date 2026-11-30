@@ -17,6 +17,7 @@ import {
   Layers,
   FolderPlus,
   FileSpreadsheet,
+  SlidersHorizontal,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
@@ -70,6 +71,7 @@ export function SearchPage() {
   const [result, setResult] = useState<SearchResponse | null>(null)
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [showMobileFacets, setShowMobileFacets] = useState(false)
   const [builderOpen, setBuilderOpen] = useState(false)
   const [saveOpen, setSaveOpen] = useState(false)
   const [saveName, setSaveName] = useState('')
@@ -515,6 +517,15 @@ export function SearchPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                variant={showMobileFacets ? 'default' : 'outline'}
+                size="sm"
+                className="h-7 text-xs xl:hidden"
+                onClick={() => setShowMobileFacets((v) => !v)}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                维度统计
+              </Button>
               {canExport ? (
                 <>
                   <Button
@@ -554,6 +565,19 @@ export function SearchPage() {
               )}
             </div>
           </div>
+
+          {showMobileFacets && (
+            <div className="xl:hidden">
+              <FacetSidebar
+                facets={result.facets}
+                className="grid w-full grid-cols-1 gap-3 space-y-0 sm:grid-cols-2"
+                onSelectFacet={(field, val) => {
+                  setShowMobileFacets(false)
+                  handleSelectFacet(field, val)
+                }}
+              />
+            </div>
+          )}
 
           <div className="flex items-start gap-4">
             <div className="hidden xl:block">

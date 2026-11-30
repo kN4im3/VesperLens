@@ -96,7 +96,7 @@ export function UsersPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold">用户与 RBAC 权限管理</h1>
           <p className="text-sm text-muted-foreground">
@@ -253,7 +253,7 @@ export function UsersPage() {
             }}
             className="space-y-3"
           >
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <Label>登录账号 *</Label>
                 <Input
@@ -279,7 +279,7 @@ export function UsersPage() {
                 onChange={(e) => setForm({ ...form, email: e.target.value })}
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <Label>初始密码（≥8位）*</Label>
                 <Input

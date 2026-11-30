@@ -94,7 +94,7 @@ export function MonitorsPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold">定时资产监控与变更告警</h1>
           <p className="text-sm text-muted-foreground">
@@ -259,7 +259,7 @@ export function MonitorsPage() {
             }}
             className="space-y-3"
           >
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <Label className="text-xs">监控名称 *</Label>
                 <Input
@@ -294,7 +294,7 @@ export function MonitorsPage() {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <Label className="text-xs">巡检周期（分钟）</Label>
                 <select
@@ -321,7 +321,7 @@ export function MonitorsPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="space-y-1">
                 <Label className="text-xs">通知类型</Label>
                 <select
