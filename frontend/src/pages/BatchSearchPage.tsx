@@ -115,18 +115,15 @@ export function BatchSearchPage() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-bold">批量目标测绘</h1>
-        <p className="text-sm text-muted-foreground">
-          批量输入 IP、C 段（CIDR）或域名清单，系统自动识别类型、每 10 个目标自动分片拼接语句并发查询并跨平台去重。
-        </p>
+        <h1 className="text-xl font-bold">批量测绘</h1>
       </div>
 
       <Card>
         <CardHeader className="pb-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <CardTitle className="text-base">目标清单配置</CardTitle>
-              <CardDescription>每行一个目标，单批最多支持 200 个目标，支持 `#` 注释行</CardDescription>
+              <CardTitle className="text-base">目标清单</CardTitle>
+              <CardDescription>每行一个 IP、CIDR 或域名，单次最多 200 条</CardDescription>
             </div>
             <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border bg-background px-3 py-1.5 text-xs font-medium hover:bg-accent">
               <Upload className="h-3.5 w-3.5" />

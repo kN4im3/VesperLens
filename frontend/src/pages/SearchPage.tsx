@@ -309,7 +309,7 @@ export function SearchPage() {
           <div className="flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span>
-              当前尚未启用任何测绘引擎，请管理员前往 <strong>左侧「测绘引擎」</strong> 配置 360 Quake、ZoomEye 或 FOFA API Key。
+              尚未启用测绘引擎，请先前往 <strong>测绘引擎</strong> 配置 API Key。
             </span>
           </div>
         </div>
@@ -350,7 +350,7 @@ export function SearchPage() {
               <EngineTab
                 active={engineMode === 'aggregate'}
                 onClick={() => setEngineMode('aggregate')}
-                label="三引擎聚合去重"
+                label="聚合查询"
                 dotClass="bg-emerald-400"
               />
             </div>
@@ -414,12 +414,12 @@ export function SearchPage() {
                 }}
                 placeholder={
                   engineMode === 'zoomeye'
-                    ? '输入 ZoomEye v2 语法，如: app="Nginx" && country="CN" && port=443'
+                    ? '例如: app="Nginx" && country="CN" && port=443'
                     : engineMode === 'fofa'
-                    ? '输入 FOFA v1 语法，如: app="nginx" && country="CN" && port="443"'
+                    ? '例如: app="nginx" && country="CN" && port="443"'
                     : engineMode === 'aggregate'
-                    ? '建议使用右侧「可视化构建」自动翻译三平台语法，或直接输入通用语句'
-                    : '输入 360 Quake v3 语法，如: app:"Nginx" AND country:"CN" AND port:443'
+                    ? '输入查询语句，或点击「条件构建」生成多引擎语法'
+                    : '例如: app:"Nginx" AND country:"CN" AND port:443'
                 }
                 className="pl-9 font-mono text-sm"
               />
@@ -427,7 +427,7 @@ export function SearchPage() {
 
             <Button type="button" variant="outline" onClick={() => setBuilderOpen(true)}>
               <Wand2 className="h-4 w-4" />
-              可视化构建
+              条件构建
             </Button>
 
             {canExport && (
@@ -439,10 +439,9 @@ export function SearchPage() {
                   setExportProvider(engineMode === 'aggregate' ? 'quake' : engineMode)
                   setAsyncExportOpen(true)
                 }}
-                title="后台自动翻页拉取并导出大批量 Excel 报表"
               >
                 <FileSpreadsheet className="h-4 w-4" />
-                批量导出任务
+                批量导出
               </Button>
             )}
 
@@ -451,14 +450,13 @@ export function SearchPage() {
               variant="outline"
               disabled={!queryText.trim()}
               onClick={() => setSaveOpen(true)}
-              title="收藏当前查询语法"
             >
               <BookmarkPlus className="h-4 w-4" />
               收藏
             </Button>
 
-            <Button type="submit" disabled={searchMutation.isPending} className="min-w-[100px]">
-              {searchMutation.isPending ? '测绘中...' : '执行查询'}
+            <Button type="submit" disabled={searchMutation.isPending} className="min-w-[88px]">
+              {searchMutation.isPending ? '查询中...' : '查询'}
             </Button>
           </form>
 
@@ -506,7 +504,7 @@ export function SearchPage() {
 
               <Badge variant={result.from_cache ? 'success' : 'warning'} className="gap-1">
                 {result.from_cache ? <Database className="h-3 w-3" /> : <Zap className="h-3 w-3" />}
-                {result.from_cache ? '命中本地缓存（0 积分）' : `实时拉取 (${result.duration_ms} ms)`}
+                {result.from_cache ? '缓存' : `${result.duration_ms} ms`}
               </Badge>
 
               {result.provider_summary.map((ps) => (
@@ -749,14 +747,12 @@ export function SearchPage() {
         </div>
       ) : (
         <Card className="border-dashed">
-          <CardContent className="flex flex-col items-center justify-center py-16 text-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
-              <Search className="h-6 w-6" />
+          <CardContent className="flex flex-col items-center justify-center py-14 text-center">
+            <div className="flex h-11 w-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
+              <Search className="h-5 w-5" />
             </div>
-            <h3 className="mt-4 text-base font-semibold">开始网络空间资产测绘</h3>
-            <p className="mt-1 max-w-md text-xs text-muted-foreground">
-              支持 360 Quake v3、ZoomEye v2、FOFA v1 原生语句及三引擎并发聚合去重。
-              默认启用本地查询缓存，避免重复翻页消耗积分。
+            <p className="mt-3 text-sm text-muted-foreground">
+              输入查询语句或选择常用语法开始检索
             </p>
           </CardContent>
         </Card>
@@ -822,9 +818,9 @@ export function SearchPage() {
       <Dialog open={asyncExportOpen} onOpenChange={setAsyncExportOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>创建后台大批量导出任务</DialogTitle>
+            <DialogTitle>批量导出任务</DialogTitle>
             <DialogDescription>
-              后端将自动翻页拉取目标数量的资产并生成报表，请确认预计消耗积分后再启动。
+              后台分页拉取数据，完成后可在「导出与历史」下载。
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
@@ -870,15 +866,14 @@ export function SearchPage() {
                 />
               </div>
             </div>
-            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-300">
-              积分风险提示：本次任务最多将翻页拉取 <strong>{exportCount}</strong> 条资产，预计最高消耗约{' '}
-              <strong>{exportCount}</strong> 积分/数据额度（受系统最大导出条数上限保护）。
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+              预计拉取上限 <strong>{exportCount}</strong> 条，将按实际返回消耗对应平台额度。
             </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setAsyncExportOpen(false)}>取消</Button>
             <Button onClick={() => createAsyncExport.mutate()} disabled={createAsyncExport.isPending}>
-              确认消耗并启动导出
+              开始导出
             </Button>
           </DialogFooter>
         </DialogContent>

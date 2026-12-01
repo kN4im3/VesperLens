@@ -57,11 +57,8 @@ export function ThemeCustomizerSheet({ open, onOpenChange }: ThemeCustomizerShee
         <SheetHeader>
           <SheetTitle className="flex items-center gap-2 text-base">
             <Palette className="h-4 w-4 text-primary" />
-            外观与主题定制
+            主题配色
           </SheetTitle>
-          <p className="text-xs text-muted-foreground">
-            所有修改均实时预览并自动保存到本地浏览器。
-          </p>
         </SheetHeader>
 
         <div className="flex-1 space-y-6 overflow-auto p-6">

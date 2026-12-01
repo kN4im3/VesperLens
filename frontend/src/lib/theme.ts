@@ -18,14 +18,14 @@ export interface ColorPreset {
 }
 
 export const COLOR_PRESETS: ColorPreset[] = [
-  { id: 'indigo', name: '靛蓝经典', desc: '现代专业中台', light: '#4f46e5', dark: '#6366f1' },
-  { id: 'blue', name: '海蔚蓝', desc: '清爽科技感', light: '#2563eb', dark: '#3b82f6' },
-  { id: 'teal', name: '深海青', desc: '冷静测绘风', light: '#0d9488', dark: '#14b8a6' },
-  { id: 'emerald', name: '翡翠绿', desc: '安全终端风', light: '#059669', dark: '#10b981' },
-  { id: 'violet', name: '星云紫', desc: '暗夜灵感色', light: '#7c3aed', dark: '#8b5cf6' },
-  { id: 'rose', name: '绯红警戒', desc: '红队攻防风', light: '#e11d48', dark: '#f43f5e' },
-  { id: 'amber', name: '琥珀黑金', desc: '高级暖金调', light: '#d97706', dark: '#f59e0b' },
-  { id: 'monochrome', name: '极简石墨', desc: '高对比黑白', light: '#18181b', dark: '#f4f4f5' },
+  { id: 'indigo', name: '靛蓝', desc: 'Indigo', light: '#4f46e5', dark: '#6366f1' },
+  { id: 'blue', name: '蔚蓝', desc: 'Blue', light: '#2563eb', dark: '#3b82f6' },
+  { id: 'teal', name: '青绿', desc: 'Teal', light: '#0d9488', dark: '#14b8a6' },
+  { id: 'emerald', name: '翡翠', desc: 'Emerald', light: '#059669', dark: '#10b981' },
+  { id: 'violet', name: '紫罗兰', desc: 'Violet', light: '#7c3aed', dark: '#8b5cf6' },
+  { id: 'rose', name: '绯红', desc: 'Rose', light: '#e11d48', dark: '#f43f5e' },
+  { id: 'amber', name: '琥珀', desc: 'Amber', light: '#d97706', dark: '#f59e0b' },
+  { id: 'monochrome', name: '石墨', desc: 'Mono', light: '#18181b', dark: '#f4f4f5' },
 ]
 
 export const SURFACE_TONES: { id: SurfaceTone; name: string; swatchLight: string; swatchDark: string }[] = [

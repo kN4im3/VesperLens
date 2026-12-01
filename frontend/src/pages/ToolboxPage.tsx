@@ -62,9 +62,6 @@ export function ToolboxPage() {
     <div className="space-y-5">
       <div>
         <h1 className="text-xl font-bold">测绘工具箱</h1>
-        <p className="text-sm text-muted-foreground">
-          提供安全测绘高频辅助工具：Favicon 图标 Hash（MMH3 / MD5）计算、SSL 证书序列号换算与快捷语法生成。
-        </p>
       </div>
 
       {/* Favicon Hash Calculator */}
@@ -72,10 +69,10 @@ export function ToolboxPage() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
             <ImageIcon className="h-4 w-4 text-primary" />
-            Favicon Hash 指纹计算器（同源资产检索利器）
+            Favicon Hash 计算
           </CardTitle>
           <CardDescription>
-            输入目标网站地址（自动补全 `/favicon.ico` 并走全局代理）或直接上传本地图标文件，同时输出 FOFA `icon_hash`（MMH3）与 Quake `favicon`（MD5）。
+            输入目标 URL 或上传图标文件，生成 MMH3 与 MD5 指纹及各引擎检索语句。
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -153,9 +150,9 @@ export function ToolboxPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <Wrench className="h-4 w-4 text-primary" />
-              SSL 证书序列号转换（Hex → 十进制）
+              证书序列号转换
             </CardTitle>
-            <CardDescription>将浏览器查看的冒号分隔十六进制证书序列号转换为测绘平台语法</CardDescription>
+            <CardDescription>十六进制转十进制</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="space-y-1">
@@ -196,9 +193,9 @@ export function ToolboxPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <Wrench className="h-4 w-4 text-primary" />
-              IP / C 段三引擎语法生成
+              IP / CIDR 语法生成
             </CardTitle>
-            <CardDescription>输入单个 IP 或 CIDR 网段，快速生成多平台查询语句</CardDescription>
+            <CardDescription>生成多引擎网段查询语句</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="space-y-1">

@@ -95,15 +95,10 @@ export function MonitorsPage() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold">定时资产监控与变更告警</h1>
-          <p className="text-sm text-muted-foreground">
-            定时执行指定测绘语法，自动比对历史基线快照；发现新增开放端口或暴露站点时通过飞书 / 钉钉 / 企业微信 / Webhook 实时推送。
-          </p>
-        </div>
+        <h1 className="text-xl font-bold">监控告警</h1>
         {canEdit && (
           <Button onClick={() => setCreateOpen(true)}>
-            <BellPlus className="h-4 w-4" /> 新建监控任务
+            <BellPlus className="h-4 w-4" /> 新建监控
           </Button>
         )}
       </div>

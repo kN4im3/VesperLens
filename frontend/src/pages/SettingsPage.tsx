@@ -76,11 +76,6 @@ export function SettingsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-xl font-bold">系统设置</h1>
-        <p className="text-sm text-muted-foreground">
-          {isAdmin
-            ? '管理界面外观主题、全局出站代理、查询缓存防烧积分风控以及安全审计日志。'
-            : '自定义你的个人界面外观主题与视觉偏好。'}
-        </p>
       </div>
 
       {/* Theme customizer available for all authenticated users */}
@@ -91,10 +86,8 @@ export function SettingsPage() {
         <>
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">网络代理与积分风控策略</CardTitle>
-              <CardDescription>
-                支持 HTTP / HTTPS / SOCKS5 代理；启用本地缓存可大幅减少重复查询消耗。
-              </CardDescription>
+              <CardTitle className="text-base">代理与查询限制</CardTitle>
+              <CardDescription>支持 HTTP / HTTPS / SOCKS5 代理及本地查询缓存。</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid gap-4 md:grid-cols-2">

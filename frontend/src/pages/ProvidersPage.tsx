@@ -33,16 +33,13 @@ export function ProvidersPage() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-bold">测绘引擎配置中心（支持多 Key 轮询池）</h1>
-        <p className="text-sm text-muted-foreground">
-          统一管理 360 Quake (API v3)、ZoomEye (API v2) 与 FOFA (API v1) 凭证；支持每行填写一个 Key 实现轮询与故障转移，后端采用 AES-256-GCM 加密存储。
-        </p>
+        <h1 className="text-xl font-bold">测绘引擎</h1>
       </div>
 
       {!isAdmin && (
         <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-4 py-2.5 text-xs text-muted-foreground">
           <ShieldAlert className="h-4 w-4 text-primary" />
-          当前角色仅可查看测绘引擎在线状态与剩余积分，修改 API Key 需管理员权限。
+          仅管理员可修改 API Key 配置。
         </div>
       )}
 

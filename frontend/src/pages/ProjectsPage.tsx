@@ -114,12 +114,7 @@ export function ProjectsPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold">项目管理与资产台账</h1>
-          <p className="text-sm text-muted-foreground">
-            将测绘工作台发现的重点资产按项目归档，支持处置状态流转、标签备注及一键导出 Excel 报告。
-          </p>
-        </div>
+        <h1 className="text-xl font-bold">资产台账</h1>
         {canEdit && (
           <Button onClick={() => setCreateOpen(true)}>
             <FolderPlus className="h-4 w-4" /> 新建项目

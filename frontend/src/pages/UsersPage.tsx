@@ -97,12 +97,7 @@ export function UsersPage() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold">用户与 RBAC 权限管理</h1>
-          <p className="text-sm text-muted-foreground">
-            管理平台登录账号与角色权限隔离，保护昂贵的测绘 API 积分安全。
-          </p>
-        </div>
+        <h1 className="text-xl font-bold">用户与权限</h1>
         <Button onClick={() => setCreateOpen(true)}>
           <UserPlus className="h-4 w-4" /> 新增账号
         </Button>
@@ -111,18 +106,18 @@ export function UsersPage() {
       {/* RBAC Matrix Legend */}
       <div className="grid gap-3 md:grid-cols-3">
         <RoleCard
-          title="超级管理员 (admin)"
-          desc="全部权限：引擎 API Key 配置、网络代理、风控策略、用户与权限管理、全量查询/导出及审计日志。"
+          title="管理员 (admin)"
+          desc="引擎配置、系统设置、用户管理、全量查询导出与审计日志。"
           badge="default"
         />
         <RoleCard
-          title="安全分析员 (analyst)"
-          desc="可进行单引擎与多引擎聚合查询、强制刷新缓存、导出 CSV/JSON/IP:Port/URLs、管理共享语法书签。"
+          title="分析员 (analyst)"
+          desc="测绘查询、批量导出、项目管理、定时监控与书签共享。"
           badge="success"
         />
         <RoleCard
-          title="只读审计员 (viewer)"
-          desc="仅允许受限条数查询（优先走本地缓存，禁止强制刷新烧积分）、不可批量导出数据与修改系统配置。"
+          title="只读 (viewer)"
+          desc="常规查询（受单次条数限制）、查看台账与历史记录，不可批量导出。"
           badge="secondary"
         />
       </div>

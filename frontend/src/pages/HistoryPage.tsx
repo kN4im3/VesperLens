@@ -64,10 +64,7 @@ export function HistoryPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-xl font-bold">导出任务、查询历史与语法书签</h1>
-        <p className="text-sm text-muted-foreground">
-          下载后台大批量 Excel/CSV 导出报表、复查历史测绘任务或调用团队共享语法。
-        </p>
+        <h1 className="text-xl font-bold">导出与历史</h1>
       </div>
 
       <Tabs defaultValue={initialTab}>

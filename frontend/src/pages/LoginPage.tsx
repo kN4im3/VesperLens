@@ -24,7 +24,7 @@ export function LoginPage() {
     try {
       const res = await api.login(username, password)
       setAuth(res.token, res.user)
-      toast.success(`欢迎回来，${res.user.display_name || res.user.username}`)
+      toast.success('登录成功')
       navigate('/', { replace: true })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '登录失败')
@@ -54,10 +54,8 @@ export function LoginPage() {
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-primary/15 text-primary ring-1 ring-primary/30">
             <Radar className="h-6 w-6" />
           </div>
-          <CardTitle className="text-2xl font-bold tracking-tight">CyberLens 网瞳</CardTitle>
-          <CardDescription>
-            多源网络空间测绘聚合查询平台 · 360 Quake v3 · ZoomEye v2 · FOFA v1
-          </CardDescription>
+          <CardTitle className="text-2xl font-bold tracking-tight">CyberLens</CardTitle>
+          <CardDescription>账号登录</CardDescription>
         </CardHeader>
 
         <CardContent>
@@ -95,7 +93,7 @@ export function LoginPage() {
             </div>
 
             <Button type="submit" className="w-full" disabled={loading}>
-              {loading ? '正在验证身份...' : '登录平台'}
+              {loading ? '登录中...' : '登录'}
             </Button>
           </form>
         </CardContent>

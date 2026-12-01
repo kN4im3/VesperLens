@@ -189,7 +189,7 @@ export function AppLayout() {
   const handleLogout = () => {
     setUserMenuOpen(false)
     logout()
-    toast.success('已安全退出登录')
+    toast.success('已退出登录')
     navigate('/login')
   }
 
@@ -198,7 +198,7 @@ export function AppLayout() {
     setSavingPwd(true)
     try {
       await api.changePassword(oldPwd, newPwd)
-      toast.success('密码修改成功，请妥善保管新密码')
+      toast.success('密码已修改')
       setPwdOpen(false)
       setOldPwd('')
       setNewPwd('')
@@ -279,7 +279,7 @@ export function AppLayout() {
     <div className={cn('border-t border-border/70', isCompact ? 'p-2.5 text-center' : 'p-3.5')}>
       {isCompact ? (
         <div
-          title={`CyberLens 网瞳 v1.0 · ${onlineEngines} 个测绘引擎在线`}
+          title={`CyberLens v1.0 · ${onlineEngines} 个引擎在线`}
           className="mx-auto flex flex-col items-center gap-1 font-mono text-[10px] font-semibold text-muted-foreground"
         >
           <span
@@ -294,7 +294,7 @@ export function AppLayout() {
         <div className="rounded-xl border border-border/70 bg-background/60 px-3.5 py-2.5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold tracking-tight text-foreground/90">
-              CyberLens 网瞳
+              CyberLens
             </span>
             <span className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
               v1.0
@@ -338,7 +338,7 @@ export function AppLayout() {
           {!collapsed && (
             <div className="min-w-0 leading-tight">
               <div className="truncate text-[15px] font-bold tracking-tight">CyberLens</div>
-              <div className="truncate text-[11px] text-muted-foreground">网络空间测绘中枢</div>
+              <div className="truncate text-[11px] text-muted-foreground">资产测绘平台</div>
             </div>
           )}
         </div>
@@ -362,7 +362,7 @@ export function AppLayout() {
                 </div>
                 <div className="leading-tight">
                   <div className="text-sm font-bold tracking-tight">CyberLens</div>
-                  <div className="text-[11px] text-muted-foreground">网络空间测绘中枢</div>
+                  <div className="text-[11px] text-muted-foreground">资产测绘平台</div>
                 </div>
               </div>
               <Button

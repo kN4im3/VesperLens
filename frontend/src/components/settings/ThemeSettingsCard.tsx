@@ -15,7 +15,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
 export function ThemeSettingsCard() {
   const { themeConfig, theme, setThemeConfig, resetThemeConfig } = useAuthStore()
@@ -48,16 +48,11 @@ export function ThemeSettingsCard() {
 
   return (
     <Card>
-      <CardHeader className="flex flex-row items-start justify-between gap-4">
-        <div>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Palette className="h-4 w-4 text-primary" />
-            外观与主题配色设置
-          </CardTitle>
-          <CardDescription className="mt-1">
-            自定义界面明暗模式、主强调色、背景基调与组件圆角，修改实时生效并自动保存在当前浏览器。
-          </CardDescription>
-        </div>
+      <CardHeader className="flex flex-row items-center justify-between gap-4">
+        <CardTitle className="flex items-center gap-2 text-base">
+          <Palette className="h-4 w-4 text-primary" />
+          外观与主题
+        </CardTitle>
         <Button
           variant="outline"
           size="sm"
@@ -65,7 +60,7 @@ export function ThemeSettingsCard() {
           onClick={() => {
             resetThemeConfig()
             setHexDraft('#6366f1')
-            toast.success('已恢复默认主题配色')
+            toast.success('已恢复默认主题')
           }}
         >
           <RotateCcw className="h-3.5 w-3.5" /> 恢复默认

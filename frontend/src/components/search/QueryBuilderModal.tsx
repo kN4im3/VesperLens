@@ -63,11 +63,9 @@ export function QueryBuilderModal({ open, onOpenChange, onApply }: QueryBuilderM
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Wand2 className="h-4 w-4 text-primary" />
-            统一测绘语法构建器
+            条件构建
           </DialogTitle>
-          <DialogDescription>
-            填写通用资产筛选条件，系统将自动翻译为 360 Quake v3、ZoomEye v2 与 FOFA v1 对应语法。
-          </DialogDescription>
+          <DialogDescription>自动转换为 Quake / ZoomEye / FOFA 查询语法</DialogDescription>
         </DialogHeader>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
