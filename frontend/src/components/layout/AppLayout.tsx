@@ -383,7 +383,7 @@ export function AppLayout() {
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Topbar */}
-        <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border/80 bg-card/50 px-3 sm:px-5 backdrop-blur-xs">
+        <header className="relative z-30 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border/80 bg-card px-3 sm:px-5">
           {/* Left: Mobile Hamburger OR Tablet/Desktop Collapse Button + Breadcrumb */}
           <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
             {/* Mobile Drawer Trigger */}
@@ -516,7 +516,10 @@ export function AppLayout() {
               </Button>
 
               {mobileQuotaOpen && (
-                <div className="fixed right-3 top-14 z-50 w-[calc(100vw-1.5rem)] max-w-sm rounded-xl border bg-popover p-3.5 text-popover-foreground shadow-2xl">
+                <div
+                  style={{ backgroundColor: 'var(--popover)' }}
+                  className="fixed right-3 top-14 z-50 w-[calc(100vw-1.5rem)] max-w-sm rounded-xl border border-border bg-popover p-3.5 text-popover-foreground shadow-2xl"
+                >
                   <div className="mb-2.5 flex items-center justify-between border-b pb-2">
                     <span className="text-xs font-semibold">测绘引擎账号与剩余积分</span>
                     <Button
@@ -619,7 +622,10 @@ export function AppLayout() {
               </button>
 
               {userMenuOpen && (
-                <div className="absolute right-0 top-11 z-50 w-60 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-xl">
+                <div
+                  style={{ backgroundColor: 'var(--popover)' }}
+                  className="absolute right-0 top-11 z-50 w-60 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-2xl ring-1 ring-black/5 dark:ring-white/10"
+                >
                   <div className="border-b px-3 py-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="truncate text-sm font-semibold">
@@ -744,7 +750,10 @@ function QuotaPopoverCard({
   onManage: () => void
 }) {
   return (
-    <div className="absolute right-0 top-10 z-50 w-76 rounded-xl border bg-popover p-4 text-popover-foreground shadow-xl">
+    <div
+      style={{ backgroundColor: 'var(--popover)' }}
+      className="absolute right-0 top-10 z-50 w-76 rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-2xl ring-1 ring-black/5 dark:ring-white/10"
+    >
       <div className="flex items-center justify-between gap-2 border-b pb-2.5">
         <div className="flex items-center gap-2">
           <span className="text-sm font-semibold">{q.display_name}</span>
