@@ -480,7 +480,7 @@ export function SearchPage() {
                     setQueryText(q)
                     setStructured(undefined)
                   }}
-                  className="rounded-md border bg-background/60 px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground cursor-pointer"
+                  className="rounded-md bg-muted/50 px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
                 >
                   {p.name}
                 </button>
@@ -497,8 +497,8 @@ export function SearchPage() {
               <div className="flex items-center gap-1.5">
                 <Layers className="h-4 w-4 text-primary" />
                 <span>
-                  总命中 <strong className="font-mono text-sm text-foreground">{result.total.toLocaleString()}</strong> 条，当前展示{' '}
-                  <strong className="font-mono text-foreground">{result.assets.length}</strong> 条
+                  总命中 <strong className="text-sm font-semibold tabular-nums text-foreground">{result.total.toLocaleString()}</strong> 条，当前展示{' '}
+                  <strong className="font-semibold tabular-nums text-foreground">{result.assets.length}</strong> 条
                 </span>
               </div>
 
@@ -719,7 +719,7 @@ export function SearchPage() {
                 </TableBody>
               </Table>
 
-              <div className="flex items-center justify-between border-t px-4 py-2.5 text-xs text-muted-foreground">
+              <div className="flex items-center justify-between border-t px-4 py-2.5 text-xs tabular-nums text-muted-foreground">
                 <div>第 {page} 页 · 每页 {pageSize} 条</div>
                 <div className="flex items-center gap-2">
                   <Button
@@ -937,7 +937,7 @@ function EngineTab({
       type="button"
       onClick={onClick}
       className={cn(
-        'flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-all cursor-pointer',
+        'flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-[background-color,color,box-shadow] duration-150 cursor-pointer',
         active
           ? 'bg-background text-foreground shadow-xs'
           : 'text-muted-foreground hover:text-foreground'

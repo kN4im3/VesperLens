@@ -39,10 +39,8 @@ export function DashboardPage() {
   const maxTrend = Math.max(...(stats?.query_trend?.map((d) => d.total) ?? [1]), 1)
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-bold">概览大盘</h1>
-      </div>
+    <div className="space-y-6">
+      <h1 className="text-xl font-semibold tracking-tight">概览大盘</h1>
 
       {/* KPI Summary Cards */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -72,16 +70,16 @@ export function DashboardPage() {
         />
       </div>
 
-      {/* Charts Row */}
+      {/* Charts Row (1:1 symmetric) */}
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="flex flex-col">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-base">近 7 日查询统计</CardTitle>
-            <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
-              <span className="flex items-center gap-1">
+            <div className="flex items-center gap-3 text-xs text-muted-foreground">
+              <span className="flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-xs bg-primary" /> 实时
               </span>
-              <span className="flex items-center gap-1">
+              <span className="flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-xs bg-emerald-500/80" /> 缓存
               </span>
             </div>
@@ -93,24 +91,26 @@ export function DashboardPage() {
                 const cachePct = Math.round((day.cached / maxTrend) * 100)
                 return (
                   <div key={day.date} className="flex flex-1 flex-col items-center gap-2">
-                    <div className="text-[11px] font-mono text-muted-foreground">{day.total}</div>
-                    <div className="flex h-36 w-full max-w-10 flex-col justify-end overflow-hidden rounded-t-md bg-muted/40">
+                    <div className="text-xs font-medium tabular-nums text-muted-foreground">
+                      {day.total}
+                    </div>
+                    <div className="flex h-36 w-full max-w-10 flex-col justify-end overflow-hidden rounded-t-md bg-muted/45">
                       {day.cached > 0 && (
                         <div
-                          className="w-full bg-emerald-500/80 transition-all"
+                          className="w-full bg-emerald-500/80 transition-[height] duration-200 ease-out"
                           style={{ height: `${Math.max(cachePct, 6)}%` }}
                           title={`缓存: ${day.cached}`}
                         />
                       )}
                       {day.live > 0 && (
                         <div
-                          className="w-full bg-primary transition-all"
+                          className="w-full bg-primary transition-[height] duration-200 ease-out"
                           style={{ height: `${Math.max(livePct, 6)}%` }}
                           title={`实时: ${day.live}`}
                         />
                       )}
                     </div>
-                    <div className="font-mono text-[11px] text-muted-foreground">{day.date}</div>
+                    <div className="text-xs tabular-nums text-muted-foreground">{day.date}</div>
                   </div>
                 )
               })}
@@ -123,22 +123,25 @@ export function DashboardPage() {
             <CardTitle className="text-base">分布统计</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-1 flex-col justify-between space-y-5 pt-2">
-            <div className="space-y-2">
+            <div className="space-y-3">
               <div className="text-xs font-medium text-muted-foreground">引擎调用</div>
               {stats?.engine_breakdown && stats.engine_breakdown.length > 0 ? (
                 stats.engine_breakdown.map((item) => {
                   const total = stats.engine_breakdown.reduce((acc, x) => acc + x.value, 0) || 1
                   const pct = Math.round((item.value / total) * 100)
                   return (
-                    <div key={item.name} className="space-y-1">
+                    <div key={item.name} className="space-y-1.5">
                       <div className="flex justify-between text-xs">
-                        <span className="font-mono font-medium">{item.name}</span>
-                        <span className="font-mono text-muted-foreground">
-                          {item.value} ({pct}%)
+                        <span className="font-medium">{item.name}</span>
+                        <span className="tabular-nums text-muted-foreground">
+                          {item.value} 次 ({pct}%)
                         </span>
                       </div>
                       <div className="h-2 overflow-hidden rounded-full bg-muted">
-                        <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
+                        <div
+                          className="h-full rounded-full bg-primary transition-[width] duration-200 ease-out"
+                          style={{ width: `${pct}%` }}
+                        />
                       </div>
                     </div>
                   )
@@ -148,19 +151,22 @@ export function DashboardPage() {
               )}
             </div>
 
-            <div className="space-y-2 border-t pt-4">
+            <div className="space-y-2.5 border-t pt-4">
               <div className="text-xs font-medium text-muted-foreground">资产状态</div>
               {stats?.asset_status && stats.asset_status.length > 0 ? (
                 <div className="grid grid-cols-2 gap-2">
                   {stats.asset_status.map((st) => {
                     const meta = statusLabels[st.name] || { label: st.name, color: 'bg-primary' }
                     return (
-                      <div key={st.name} className="flex items-center justify-between rounded-lg border bg-muted/20 px-2.5 py-2 text-xs">
-                        <span className="flex items-center gap-1.5">
+                      <div
+                        key={st.name}
+                        className="flex items-center justify-between rounded-lg bg-muted/45 px-3 py-2 text-xs"
+                      >
+                        <span className="flex items-center gap-2">
                           <span className={`h-2 w-2 rounded-full ${meta.color}`} />
                           {meta.label}
                         </span>
-                        <span className="font-mono font-semibold">{st.value}</span>
+                        <span className="font-semibold tabular-nums">{st.value}</span>
                       </div>
                     )
                   })}
@@ -173,35 +179,34 @@ export function DashboardPage() {
         </Card>
       </div>
 
-      {/* Bottom Row: Quotas + Recent Alerts */}
+      {/* Bottom Row: Quotas + Recent Alerts (flat hairline dividers, no card-in-card borders) */}
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-3">
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-base">引擎配额</CardTitle>
             <Button variant="ghost" size="sm" className="text-xs" onClick={() => navigate('/providers')}>
               配置 <ArrowRight className="h-3.5 w-3.5" />
             </Button>
           </CardHeader>
-          <CardContent className="space-y-2.5">
+          <CardContent className="divide-y divide-border/70">
             {quotas?.map((q) => (
-              <div
-                key={q.provider}
-                className="flex items-center justify-between rounded-lg border bg-muted/20 px-3.5 py-2.5 text-xs"
-              >
-                <div className="flex items-center gap-2.5">
-                  <Radar className="h-4 w-4 text-primary" />
-                  <div>
-                    <div className="font-semibold">{q.display_name}</div>
-                    <div className="text-[11px] text-muted-foreground">{q.message}</div>
+              <div key={q.provider} className="flex items-center justify-between py-3 first:pt-1 last:pb-0 text-sm">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted/60 text-primary">
+                    <Radar className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium">{q.display_name}</div>
+                    <div className="truncate text-xs text-muted-foreground">{q.message}</div>
                   </div>
                 </div>
-                <div className="text-right font-mono">
+                <div className="ml-3 shrink-0 text-right">
                   {q.connected ? (
                     <>
-                      <div className="text-sm font-bold text-primary">
+                      <div className="text-sm font-semibold tabular-nums text-primary">
                         {q.remaining_credits.toLocaleString()}
                       </div>
-                      <div className="text-[10px] text-muted-foreground">{q.plan || '已连接'}</div>
+                      <div className="text-xs text-muted-foreground">{q.plan || '已连接'}</div>
                     </>
                   ) : (
                     <Badge variant="outline">{q.configured ? '异常' : '未配置'}</Badge>
@@ -213,35 +218,32 @@ export function DashboardPage() {
         </Card>
 
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-3">
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-base">最新告警</CardTitle>
             <Button variant="ghost" size="sm" className="text-xs" onClick={() => navigate('/monitors')}>
               全部 <ArrowRight className="h-3.5 w-3.5" />
             </Button>
           </CardHeader>
-          <CardContent className="space-y-2">
+          <CardContent className="divide-y divide-border/70">
             {stats?.recent_alerts && stats.recent_alerts.length > 0 ? (
               stats.recent_alerts.map((al) => (
-                <div
-                  key={al.id}
-                  className="flex items-center justify-between rounded-lg border bg-muted/20 px-3 py-2 text-xs"
-                >
+                <div key={al.id} className="flex items-center justify-between py-3 first:pt-1 last:pb-0 text-xs">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 font-medium">
-                      <Badge variant="destructive">+{al.new_count}</Badge>
+                    <div className="flex items-center gap-2 font-medium text-sm">
+                      <Badge variant="destructive" className="tabular-nums">+{al.new_count}</Badge>
                       <span className="truncate">{al.monitor_name}</span>
                     </div>
-                    <div className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+                    <div className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
                       {al.query}
                     </div>
                   </div>
-                  <div className="ml-3 shrink-0 text-right font-mono text-[11px] text-muted-foreground">
+                  <div className="ml-3 shrink-0 text-right tabular-nums text-xs text-muted-foreground">
                     {formatDateTime(al.created_at)}
                   </div>
                 </div>
               ))
             ) : (
-              <div className="flex flex-col items-center justify-center py-8 text-center text-xs text-muted-foreground">
+              <div className="flex flex-col items-center justify-center py-10 text-center text-xs text-muted-foreground">
                 <Database className="mb-2 h-6 w-6 opacity-40" />
                 暂无告警记录
               </div>
@@ -266,15 +268,15 @@ function KpiCard({
 }) {
   return (
     <Card>
-      <CardContent className="p-4">
+      <CardContent className="p-5">
         <div className="flex items-center justify-between">
           <span className="text-xs font-medium text-muted-foreground">{title}</span>
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
             <Icon className="h-4 w-4" />
           </div>
         </div>
-        <div className="mt-2 font-mono text-2xl font-bold">{value}</div>
-        <div className="mt-1 truncate text-[11px] text-muted-foreground">{sub}</div>
+        <div className="mt-2.5 text-2xl font-semibold tracking-tight tabular-nums">{value}</div>
+        <div className="mt-1 truncate text-xs tabular-nums text-muted-foreground">{sub}</div>
       </CardContent>
     </Card>
   )

@@ -72,7 +72,7 @@ export function ThemeSettingsCard() {
           {/* Left column: Mode + Presets */}
           <div className="space-y-5">
             <div className="space-y-2">
-              <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <Label className="text-xs font-medium text-muted-foreground">
                 显示模式
               </Label>
               <div className="grid grid-cols-3 gap-2">
@@ -85,7 +85,7 @@ export function ThemeSettingsCard() {
                       type="button"
                       onClick={() => setThemeConfig({ mode: m.id })}
                       className={cn(
-                        'flex items-center justify-center gap-1.5 rounded-lg border py-2.5 text-xs font-medium transition-all cursor-pointer',
+                        'flex items-center justify-center gap-1.5 rounded-lg border py-2.5 text-xs font-medium transition-colors duration-150 cursor-pointer',
                         active
                           ? 'border-primary bg-primary/10 text-primary ring-1 ring-primary/40'
                           : 'border-border bg-background/60 text-muted-foreground hover:bg-accent hover:text-foreground'
@@ -100,7 +100,7 @@ export function ThemeSettingsCard() {
             </div>
 
             <div className="space-y-2">
-              <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <Label className="text-xs font-medium text-muted-foreground">
                 精选主题强调色
               </Label>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-2">
@@ -116,7 +116,7 @@ export function ThemeSettingsCard() {
                         setHexDraft(swatch)
                       }}
                       className={cn(
-                        'flex items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-all cursor-pointer',
+                        'flex items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors duration-150 cursor-pointer',
                         active
                           ? 'border-primary bg-primary/10 ring-1 ring-primary/40'
                           : 'border-border bg-background/60 hover:bg-accent'
@@ -143,7 +143,7 @@ export function ThemeSettingsCard() {
           <div className="space-y-5">
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                <Label className="text-xs font-medium text-muted-foreground">
                   自由取色器（任意主色调）
                 </Label>
                 {themeConfig.preset === 'custom' && <Badge variant="default">已启用自定义色</Badge>}
@@ -167,7 +167,7 @@ export function ThemeSettingsCard() {
             </div>
 
             <div className="space-y-2">
-              <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <Label className="text-xs font-medium text-muted-foreground">
                 界面背景基调
               </Label>
               <div className="grid grid-cols-2 gap-2">
@@ -179,7 +179,7 @@ export function ThemeSettingsCard() {
                       type="button"
                       onClick={() => setThemeConfig({ surface: tone.id })}
                       className={cn(
-                        'flex items-center gap-2.5 rounded-lg border px-3 py-2 text-xs font-medium transition-all cursor-pointer',
+                        'flex items-center gap-2.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors duration-150 cursor-pointer',
                         active
                           ? 'border-primary bg-primary/10 text-foreground ring-1 ring-primary/40'
                           : 'border-border bg-background/60 text-muted-foreground hover:bg-accent hover:text-foreground'
@@ -197,7 +197,7 @@ export function ThemeSettingsCard() {
             </div>
 
             <div className="space-y-2">
-              <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <Label className="text-xs font-medium text-muted-foreground">
                 组件圆角风格
               </Label>
               <div className="grid grid-cols-4 gap-2">
@@ -209,7 +209,7 @@ export function ThemeSettingsCard() {
                       type="button"
                       onClick={() => setThemeConfig({ radius: r.value })}
                       className={cn(
-                        'rounded-lg border py-2 text-xs font-medium transition-all cursor-pointer',
+                        'rounded-lg border py-2 text-xs font-medium transition-colors duration-150 cursor-pointer',
                         active
                           ? 'border-primary bg-primary/10 text-primary ring-1 ring-primary/40'
                           : 'border-border bg-background/60 text-muted-foreground hover:bg-accent hover:text-foreground'

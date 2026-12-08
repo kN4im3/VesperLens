@@ -64,7 +64,7 @@ export function ThemeCustomizerSheet({ open, onOpenChange }: ThemeCustomizerShee
         <div className="flex-1 space-y-6 overflow-auto p-6">
           {/* 1. Appearance Mode */}
           <div className="space-y-2.5">
-            <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <Label className="text-xs font-medium text-muted-foreground">
               显示模式
             </Label>
             <div className="grid grid-cols-3 gap-2">
@@ -77,7 +77,7 @@ export function ThemeCustomizerSheet({ open, onOpenChange }: ThemeCustomizerShee
                     type="button"
                     onClick={() => setThemeConfig({ mode: m.id })}
                     className={cn(
-                      'flex flex-col items-center justify-center gap-1.5 rounded-lg border py-3 text-xs font-medium transition-all cursor-pointer',
+                      'flex flex-col items-center justify-center gap-1.5 rounded-lg border py-3 text-xs font-medium transition-colors duration-150 cursor-pointer',
                       active
                         ? 'border-primary bg-primary/10 text-primary ring-1 ring-primary/40'
                         : 'border-border bg-background/60 text-muted-foreground hover:bg-accent hover:text-foreground'
@@ -93,7 +93,7 @@ export function ThemeCustomizerSheet({ open, onOpenChange }: ThemeCustomizerShee
 
           {/* 2. Preset Primary Colors */}
           <div className="space-y-2.5">
-            <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <Label className="text-xs font-medium text-muted-foreground">
               主题强调色
             </Label>
             <div className="grid grid-cols-2 gap-2">
@@ -109,7 +109,7 @@ export function ThemeCustomizerSheet({ open, onOpenChange }: ThemeCustomizerShee
                       setHexDraft(swatch)
                     }}
                     className={cn(
-                      'flex items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-all cursor-pointer',
+                      'flex items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors duration-150 cursor-pointer',
                       active
                         ? 'border-primary bg-primary/10 ring-1 ring-primary/40'
                         : 'border-border bg-background/60 hover:bg-accent'
@@ -134,7 +134,7 @@ export function ThemeCustomizerSheet({ open, onOpenChange }: ThemeCustomizerShee
           {/* 3. Custom Accent Color Picker */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <Label className="text-xs font-medium text-muted-foreground">
                 自定义任意主色调
               </Label>
               {themeConfig.preset === 'custom' && <Badge variant="default">已启用自定义色</Badge>}
@@ -159,7 +159,7 @@ export function ThemeCustomizerSheet({ open, onOpenChange }: ThemeCustomizerShee
 
           {/* 4. Surface / Base Neutral Tone */}
           <div className="space-y-2.5">
-            <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <Label className="text-xs font-medium text-muted-foreground">
               界面背景基调
             </Label>
             <div className="grid grid-cols-2 gap-2">
@@ -171,7 +171,7 @@ export function ThemeCustomizerSheet({ open, onOpenChange }: ThemeCustomizerShee
                     type="button"
                     onClick={() => setThemeConfig({ surface: tone.id })}
                     className={cn(
-                      'flex items-center gap-2.5 rounded-lg border px-3 py-2 text-xs font-medium transition-all cursor-pointer',
+                      'flex items-center gap-2.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors duration-150 cursor-pointer',
                       active
                         ? 'border-primary bg-primary/10 text-foreground ring-1 ring-primary/40'
                         : 'border-border bg-background/60 text-muted-foreground hover:bg-accent hover:text-foreground'
@@ -190,7 +190,7 @@ export function ThemeCustomizerSheet({ open, onOpenChange }: ThemeCustomizerShee
 
           {/* 5. Border Radius */}
           <div className="space-y-2.5">
-            <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <Label className="text-xs font-medium text-muted-foreground">
               组件圆角风格
             </Label>
             <div className="grid grid-cols-4 gap-2">
@@ -202,7 +202,7 @@ export function ThemeCustomizerSheet({ open, onOpenChange }: ThemeCustomizerShee
                     type="button"
                     onClick={() => setThemeConfig({ radius: r.value })}
                     className={cn(
-                      'rounded-lg border py-2 text-xs font-medium transition-all cursor-pointer',
+                      'rounded-lg border py-2 text-xs font-medium transition-colors duration-150 cursor-pointer',
                       active
                         ? 'border-primary bg-primary/10 text-primary ring-1 ring-primary/40'
                         : 'border-border bg-background/60 text-muted-foreground hover:bg-accent hover:text-foreground'
@@ -217,7 +217,7 @@ export function ThemeCustomizerSheet({ open, onOpenChange }: ThemeCustomizerShee
 
           {/* Live Mini Preview */}
           <div className="space-y-2 rounded-xl border bg-background/80 p-3.5">
-            <div className="text-[11px] font-semibold text-muted-foreground">实时效果预览</div>
+            <div className="text-xs font-medium text-muted-foreground">实时效果预览</div>
             <div className="flex flex-wrap items-center gap-2">
               <Button size="sm">执行测绘查询</Button>
               <Button size="sm" variant="outline">

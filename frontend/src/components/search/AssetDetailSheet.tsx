@@ -96,7 +96,7 @@ export function AssetDetailSheet({ asset, open, onOpenChange }: AssetDetailSheet
 
               {asset.components && asset.components.length > 0 && (
                 <div className="space-y-2">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold uppercase text-muted-foreground">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                     <Server className="h-3.5 w-3.5" /> 识别组件与指纹 ({asset.components.length})
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -200,7 +200,7 @@ export function AssetDetailSheet({ asset, open, onOpenChange }: AssetDetailSheet
 function InfoItem({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
     <div className="space-y-0.5">
-      <div className="text-[11px] text-muted-foreground">{label}</div>
+      <div className="text-xs text-muted-foreground">{label}</div>
       <div className={mono ? 'font-mono text-xs break-all' : 'text-xs break-all font-medium'}>
         {value}
       </div>

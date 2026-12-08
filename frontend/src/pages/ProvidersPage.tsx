@@ -147,7 +147,7 @@ function ProviderCard({
 
       <CardContent className="space-y-4">
         {/* Quota Status Box */}
-        <div className="rounded-lg border bg-muted/30 p-3.5 text-xs">
+        <div className="rounded-lg bg-muted/40 p-3.5 text-xs">
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-1.5 font-medium">
               {quota?.connected ? (
@@ -166,19 +166,19 @@ function ProviderCard({
           </div>
 
           {quota?.connected && (
-            <div className="mt-3 grid grid-cols-3 gap-2 border-t pt-2.5 font-mono">
+            <div className="mt-3 grid grid-cols-3 gap-2 border-t pt-2.5 tabular-nums">
               <div>
-                <div className="text-[11px] text-muted-foreground">总可用积分</div>
-                <div className="text-sm font-bold text-primary">
+                <div className="text-xs text-muted-foreground">总可用积分</div>
+                <div className="text-sm font-semibold text-primary">
                   {quota.remaining_credits.toLocaleString()}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-muted-foreground">月度 / 常规</div>
+                <div className="text-xs text-muted-foreground">月度 / 常规</div>
                 <div className="text-sm font-semibold">{quota.monthly_credits.toLocaleString()}</div>
               </div>
               <div>
-                <div className="text-[11px] text-muted-foreground">永久 / 扩展</div>
+                <div className="text-xs text-muted-foreground">永久 / 扩展</div>
                 <div className="text-sm font-semibold">{quota.persistent_credits.toLocaleString()}</div>
               </div>
             </div>

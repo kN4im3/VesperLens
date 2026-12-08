@@ -147,7 +147,7 @@ export function BatchSearchPage() {
                   key={eng.id}
                   type="button"
                   onClick={() => toggleProvider(eng.id)}
-                  className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-all cursor-pointer ${
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors duration-150 cursor-pointer ${
                     active
                       ? 'border-primary bg-primary/15 text-primary ring-1 ring-primary/40'
                       : 'border-border bg-background/60 text-muted-foreground hover:text-foreground'

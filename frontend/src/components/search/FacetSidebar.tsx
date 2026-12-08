@@ -54,13 +54,13 @@ export function FacetSidebar({ facets, className, onSelectFacet }: FacetSidebarP
                       <span className="truncate font-mono text-foreground/90 group-hover:text-primary">
                         {bucket.key}
                       </span>
-                      <span className="ml-2 shrink-0 font-mono text-[11px] text-muted-foreground">
+                      <span className="ml-2 shrink-0 text-xs tabular-nums text-muted-foreground">
                         {bucket.count.toLocaleString()}
                       </span>
                     </div>
                     <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-muted">
                       <div
-                        className="h-full rounded-full bg-primary/70 transition-all group-hover:bg-primary"
+                        className="h-full rounded-full bg-primary/70 transition-[width,background-color] duration-150 group-hover:bg-primary"
                         style={{ width: `${pct}%` }}
                       />
                     </div>

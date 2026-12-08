@@ -228,7 +228,7 @@ export function AppLayout() {
       {filteredGroups.map((group, gIdx) => (
         <div key={group.title} className="space-y-1">
           {!isCompact ? (
-            <div className="px-3 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground/70">
+            <div className="px-3 pb-1 text-xs font-medium text-muted-foreground/75">
               {group.title}
             </div>
           ) : (
@@ -245,7 +245,7 @@ export function AppLayout() {
                 title={isCompact ? item.label : undefined}
                 className={({ isActive }) =>
                   cn(
-                    'group relative flex items-center rounded-lg text-[13.5px] font-medium transition-all duration-150',
+                    'group relative flex items-center rounded-lg text-[13.5px] font-medium transition-colors duration-150',
                     isCompact ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2.5',
                     isActive
                       ? 'bg-primary/12 text-primary shadow-2xs'
@@ -291,18 +291,18 @@ export function AppLayout() {
           <span>v1.0</span>
         </div>
       ) : (
-        <div className="rounded-xl border border-border/70 bg-background/60 px-3.5 py-2.5">
+        <div className="rounded-xl bg-muted/40 px-3.5 py-2.5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold tracking-tight text-foreground/90">
               CyberLens
             </span>
-            <span className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+            <span className="rounded-md bg-background/70 px-1.5 py-0.5 text-xs tabular-nums text-muted-foreground">
               v1.0
             </span>
           </div>
-          <div className="mt-1.5 flex items-center justify-between text-[11px] text-muted-foreground">
+          <div className="mt-1.5 flex items-center justify-between text-xs text-muted-foreground">
             <span className="truncate">Quake · ZoomEye · FOFA</span>
-            <span className="ml-2 flex shrink-0 items-center gap-1 font-mono text-[10px]">
+            <span className="ml-2 flex shrink-0 items-center gap-1 tabular-nums text-xs">
               <span
                 className={cn(
                   'h-1.5 w-1.5 rounded-full',
@@ -322,7 +322,7 @@ export function AppLayout() {
       {/* Desktop & iPad Collapsible Sidebar (hidden on mobile < md) */}
       <aside
         className={cn(
-          'hidden md:flex shrink-0 flex-col border-r border-border/80 bg-card/65 backdrop-blur-sm transition-all duration-200',
+          'hidden md:flex shrink-0 flex-col border-r border-border/80 bg-card/65 backdrop-blur-sm transition-[width] duration-200',
           collapsed ? 'w-[68px]' : 'w-60'
         )}
       >
@@ -442,7 +442,7 @@ export function AppLayout() {
                       type="button"
                       onClick={() => setOpenQuotaProvider(isOpen ? null : q.provider)}
                       className={cn(
-                        'flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-all cursor-pointer',
+                        'flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors duration-150 cursor-pointer',
                         isOpen
                           ? 'border-primary bg-primary/10 text-foreground ring-1 ring-primary/30'
                           : 'bg-background/70 hover:border-primary/50 hover:bg-accent'
@@ -461,7 +461,7 @@ export function AppLayout() {
                       <span className="font-medium">
                         {q.provider === 'quake' ? 'Quake' : q.display_name}
                       </span>
-                      <span className="hidden font-mono text-muted-foreground lg:inline">
+                      <span className="hidden tabular-nums text-muted-foreground lg:inline">
                         {q.connected
                           ? `${q.remaining_credits.toLocaleString()} pts`
                           : q.configured
@@ -552,11 +552,11 @@ export function AppLayout() {
                             />
                             {q.display_name}
                           </div>
-                          <span className="font-mono font-bold text-primary">
+                          <span className="font-semibold tabular-nums text-primary">
                             {q.connected ? `${q.remaining_credits.toLocaleString()} pts` : q.configured ? '异常' : '未配置'}
                           </span>
                         </div>
-                        <div className="mt-1 flex items-center justify-between text-[11px] text-muted-foreground">
+                        <div className="mt-1 flex items-center justify-between text-xs text-muted-foreground">
                           <span className="truncate font-mono">{q.username || '未登录'}</span>
                           <span>{q.plan || q.message || '-'}</span>
                         </div>
@@ -647,7 +647,7 @@ export function AppLayout() {
                       @{user?.username}
                     </div>
                     {user?.email && (
-                      <div className="truncate text-[11px] text-muted-foreground">{user.email}</div>
+                      <div className="truncate text-xs text-muted-foreground">{user.email}</div>
                     )}
                   </div>
 
@@ -769,7 +769,7 @@ function QuotaPopoverCard({
             {q.provider === 'quake' ? 'API v3' : q.provider === 'fofa' ? 'API v1' : 'API v2'}
           </Badge>
         </div>
-        <span className="flex items-center gap-1 text-[11px] font-medium">
+        <span className="flex items-center gap-1 text-xs font-medium">
           {q.connected ? (
             <>
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
@@ -786,44 +786,44 @@ function QuotaPopoverCard({
 
       <div className="mt-3 grid grid-cols-2 gap-2.5 text-xs">
         <div>
-          <div className="text-[11px] text-muted-foreground">平台账号</div>
+          <div className="text-xs text-muted-foreground">平台账号</div>
           <div className="mt-0.5 truncate font-mono font-semibold" title={q.username || '-'}>
             {q.username || '-'}
           </div>
         </div>
         <div>
-          <div className="text-[11px] text-muted-foreground">会员等级</div>
+          <div className="text-xs text-muted-foreground">会员等级</div>
           <div className="mt-0.5 truncate font-medium">{q.plan || '-'}</div>
         </div>
         <div>
-          <div className="text-[11px] text-muted-foreground">总可用积分</div>
-          <div className="mt-0.5 font-mono text-sm font-bold text-primary">
+          <div className="text-xs text-muted-foreground">总可用积分</div>
+          <div className="mt-0.5 text-sm font-semibold tabular-nums text-primary">
             {q.connected ? q.remaining_credits.toLocaleString() : '-'}
           </div>
         </div>
         <div>
-          <div className="text-[11px] text-muted-foreground">到期时间</div>
-          <div className="mt-0.5 font-mono text-[11px]">{q.expire_date || '-'}</div>
+          <div className="text-xs text-muted-foreground">到期时间</div>
+          <div className="mt-0.5 font-mono text-xs">{q.expire_date || '-'}</div>
         </div>
         <div>
-          <div className="text-[11px] text-muted-foreground">月度 / 常规</div>
-          <div className="mt-0.5 font-mono">
+          <div className="text-xs text-muted-foreground">月度 / 常规</div>
+          <div className="mt-0.5 tabular-nums">
             {q.connected ? q.monthly_credits.toLocaleString() : '-'}
           </div>
         </div>
         <div>
-          <div className="text-[11px] text-muted-foreground">永久 / 扩展</div>
-          <div className="mt-0.5 font-mono">
+          <div className="text-xs text-muted-foreground">永久 / 扩展</div>
+          <div className="mt-0.5 tabular-nums">
             {q.connected ? q.persistent_credits.toLocaleString() : '-'}
           </div>
         </div>
       </div>
 
-      <div className="mt-3 rounded-lg bg-muted/40 px-2.5 py-1.5 text-[11px] text-muted-foreground">
+      <div className="mt-3 rounded-lg bg-muted/40 px-2.5 py-1.5 text-xs text-muted-foreground">
         <div className="truncate" title={q.message || ''}>
           状态：{q.message || '-'}
         </div>
-        <div className="mt-0.5 font-mono text-[10px] opacity-80">
+        <div className="mt-0.5 font-mono text-xs opacity-80">
           更新：{formatDateTime(q.checked_at)}
         </div>
       </div>

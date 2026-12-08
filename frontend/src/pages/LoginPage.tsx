@@ -34,28 +34,32 @@ export function LoginPage() {
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background p-4">
-      <div className="absolute right-5 top-5 z-20">
-        <Button variant="outline" size="sm" className="gap-1.5 text-xs" onClick={() => setThemeOpen(true)}>
-          <Palette className="h-3.5 w-3.5 text-primary" />
-          主题配色
-        </Button>
-      </div>
-      {/* Subtle radial glow driven by active primary theme color */}
+    <div className="relative flex min-h-[100dvh] items-center justify-center overflow-hidden bg-background p-4">
+      {/* Architectural coordinate grid & subtle radial focus */}
+      <div className="bg-coord-grid pointer-events-none absolute inset-0 [mask-image:radial-gradient(ellipse_at_center,black_25%,transparent_78%)]" />
       <div
-        className="pointer-events-none absolute inset-0 opacity-20"
+        className="pointer-events-none absolute inset-0 opacity-15"
         style={{
-          background: 'radial-gradient(ellipse at top, var(--primary), transparent 60%)',
+          background: 'radial-gradient(ellipse 60% 45% at 50% 0%, var(--primary), transparent 70%)',
         }}
       />
 
-      <Card className="relative z-10 w-full max-w-md border-border/80 bg-card/90 backdrop-blur-md">
-        <CardHeader className="space-y-2 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-primary/15 text-primary ring-1 ring-primary/30">
+      <div className="absolute right-5 top-5 z-20">
+        <Button variant="outline" size="sm" className="gap-1.5 text-xs" onClick={() => setThemeOpen(true)}>
+          <Palette className="h-3.5 w-3.5 text-primary" />
+          主题
+        </Button>
+      </div>
+
+      <Card className="relative z-10 w-full max-w-[400px] border-border/80 bg-card/95 shadow-2xl backdrop-blur-sm">
+        <CardHeader className="space-y-3 pb-4 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-primary/15 text-primary ring-1 ring-primary/25">
             <Radar className="h-6 w-6" />
           </div>
-          <CardTitle className="text-2xl font-bold tracking-tight">CyberLens</CardTitle>
-          <CardDescription>账号登录</CardDescription>
+          <div className="space-y-1">
+            <CardTitle className="text-2xl font-semibold tracking-tight">CyberLens</CardTitle>
+            <CardDescription className="text-xs">账号登录</CardDescription>
+          </div>
         </CardHeader>
 
         <CardContent>
