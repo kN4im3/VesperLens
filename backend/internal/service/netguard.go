@@ -16,7 +16,10 @@ import (
 	"golang.org/x/net/proxy"
 )
 
-var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
+var (
+	cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
+	lookupNetIP = net.DefaultResolver.LookupNetIP
+)
 
 // IsRestrictedIP returns true if the IP address is non-public, loopback, private, link-local, CGNAT, multicast, or unspecified.
 func IsRestrictedIP(addr netip.Addr) bool {
@@ -75,46 +78,54 @@ func isReservedLocalHostname(host string) bool {
 		strings.HasSuffix(host, ".internal")
 }
 
-func checkHostAllowed(ctx context.Context, rawHost string, allowPrivate bool, requireDNS bool) error {
-	if allowPrivate {
-		return nil
-	}
+// resolveAndValidateIPs performs strict Fail-Closed hostname resolution and verifies every resolved IP.
+func resolveAndValidateIPs(ctx context.Context, rawHost string, allowPrivate bool) ([]netip.Addr, error) {
 	host := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(rawHost), "."))
 	if host == "" {
-		return errors.New("URL 缺少有效的主机名")
+		return nil, errors.New("URL 缺少有效的主机名")
 	}
-	if isReservedLocalHostname(host) {
-		return errors.New("不允许访问本地或内网保留域名")
+	if !allowPrivate && isReservedLocalHostname(host) {
+		return nil, errors.New("不允许访问本地或内网保留域名")
 	}
 	if addr, err := netip.ParseAddr(host); err == nil {
-		if IsRestrictedIP(addr) {
-			return fmt.Errorf("不允许访问内网或保留 IP 地址: %s", addr.Unmap().String())
+		unmapped := addr.Unmap()
+		if !allowPrivate && IsRestrictedIP(unmapped) {
+			return nil, fmt.Errorf("不允许访问内网或保留 IP 地址: %s", unmapped.String())
 		}
-		return nil
+		return []netip.Addr{unmapped}, nil
 	}
 
-	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	ips, err := lookupNetIP(ctx, "ip", host)
 	if err != nil {
-		if requireDNS {
-			return err
-		}
-		// In proxy mode, DNS may only be resolvable by the upstream proxy.
-		return nil
+		return nil, fmt.Errorf("解析目标主机失败: %w", err)
 	}
+	if len(ips) == 0 {
+		return nil, fmt.Errorf("无法解析目标主机: %s", host)
+	}
+
+	v4 := make([]netip.Addr, 0, len(ips))
+	v6 := make([]netip.Addr, 0, len(ips))
 	for _, ip := range ips {
-		if IsRestrictedIP(ip) {
-			return fmt.Errorf("已拦截受限内网/保留 IP 访问: %s", ip.Unmap().String())
+		unmapped := ip.Unmap()
+		if !allowPrivate && IsRestrictedIP(unmapped) {
+			return nil, fmt.Errorf("已拦截受限内网/保留 IP 访问: %s", unmapped.String())
+		}
+		if unmapped.Is4() {
+			v4 = append(v4, unmapped)
+		} else {
+			v6 = append(v6, unmapped)
 		}
 	}
-	return nil
+	return append(v4, v6...), nil
 }
 
-func checkTargetAllowed(ctx context.Context, targetURL string, allowPrivate bool, requireDNS bool) error {
-	u, err := ValidateExternalURL(targetURL, allowPrivate)
-	if err != nil {
-		return err
+func selectPreferredIP(ips []netip.Addr) netip.Addr {
+	for _, ip := range ips {
+		if ip.Is4() {
+			return ip
+		}
 	}
-	return checkHostAllowed(ctx, u.Hostname(), allowPrivate, requireDNS)
+	return ips[0]
 }
 
 // ValidateWebhookURL checks that a monitor webhook target is a safe HTTP(S) URL.
@@ -129,7 +140,7 @@ type safeRoundTripper struct {
 }
 
 func (rt *safeRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
-	if err := checkTargetAllowed(req.Context(), req.URL.String(), rt.allowPrivate, false); err != nil {
+	if _, err := ValidateExternalURL(req.URL.String(), rt.allowPrivate); err != nil {
 		return nil, err
 	}
 	return rt.base.RoundTrip(req)
@@ -139,8 +150,86 @@ func (rt *safeRoundTripper) CloseIdleConnections() {
 	rt.base.CloseIdleConnections()
 }
 
-// NewSafeHTTPClient builds a short-lived http.Client that enforces destination IP/URL restrictions,
-// supports optional configured outbound proxies, and bounds idle connection lifetimes.
+type httpProxyRoundTripper struct {
+	base         *http.Transport
+	allowPrivate bool
+}
+
+func (rt *httpProxyRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	u, err := ValidateExternalURL(req.URL.String(), rt.allowPrivate)
+	if err != nil {
+		return nil, err
+	}
+	if rt.allowPrivate {
+		return rt.base.RoundTrip(req)
+	}
+
+	origHost := u.Hostname()
+	origPort := u.Port()
+	ips, err := resolveAndValidateIPs(req.Context(), origHost, false)
+	if err != nil {
+		return nil, err
+	}
+	pinnedIP := selectPreferredIP(ips)
+
+	effectivePort := origPort
+	if effectivePort == "" {
+		if strings.EqualFold(u.Scheme, "https") {
+			effectivePort = "443"
+		} else {
+			effectivePort = "80"
+		}
+	}
+
+	cloned := req.Clone(req.Context())
+	if cloned.Host == "" {
+		cloned.Host = req.URL.Host
+	}
+	pinnedHostPort := net.JoinHostPort(pinnedIP.String(), effectivePort)
+	cloned.URL.Host = pinnedHostPort
+	// For plain HTTP over an HTTP proxy, Go's Request.write builds the proxy request-line URI
+	// using r.Host unless URL.Opaque is set. Setting Opaque forces the proxy to dial pinnedHostPort
+	// while keeping the original Host header. For HTTPS, Transport uses CONNECT cloned.URL.Host.
+	if !strings.EqualFold(u.Scheme, "https") {
+		escapedPath := cloned.URL.EscapedPath()
+		if escapedPath == "" {
+			escapedPath = "/"
+		}
+		cloned.URL.Opaque = "//" + pinnedHostPort + escapedPath
+	}
+
+	var resp *http.Response
+	if _, parseErr := netip.ParseAddr(origHost); parseErr != nil && strings.EqualFold(u.Scheme, "https") {
+		trClone := rt.base.Clone()
+		if trClone.TLSClientConfig == nil {
+			trClone.TLSClientConfig = &tls.Config{ServerName: origHost}
+		} else {
+			trClone.TLSClientConfig.ServerName = origHost
+		}
+		resp, err = trClone.RoundTrip(cloned)
+		if err != nil {
+			trClone.CloseIdleConnections()
+			return nil, err
+		}
+	} else {
+		resp, err = rt.base.RoundTrip(cloned)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if resp != nil {
+		resp.Request = req
+	}
+	return resp, nil
+}
+
+func (rt *httpProxyRoundTripper) CloseIdleConnections() {
+	rt.base.CloseIdleConnections()
+}
+
+// NewSafeHTTPClient builds a short-lived http.Client that enforces Fail-Closed destination IP/URL restrictions,
+// pins resolved public IPs when using outbound proxies, and bounds idle connection lifetimes.
 func NewSafeHTTPClient(timeout time.Duration, insecureSkipVerify bool, allowPrivate bool, proxyURL string) (*http.Client, error) {
 	if timeout <= 0 {
 		timeout = 10 * time.Second
@@ -173,7 +262,7 @@ func NewSafeHTTPClient(timeout time.Duration, insecureSkipVerify bool, allowPriv
 		case "http", "https":
 			tr.Proxy = http.ProxyURL(parsed)
 			tr.DialContext = dialer.DialContext
-			transport = &safeRoundTripper{base: tr, allowPrivate: allowPrivate}
+			transport = &httpProxyRoundTripper{base: tr, allowPrivate: allowPrivate}
 		case "socks5", "socks5h":
 			var auth *proxy.Auth
 			if parsed.User != nil {
@@ -187,18 +276,33 @@ func NewSafeHTTPClient(timeout time.Duration, insecureSkipVerify bool, allowPriv
 			if err != nil {
 				return nil, fmt.Errorf("create socks5 dialer: %w", err)
 			}
+			dialS5 := func(ctx context.Context, network, targetAddr string) (net.Conn, error) {
+				if ctxDialer, ok := s5Dialer.(proxy.ContextDialer); ok {
+					return ctxDialer.DialContext(ctx, network, targetAddr)
+				}
+				return s5Dialer.Dial(network, targetAddr)
+			}
 			tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-				host, _, err := net.SplitHostPort(addr)
+				if allowPrivate {
+					return dialS5(ctx, network, addr)
+				}
+				host, port, err := net.SplitHostPort(addr)
 				if err != nil {
 					return nil, err
 				}
-				if err := checkHostAllowed(ctx, host, allowPrivate, false); err != nil {
+				ips, err := resolveAndValidateIPs(ctx, host, false)
+				if err != nil {
 					return nil, err
 				}
-				if ctxDialer, ok := s5Dialer.(proxy.ContextDialer); ok {
-					return ctxDialer.DialContext(ctx, network, addr)
+				var lastErr error
+				for _, ip := range ips {
+					conn, err := dialS5(ctx, network, net.JoinHostPort(ip.String(), port))
+					if err == nil {
+						return conn, nil
+					}
+					lastErr = err
 				}
-				return s5Dialer.Dial(network, addr)
+				return nil, lastErr
 			}
 			transport = &safeRoundTripper{base: tr, allowPrivate: allowPrivate}
 		default:
@@ -210,23 +314,13 @@ func NewSafeHTTPClient(timeout time.Duration, insecureSkipVerify bool, allowPriv
 			if err != nil {
 				return nil, err
 			}
-			ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+			ips, err := resolveAndValidateIPs(ctx, host, allowPrivate)
 			if err != nil {
 				return nil, err
 			}
-			if len(ips) == 0 {
-				return nil, fmt.Errorf("无法解析目标主机: %s", host)
-			}
-			if !allowPrivate {
-				for _, ip := range ips {
-					if IsRestrictedIP(ip) {
-						return nil, fmt.Errorf("已拦截受限内网/保留 IP 访问: %s", ip.Unmap().String())
-					}
-				}
-			}
 			var lastErr error
 			for _, ip := range ips {
-				conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.Unmap().String(), port))
+				conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
 				if err == nil {
 					return conn, nil
 				}
