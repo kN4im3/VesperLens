@@ -27,6 +27,7 @@ type Config struct {
 	JWTExpireHours   int
 	EncryptionKey    []byte // 32 bytes for AES-256-GCM
 	CORSAllowOrigins []string
+	TrustedProxies   []string
 	DefaultAdminUser string
 	DefaultAdminPass string
 	GinMode          string
@@ -66,6 +67,16 @@ func Load() *Config {
 		}
 	}
 
+	var trustedProxies []string
+	if tpRaw := getEnv("CYBERLENS_TRUSTED_PROXIES", ""); tpRaw != "" {
+		for _, p := range strings.Split(tpRaw, ",") {
+			p = strings.TrimSpace(p)
+			if p != "" {
+				trustedProxies = append(trustedProxies, p)
+			}
+		}
+	}
+
 	return &Config{
 		ServerAddr:       getEnv("CYBERLENS_ADDR", ":8088"),
 		DataDir:          dataDir,
@@ -81,6 +92,7 @@ func Load() *Config {
 		JWTExpireHours:   expireHours,
 		EncryptionKey:    encKey[:],
 		CORSAllowOrigins: origins,
+		TrustedProxies:   trustedProxies,
 		DefaultAdminUser: getEnv("CYBERLENS_ADMIN_USER", "admin"),
 		DefaultAdminPass: getEnv("CYBERLENS_ADMIN_PASS", "CyberLens@2026"),
 		GinMode:          getEnv("GIN_MODE", "debug"),

@@ -18,6 +18,10 @@
 !/backend/.env.example
 .enc_key
 .jwt_secret
+certs/
+*.pem
+*.key
+*.crt
 
 # Frontend
 /frontend/node_modules/

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -21,7 +22,10 @@ import (
 func NewRouter(ctx context.Context, cfg *config.Config, db *gorm.DB) *gin.Engine {
 	gin.SetMode(cfg.GinMode)
 	r := gin.New()
-	_ = r.SetTrustedProxies(nil)
+	if err := r.SetTrustedProxies(cfg.TrustedProxies); err != nil {
+		log.Printf("[CyberLens] invalid CYBERLENS_TRUSTED_PROXIES (%v), falling back to nil: %v", cfg.TrustedProxies, err)
+		_ = r.SetTrustedProxies(nil)
+	}
 	r.Use(gin.Logger(), gin.Recovery(), middleware.CORS(cfg.CORSAllowOrigins))
 
 	registry := provider.NewRegistry()

@@ -4,7 +4,7 @@ services:
     container_name: cyberlens-postgres
     restart: unless-stopped
     ports:
-      - "${CYBERLENS_PG_PORT:-5433}:5432"
+      - "${CYBERLENS_BIND_HOST:-127.0.0.1}:${CYBERLENS_PG_PORT:-5433}:5432"
     environment:
       - POSTGRES_USER=${CYBERLENS_DB_USER:-cyberlens}
       - POSTGRES_PASSWORD=${CYBERLENS_DB_PASSWORD:-CyberLens@2026}
@@ -26,7 +26,7 @@ services:
       postgres:
         condition: service_healthy
     ports:
-      - "${CYBERLENS_PORT:-8088}:8088"
+      - "${CYBERLENS_BIND_HOST:-127.0.0.1}:${CYBERLENS_PORT:-8088}:8088"
     environment:
       - GIN_MODE=release
       - CYBERLENS_ADDR=:8088
@@ -42,6 +42,7 @@ services:
       - CYBERLENS_ADMIN_USER=${CYBERLENS_ADMIN_USER:-admin}
       - CYBERLENS_ADMIN_PASS=${CYBERLENS_ADMIN_PASS:-CyberLens@2026}
       - CYBERLENS_CORS_ORIGINS=${CYBERLENS_CORS_ORIGINS:-*}
+      - CYBERLENS_TRUSTED_PROXIES=${CYBERLENS_TRUSTED_PROXIES:-127.0.0.1,::1,172.16.0.0/12}
     volumes:
       - ./data:/app/data
 

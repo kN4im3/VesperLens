@@ -147,3 +147,63 @@ func TestNewIPRateLimiter(t *testing.T) {
 		t.Fatalf("other IP got status %d want 200", wOther.Code)
 	}
 }
+
+func TestIPRateLimiterWithTrustedProxy(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	r := gin.New()
+	if err := r.SetTrustedProxies([]string{"127.0.0.1", "172.16.0.0/12"}); err != nil {
+		t.Fatalf("SetTrustedProxies failed: %v", err)
+	}
+	r.POST("/login", NewIPRateLimiter(ctx, 2, time.Minute), func(c *gin.Context) {
+		c.Status(http.StatusOK)
+	})
+
+	// Trusted Docker bridge proxy forwarding distinct client IPs
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/login", nil)
+		req.RemoteAddr = "172.18.0.1:45678"
+		req.Header.Set("X-Forwarded-For", "203.0.113.1")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("trusted proxy client1 req %d got %d want 200", i+1, w.Code)
+		}
+	}
+	reqClient1Blocked := httptest.NewRequest(http.MethodPost, "/login", nil)
+	reqClient1Blocked.RemoteAddr = "172.18.0.1:45678"
+	reqClient1Blocked.Header.Set("X-Forwarded-For", "203.0.113.1")
+	wClient1Blocked := httptest.NewRecorder()
+	r.ServeHTTP(wClient1Blocked, reqClient1Blocked)
+	if wClient1Blocked.Code != http.StatusTooManyRequests {
+		t.Fatalf("trusted proxy client1 3rd req got %d want 429", wClient1Blocked.Code)
+	}
+
+	// Second real client behind the same Docker bridge proxy is tracked independently
+	reqClient2 := httptest.NewRequest(http.MethodPost, "/login", nil)
+	reqClient2.RemoteAddr = "172.18.0.1:45678"
+	reqClient2.Header.Set("X-Forwarded-For", "203.0.113.2")
+	wClient2 := httptest.NewRecorder()
+	r.ServeHTTP(wClient2, reqClient2)
+	if wClient2.Code != http.StatusOK {
+		t.Fatalf("trusted proxy client2 got %d want 200", wClient2.Code)
+	}
+
+	// Untrusted direct client cannot bypass rate limit by spoofing X-Forwarded-For
+	spoofed := []string{"203.0.113.10", "203.0.113.11", "203.0.113.12"}
+	for i, xff := range spoofed {
+		req := httptest.NewRequest(http.MethodPost, "/login", nil)
+		req.RemoteAddr = "198.51.100.9:45678"
+		req.Header.Set("X-Forwarded-For", xff)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		want := http.StatusOK
+		if i == 2 {
+			want = http.StatusTooManyRequests
+		}
+		if w.Code != want {
+			t.Fatalf("untrusted spoofed req %d got %d want %d", i+1, w.Code, want)
+		}
+	}
+}

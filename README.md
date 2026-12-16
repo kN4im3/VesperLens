@@ -115,12 +115,16 @@ CYBERLENS_DB_NAME=cyberlens
 CYBERLENS_ADMIN_USER=admin
 CYBERLENS_ADMIN_PASS=请替换为管理员强密码
 
-# 修改为实际访问地址（例如 http://你的服务器IP:8088 或 https://lens.example.com）
-CYBERLENS_CORS_ORIGINS=http://localhost:8088
+# 若使用宿主机 Caddy/Nginx 反代，保持默认 127.0.0.1 绑定即可；若直接通过服务器 IP 访问，再取消下一行注释：
+# CYBERLENS_BIND_HOST=0.0.0.0
+
+# 修改为实际访问地址（例如 https://cyberlens.example.com 或 http://你的服务器IP:8088）
+CYBERLENS_CORS_ORIGINS=https://cyberlens.example.com
+CYBERLENS_TRUSTED_PROXIES=127.0.0.1,::1,172.16.0.0/12
 EOF
 ```
 
-> **安全提示**：公网服务器部署时，建议将 `docker-compose.yml` 中 `postgres` 的端口映射修改为 `127.0.0.1:${CYBERLENS_PG_PORT:-5433}:5432`（或直接移除 `ports` 仅走容器内网），避免数据库端口暴露到公网。
+> **安全提示**：`docker-compose.yml` 默认将服务和 PostgreSQL 端口均绑定到 `127.0.0.1`，防止数据库或内部端口直接暴露到公网。
 
 #### 2. 构建并启动
 
@@ -128,11 +132,73 @@ EOF
 docker compose up -d --build
 ```
 
-启动后访问 `http://你的地址:8088`，使用 `.env` 中配置（或默认 `admin` / `CyberLens@2026`）的管理员账号登录，在 **「测绘引擎」** 中填入 API Key 并启用即可使用。
+启动后访问 `http://127.0.0.1:8088`（或反代域名），使用 `.env` 中配置（或默认 `admin` / `CyberLens@2026`）的管理员账号登录，在 **「测绘引擎」** 中填入 API Key 并启用即可使用。
 
 ---
 
-### 方式二：本地开发模式
+### 方式二：宿主机 Caddy + Cloudflare Origin CA 配置 HTTPS（多项目通用）
+
+若一台服务器同时托管多个 Docker 项目、各自绑定不同子域名，推荐在**宿主机安装一个统一 Caddy** 监听 `80/443`，各个项目容器仅绑定 `127.0.0.1:<端口>` 互不冲突。
+
+#### 1. 放置 Cloudflare Origin CA 泛域名证书
+
+```bash
+sudo mkdir -p /etc/caddy/certs
+# 上传 Cloudflare Origin CA 证书与私钥（覆盖 *.example.com）
+sudo chmod 600 /etc/caddy/certs/origin.key
+sudo chown -R caddy:caddy /etc/caddy/certs
+```
+
+#### 2. 编辑 `/etc/caddy/Caddyfile`
+
+```caddyfile
+{
+    servers {
+        # 信任 Cloudflare 边缘节点 IP（建议定期核对 https://www.cloudflare.com/ips/）
+        trusted_proxies static \
+            173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 \
+            141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 \
+            197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 \
+            104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 \
+            2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 \
+            2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
+    }
+}
+
+(cf_common) {
+    tls /etc/caddy/certs/origin.pem /etc/caddy/certs/origin.key
+    encode zstd gzip
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+}
+
+cyberlens.example.com {
+    import cf_common
+    reverse_proxy 127.0.0.1:8088
+}
+
+# 其他 Docker 项目只需继续绑定 127.0.0.1 不同端口并追加站点块即可
+# app2.example.com {
+#     import cf_common
+#     reverse_proxy 127.0.0.1:3000
+# }
+```
+
+重载 Caddy 生效：`sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy`。
+
+> **Cloudflare 核对项**：
+> - DNS 记录需开启 **Proxied（橙色小云朵）**；
+> - **SSL/TLS** 模式设为 **Full (strict)**，并开启 **Always Use HTTPS**；
+> - 云服务器安全组仅放行 Cloudflare IP 访问 `443`，不对外开放 `8088`、`5433` 等内部端口。
+
+---
+
+### 方式三：本地开发模式
 
 #### 1. 启动 PostgreSQL 并配置连接
 
@@ -164,7 +230,10 @@ npm run dev
 | 变量名 | 默认值 | 说明 |
 | :--- | :--- | :--- |
 | `CYBERLENS_ADDR` | `:8088` | 后端服务监听地址 |
+| `CYBERLENS_BIND_HOST` | `127.0.0.1` | `docker-compose.yml` 宿主机绑定网卡 IP（反代部署保持 `127.0.0.1`） |
 | `CYBERLENS_PORT` | `8088` | `docker-compose.yml` 宿主机映射端口 |
+| `CYBERLENS_TRUSTED_PROXIES` | 空（Compose 默认 `127.0.0.1,::1,172.16.0.0/12`） | 受信任的反向代理 IP/CIDR 列表（逗号分隔，用于正确识别真实客户端 IP） |
+| `CYBERLENS_ALLOW_PRIVATE_WEBHOOKS` | 空（`false`） | 是否允许监控告警 Webhook 推送到内网/私网地址（`true`/`1` 启用） |
 | `CYBERLENS_DATA_DIR` | `./data` | 运行时密钥（`.enc_key` / `.jwt_secret`）与异步导出文件存储目录 |
 | `CYBERLENS_STATIC_DIR` | `./static`（若存在） | 生产环境托管的前端构建产物目录 |
 | `CYBERLENS_DB_DSN` | 空 | 完整 PostgreSQL 连接串；设置后覆盖下方分项 `DB_*` 配置 |
