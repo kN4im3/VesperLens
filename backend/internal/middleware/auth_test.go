@@ -20,14 +20,16 @@ func init() {
 func TestAuthRequiredRejectsInvalidTokens(t *testing.T) {
 	const secret = "test-jwt-secret-key"
 
-	makeSigned := func(method jwt.SigningMethod, key any, exp time.Time) string {
+	makeSigned := func(method jwt.SigningMethod, key any, issuer string, exp *time.Time) string {
+		reg := jwt.RegisteredClaims{Issuer: issuer}
+		if exp != nil {
+			reg.ExpiresAt = jwt.NewNumericDate(*exp)
+		}
 		claims := &Claims{
-			UserID:   1,
-			Username: "admin",
-			Role:     model.RoleAdmin,
-			RegisteredClaims: jwt.RegisteredClaims{
-				ExpiresAt: jwt.NewNumericDate(exp),
-			},
+			UserID:           1,
+			Username:         "admin",
+			Role:             model.RoleAdmin,
+			RegisteredClaims: reg,
 		}
 		tok, err := jwt.NewWithClaims(method, claims).SignedString(key)
 		if err != nil {
@@ -41,16 +43,21 @@ func TestAuthRequiredRejectsInvalidTokens(t *testing.T) {
 		c.Status(http.StatusOK)
 	})
 
+	future := time.Now().Add(time.Hour)
+	past := time.Now().Add(-time.Minute)
+
 	cases := []struct {
 		name   string
 		header string
 	}{
 		{"missing header", ""},
 		{"non-bearer prefix", "Basic dXNlcjpwYXNz"},
-		{"alg none token", "Bearer " + makeSigned(jwt.SigningMethodNone, jwt.UnsafeAllowNoneSignatureType, time.Now().Add(time.Hour))},
-		{"hs384 disallowed alg", "Bearer " + makeSigned(jwt.SigningMethodHS384, []byte(secret), time.Now().Add(time.Hour))},
-		{"wrong secret", "Bearer " + makeSigned(jwt.SigningMethodHS256, []byte("wrong-secret"), time.Now().Add(time.Hour))},
-		{"expired token", "Bearer " + makeSigned(jwt.SigningMethodHS256, []byte(secret), time.Now().Add(-time.Minute))},
+		{"alg none token", "Bearer " + makeSigned(jwt.SigningMethodNone, jwt.UnsafeAllowNoneSignatureType, "cyberlens", &future)},
+		{"hs384 disallowed alg", "Bearer " + makeSigned(jwt.SigningMethodHS384, []byte(secret), "cyberlens", &future)},
+		{"wrong secret", "Bearer " + makeSigned(jwt.SigningMethodHS256, []byte("wrong-secret"), "cyberlens", &future)},
+		{"expired token", "Bearer " + makeSigned(jwt.SigningMethodHS256, []byte(secret), "cyberlens", &past)},
+		{"missing expiration", "Bearer " + makeSigned(jwt.SigningMethodHS256, []byte(secret), "cyberlens", nil)},
+		{"wrong issuer", "Bearer " + makeSigned(jwt.SigningMethodHS256, []byte(secret), "other-app", &future)},
 	}
 
 	for _, tc := range cases {
@@ -204,6 +211,73 @@ func TestIPRateLimiterWithTrustedProxy(t *testing.T) {
 		}
 		if w.Code != want {
 			t.Fatalf("untrusted spoofed req %d got %d want %d", i+1, w.Code, want)
+		}
+	}
+}
+
+func TestCORSMiddleware(t *testing.T) {
+	// Wildcard mode must send * and never Allow-Credentials: true
+	rWildcard := gin.New()
+	rWildcard.Use(CORS([]string{"*"}))
+	rWildcard.GET("/ping", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	req := httptest.NewRequest(http.MethodGet, "/ping", nil)
+	req.Header.Set("Origin", "https://evil.example")
+	w := httptest.NewRecorder()
+	rWildcard.ServeHTTP(w, req)
+	if got := w.Header().Get("Access-Control-Allow-Origin"); got != "*" {
+		t.Fatalf("wildcard ACAO = %q, want *", got)
+	}
+	if got := w.Header().Get("Access-Control-Allow-Credentials"); got != "" {
+		t.Fatalf("wildcard must not set Allow-Credentials, got %q", got)
+	}
+
+	// Explicit allowlist mode
+	rStrict := gin.New()
+	rStrict.Use(CORS([]string{"https://cyberlens.example.com"}))
+	rStrict.GET("/ping", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	reqAllowed := httptest.NewRequest(http.MethodGet, "/ping", nil)
+	reqAllowed.Header.Set("Origin", "https://cyberlens.example.com")
+	wAllowed := httptest.NewRecorder()
+	rStrict.ServeHTTP(wAllowed, reqAllowed)
+	if got := wAllowed.Header().Get("Access-Control-Allow-Origin"); got != "https://cyberlens.example.com" {
+		t.Fatalf("allowed ACAO = %q", got)
+	}
+	if got := wAllowed.Header().Get("Access-Control-Allow-Credentials"); got != "true" {
+		t.Fatalf("allowed ACAC = %q, want true", got)
+	}
+
+	reqDisallowed := httptest.NewRequest(http.MethodGet, "/ping", nil)
+	reqDisallowed.Header.Set("Origin", "https://evil.example")
+	wDisallowed := httptest.NewRecorder()
+	rStrict.ServeHTTP(wDisallowed, reqDisallowed)
+	if got := wDisallowed.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Fatalf("disallowed origin should not receive ACAO, got %q", got)
+	}
+	if got := wDisallowed.Header().Get("Access-Control-Allow-Credentials"); got != "" {
+		t.Fatalf("disallowed origin should not receive ACAC, got %q", got)
+	}
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	r := gin.New()
+	r.Use(SecurityHeaders())
+	r.GET("/ping", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/ping", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("got status %d want 200", w.Code)
+	}
+	checks := map[string]string{
+		"X-Content-Type-Options": "nosniff",
+		"X-Frame-Options":        "DENY",
+		"Referrer-Policy":        "strict-origin-when-cross-origin",
+	}
+	for k, want := range checks {
+		if got := w.Header().Get(k); got != want {
+			t.Errorf("header %s = %q, want %q", k, got, want)
 		}
 	}
 }

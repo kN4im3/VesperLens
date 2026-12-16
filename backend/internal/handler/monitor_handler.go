@@ -42,6 +42,7 @@ type createMonitorReq struct {
 	Query           string `json:"query" binding:"required"`
 	IntervalMinutes int    `json:"interval_minutes"`
 	PageSize        int    `json:"page_size"`
+	ChannelID       *uint  `json:"channel_id"`
 	WebhookURL      string `json:"webhook_url"`
 	WebhookType     string `json:"webhook_type"`
 	Enabled         *bool  `json:"enabled"`
@@ -75,6 +76,16 @@ func (h *MonitorHandler) Create(c *gin.Context) {
 		enabled = *req.Enabled
 	}
 
+	var channelID *uint
+	if req.ChannelID != nil && *req.ChannelID > 0 {
+		var ch model.NotificationChannel
+		if err := h.db.Select("id").First(&ch, *req.ChannelID).Error; err != nil {
+			Fail(c, http.StatusBadRequest, "指定的通知渠道不存在")
+			return
+		}
+		channelID = &ch.ID
+	}
+
 	webhookURL := strings.TrimSpace(req.WebhookURL)
 	if webhookURL != "" {
 		if err := service.ValidateWebhookURL(webhookURL); err != nil {
@@ -93,6 +104,7 @@ func (h *MonitorHandler) Create(c *gin.Context) {
 		Query:           strings.TrimSpace(req.Query),
 		IntervalMinutes: interval,
 		PageSize:        pageSize,
+		ChannelID:       channelID,
 		WebhookURL:      webhookURL,
 		WebhookType:     whType,
 		Enabled:         enabled,
@@ -109,6 +121,7 @@ func (h *MonitorHandler) Create(c *gin.Context) {
 type updateMonitorReq struct {
 	Enabled         *bool   `json:"enabled"`
 	IntervalMinutes *int    `json:"interval_minutes"`
+	ChannelID       *uint   `json:"channel_id"`
 	WebhookURL      *string `json:"webhook_url"`
 	WebhookType     *string `json:"webhook_type"`
 }
@@ -134,6 +147,18 @@ func (h *MonitorHandler) Update(c *gin.Context) {
 	}
 	if req.IntervalMinutes != nil && *req.IntervalMinutes >= 10 {
 		task.IntervalMinutes = *req.IntervalMinutes
+	}
+	if req.ChannelID != nil {
+		if *req.ChannelID == 0 {
+			task.ChannelID = nil
+		} else {
+			var ch model.NotificationChannel
+			if err := h.db.Select("id").First(&ch, *req.ChannelID).Error; err != nil {
+				Fail(c, http.StatusBadRequest, "指定的通知渠道不存在")
+				return
+			}
+			task.ChannelID = &ch.ID
+		}
 	}
 	if req.WebhookURL != nil {
 		webhookURL := strings.TrimSpace(*req.WebhookURL)

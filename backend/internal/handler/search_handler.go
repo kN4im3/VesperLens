@@ -252,3 +252,12 @@ func (h *SearchHandler) DeleteSavedQuery(c *gin.Context) {
 	_ = h.db.Delete(&item).Error
 	OK(c, gin.H{"deleted": true})
 }
+
+func (h *SearchHandler) Fields(c *gin.Context) {
+	specs, err := provider.LoadFieldMappings()
+	if err != nil {
+		Fail(c, http.StatusInternalServerError, "加载字段映射表失败: "+err.Error())
+		return
+	}
+	OK(c, specs)
+}

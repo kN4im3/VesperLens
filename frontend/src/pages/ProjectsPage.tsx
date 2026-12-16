@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FolderPlus, Trash2, Download, Pencil, ExternalLink, FolderKanban, Search } from 'lucide-react'
+import { FolderPlus, Trash2, Download, Pencil, ExternalLink, FolderKanban, Search, Archive, ArchiveRestore } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -89,6 +89,15 @@ export function ProjectsPage() {
     onError: (e: Error) => toast.error(e.message),
   })
 
+  const archiveProj = useMutation({
+    mutationFn: ({ id, archived }: { id: number; archived: boolean }) => api.setProjectArchived(id, archived),
+    onSuccess: (p) => {
+      toast.success(p.archived ? '项目已归档（只读）' : '已取消项目归档')
+      qc.invalidateQueries({ queryKey: ['projects'] })
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
   const updateAsset = useMutation({
     mutationFn: ({ assetId, payload }: { assetId: number; payload: { status?: string; tags?: string; notes?: string } }) =>
       api.updateProjectAsset(selectedId!, assetId, payload),
@@ -149,6 +158,7 @@ export function ProjectsPage() {
                     <div className="flex items-center gap-1.5 font-semibold truncate">
                       <FolderKanban className="h-3.5 w-3.5 text-primary shrink-0" />
                       <span className="truncate">{p.name}</span>
+                      {p.archived && <Badge variant="secondary" className="text-[10px]">已归档</Badge>}
                     </div>
                     <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
                       {p.asset_count} 条资产 · {p.owner_name}
@@ -182,13 +192,37 @@ export function ProjectsPage() {
               <CardHeader className="border-b pb-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <CardTitle className="text-base">{currentProject.name}</CardTitle>
+                    <div className="flex items-center gap-2">
+                      <CardTitle className="text-base">{currentProject.name}</CardTitle>
+                      {currentProject.archived && <Badge variant="secondary">已归档（只读）</Badge>}
+                    </div>
                     {currentProject.description && (
                       <p className="mt-0.5 text-xs text-muted-foreground">{currentProject.description}</p>
                     )}
                   </div>
                   {canEdit && (
-                    <div className="flex gap-1.5">
+                    <div className="flex flex-wrap gap-1.5">
+                      {(user?.role === 'admin' || user?.id === currentProject.owner_id) && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-7 text-xs"
+                          disabled={archiveProj.isPending}
+                          onClick={() =>
+                            archiveProj.mutate({ id: currentProject.id, archived: !currentProject.archived })
+                          }
+                        >
+                          {currentProject.archived ? (
+                            <>
+                              <ArchiveRestore className="h-3 w-3" /> 取消归档
+                            </>
+                          ) : (
+                            <>
+                              <Archive className="h-3 w-3" /> 归档项目
+                            </>
+                          )}
+                        </Button>
+                      )}
                       <Button
                         variant="outline"
                         size="sm"
@@ -281,11 +315,11 @@ export function ProjectsPage() {
                         <TableCell>
                           <select
                             value={a.status}
-                            disabled={!canEdit}
+                            disabled={!canEdit || currentProject.archived}
                             onChange={(e) =>
                               updateAsset.mutate({ assetId: a.id, payload: { status: e.target.value } })
                             }
-                            className="h-7 rounded-md border bg-background px-2 text-xs"
+                            className="h-7 rounded-md border bg-background px-2 text-xs disabled:opacity-60"
                           >
                             {STATUS_OPTIONS.map((o) => (
                               <option key={o.value} value={o.value}>{o.label}</option>
@@ -302,7 +336,7 @@ export function ProjectsPage() {
                           {a.notes && <div className="mt-1 truncate text-[11px] text-muted-foreground" title={a.notes}>{a.notes}</div>}
                         </TableCell>
                         <TableCell className="text-right">
-                          {canEdit && (
+                          {canEdit && !currentProject.archived && (
                             <div className="flex justify-end gap-1">
                               <Button
                                 variant="ghost"

@@ -106,15 +106,43 @@ func (s *MonitorService) RunTask(ctx context.Context, taskID uint) (*model.Monit
 		prevSet[k] = true
 	}
 
+	prevState := make(map[string]AssetSnapshot)
+	if task.SnapshotStateJSON != "" {
+		_ = json.Unmarshal([]byte(task.SnapshotStateJSON), &prevState)
+	}
+	nextState := make(map[string]AssetSnapshot, len(prevState)+len(res.Assets))
+	for k, v := range prevState {
+		nextState[k] = v
+	}
+
 	currentKeys := make([]string, 0, len(res.Assets))
 	var newAssets []provider.Asset
-	isFirstSnapshot := len(prevKeys) == 0
+	var changedRecords []AssetChangeRecord
+	isFirstSnapshot := len(prevKeys) == 0 && len(prevState) == 0
 
 	for _, a := range res.Assets {
 		key := fmt.Sprintf("%s:%d:%s", a.IP, a.Port, strings.ToLower(a.Domain))
 		currentKeys = append(currentKeys, key)
-		if !isFirstSnapshot && !prevSet[key] {
-			newAssets = append(newAssets, a)
+		snap := TakeAssetSnapshot(a)
+		if !isFirstSnapshot {
+			if !prevSet[key] {
+				newAssets = append(newAssets, a)
+			} else if oldSnap, ok := prevState[key]; ok {
+				if changes := CompareAssetSnapshots(oldSnap, snap); len(changes) > 0 {
+					changedRecords = append(changedRecords, AssetChangeRecord{
+						AssetKey: key,
+						IP:       a.IP,
+						Port:     a.Port,
+						Domain:   a.Domain,
+						Changes:  changes,
+					})
+				}
+			}
+		}
+		if existingSnap, ok := nextState[key]; ok {
+			nextState[key] = MergeAssetSnapshot(existingSnap, snap)
+		} else {
+			nextState[key] = snap
 		}
 	}
 
@@ -131,31 +159,48 @@ func (s *MonitorService) RunTask(ctx context.Context, taskID uint) (*model.Monit
 		allKnown = allKnown[len(allKnown)-5000:]
 	}
 
+	// Cap SnapshotStateJSON to the latest 2000 tracked assets
+	stateCap := allKnown
+	if len(stateCap) > 2000 {
+		stateCap = stateCap[len(stateCap)-2000:]
+	}
+	trimmedState := make(map[string]AssetSnapshot, len(stateCap))
+	for _, k := range stateCap {
+		if snap, ok := nextState[k]; ok {
+			trimmedState[k] = snap
+		}
+	}
+
 	snapBytes, _ := json.Marshal(allKnown)
+	stateBytes, _ := json.Marshal(trimmedState)
 	task.SnapshotKeysJSON = string(snapBytes)
+	task.SnapshotStateJSON = string(stateBytes)
 	task.LastTotal = res.Total
 	task.LastStatus = "ok"
 	task.LastError = ""
 	_ = s.db.Save(&task).Error
 
-	// If newly exposed assets detected (or first baseline established with webhook test? only alert on real diff > 0)
-	if len(newAssets) == 0 {
+	if len(newAssets) == 0 && len(changedRecords) == 0 {
 		return nil, nil
 	}
 
 	newBytes, _ := json.Marshal(newAssets)
+	changesBytes, _ := json.Marshal(changedRecords)
 	alert := &model.MonitorAlert{
 		MonitorTaskID: task.ID,
 		MonitorName:   task.Name,
 		Provider:      task.Provider,
 		Query:         task.Query,
 		NewCount:      len(newAssets),
+		ChangedCount:  len(changedRecords),
 		TotalCount:    res.Total,
 		NewAssetsJSON: string(newBytes),
+		ChangesJSON:   string(changesBytes),
 	}
 
-	if strings.TrimSpace(task.WebhookURL) != "" {
-		if err := s.sendWebhook(ctx, &task, newAssets); err != nil {
+	whType, whURL := s.resolveWebhookTarget(&task)
+	if whURL != "" {
+		if err := s.sendWebhookPayload(ctx, whType, whURL, &task, newAssets, changedRecords); err != nil {
 			alert.Notified = false
 			alert.NotifyError = err.Error()
 		} else {
@@ -167,52 +212,100 @@ func (s *MonitorService) RunTask(ctx context.Context, taskID uint) (*model.Monit
 	return alert, nil
 }
 
-func (s *MonitorService) sendWebhook(ctx context.Context, task *model.MonitorTask, newAssets []provider.Asset) error {
-	var lines []string
-	for i, a := range newAssets {
-		if i >= 10 {
-			lines = append(lines, fmt.Sprintf("... 等共 %d 条新增资产", len(newAssets)))
-			break
+func (s *MonitorService) resolveWebhookTarget(task *model.MonitorTask) (string, string) {
+	if task.ChannelID != nil && *task.ChannelID > 0 {
+		var ch model.NotificationChannel
+		if err := s.db.First(&ch, *task.ChannelID).Error; err == nil && ch.Enabled && strings.TrimSpace(ch.WebhookURL) != "" {
+			return ch.Type, strings.TrimSpace(ch.WebhookURL)
 		}
-		lines = append(lines, fmt.Sprintf("- %s:%d | %s | %s", a.IP, a.Port, a.Service, a.Title))
+	}
+	return task.WebhookType, strings.TrimSpace(task.WebhookURL)
+}
+
+func (s *MonitorService) SendTestWebhook(ctx context.Context, webhookType, webhookURL, channelName string) error {
+	text := fmt.Sprintf("【CyberLens 通知渠道测试】\n渠道名称: %s\n时间: %s\n状态: 连通测试成功", channelName, time.Now().Format("2006-01-02 15:04:05"))
+	payload := buildWebhookPayload(webhookType, text, map[string]any{
+		"event":        "cyberlens.channel.test",
+		"channel_name": channelName,
+		"summary":      text,
+		"timestamp":    time.Now().Format(time.RFC3339),
+	})
+	return s.dispatchWebhook(ctx, webhookURL, payload)
+}
+
+func (s *MonitorService) sendWebhookPayload(ctx context.Context, webhookType, webhookURL string, task *model.MonitorTask, newAssets []provider.Asset, changedRecords []AssetChangeRecord) error {
+	var sections []string
+	if len(newAssets) > 0 {
+		var lines []string
+		for i, a := range newAssets {
+			if i >= 10 {
+				lines = append(lines, fmt.Sprintf("... 等共 %d 条新增资产", len(newAssets)))
+				break
+			}
+			lines = append(lines, fmt.Sprintf("- [新增] %s:%d | %s | %s", a.IP, a.Port, a.Service, a.Title))
+		}
+		sections = append(sections, fmt.Sprintf("发现新增资产 %d 条:\n%s", len(newAssets), strings.Join(lines, "\n")))
+	}
+	if len(changedRecords) > 0 {
+		var lines []string
+		for i, rec := range changedRecords {
+			if i >= 10 {
+				lines = append(lines, fmt.Sprintf("... 等共 %d 条字段变更", len(changedRecords)))
+				break
+			}
+			var parts []string
+			for _, ch := range rec.Changes {
+				parts = append(parts, fmt.Sprintf("%s: %s -> %s", ch.Label, ch.Before, ch.After))
+			}
+			lines = append(lines, fmt.Sprintf("- [变更] %s:%d (%s)", rec.IP, rec.Port, strings.Join(parts, "; ")))
+		}
+		sections = append(sections, fmt.Sprintf("发现已有资产字段变更 %d 条:\n%s", len(changedRecords), strings.Join(lines, "\n")))
 	}
 
 	text := fmt.Sprintf(
-		"【CyberLens 资产变更告警】\n监控任务: %s\n测绘引擎: %s\n查询语法: %s\n发现新增资产: %d 条\n%s",
-		task.Name, strings.ToUpper(task.Provider), task.Query, len(newAssets), strings.Join(lines, "\n"),
+		"【CyberLens 资产变更告警】\n监控任务: %s\n测绘引擎: %s\n查询语法: %s\n%s",
+		task.Name, strings.ToUpper(task.Provider), task.Query, strings.Join(sections, "\n\n"),
 	)
 
-	var payload any
-	switch strings.ToLower(task.WebhookType) {
+	payload := buildWebhookPayload(webhookType, text, map[string]any{
+		"event":         "cyberlens.monitor.diff",
+		"monitor_name":  task.Name,
+		"provider":      task.Provider,
+		"query":         task.Query,
+		"new_count":     len(newAssets),
+		"changed_count": len(changedRecords),
+		"summary":       text,
+		"assets":        newAssets,
+		"changes":       changedRecords,
+		"timestamp":     time.Now().Format(time.RFC3339),
+	})
+	return s.dispatchWebhook(ctx, webhookURL, payload)
+}
+
+func buildWebhookPayload(webhookType, text string, genericPayload map[string]any) any {
+	switch strings.ToLower(strings.TrimSpace(webhookType)) {
 	case "feishu":
-		payload = map[string]any{
+		return map[string]any{
 			"msg_type": "text",
 			"content":  map[string]string{"text": text},
 		}
 	case "dingtalk", "wecom":
-		payload = map[string]any{
+		return map[string]any{
 			"msgtype": "text",
 			"text":    map[string]string{"content": text},
 		}
 	default:
-		payload = map[string]any{
-			"event":        "cyberlens.monitor.new_assets",
-			"monitor_name": task.Name,
-			"provider":     task.Provider,
-			"query":        task.Query,
-			"new_count":    len(newAssets),
-			"summary":      text,
-			"assets":       newAssets,
-			"timestamp":    time.Now().Format(time.RFC3339),
-		}
+		return genericPayload
 	}
+}
 
+func (s *MonitorService) dispatchWebhook(ctx context.Context, webhookURL string, payload any) error {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
 
-	if err := ValidateWebhookURL(task.WebhookURL); err != nil {
+	if err := ValidateWebhookURL(webhookURL); err != nil {
 		return fmt.Errorf("webhook 地址不安全: %w", err)
 	}
 
@@ -223,7 +316,7 @@ func (s *MonitorService) sendWebhook(ctx context.Context, task *model.MonitorTas
 	}
 	defer client.CloseIdleConnections()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, task.WebhookURL, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, webhookURL, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}

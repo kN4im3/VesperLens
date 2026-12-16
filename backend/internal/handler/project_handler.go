@@ -106,6 +106,46 @@ func (h *ProjectHandler) Delete(c *gin.Context) {
 	OK(c, gin.H{"deleted": true})
 }
 
+type archiveProjectReq struct {
+	Archived bool `json:"archived"`
+}
+
+func (h *ProjectHandler) SetArchived(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		Fail(c, http.StatusBadRequest, "无效的项目 ID")
+		return
+	}
+	var req archiveProjectReq
+	if err := c.ShouldBindJSON(&req); err != nil {
+		Fail(c, http.StatusBadRequest, "参数错误")
+		return
+	}
+	var p model.Project
+	if err := h.db.First(&p, id).Error; err != nil {
+		Fail(c, http.StatusNotFound, "项目不存在")
+		return
+	}
+	user := middleware.CurrentUser(c)
+	if user.Role != model.RoleAdmin && p.OwnerID != user.ID {
+		Fail(c, http.StatusForbidden, "仅管理员或项目创建者可变更归档状态")
+		return
+	}
+	if err := h.db.Model(&p).Update("archived", req.Archived).Error; err != nil {
+		Fail(c, http.StatusInternalServerError, "更新项目归档状态失败")
+		return
+	}
+	p.Archived = req.Archived
+	action := "project.archive"
+	detail := "归档项目（设为只读）"
+	if !req.Archived {
+		action = "project.unarchive"
+		detail = "取消项目归档（恢复可写）"
+	}
+	h.authSvc.RecordAudit(user, action, p.Name, detail, c.ClientIP())
+	OK(c, p)
+}
+
 func (h *ProjectHandler) ListAssets(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil || id <= 0 {
@@ -148,6 +188,10 @@ func (h *ProjectHandler) AddAssets(c *gin.Context) {
 	var proj model.Project
 	if err := h.db.First(&proj, id).Error; err != nil {
 		Fail(c, http.StatusNotFound, "项目不存在")
+		return
+	}
+	if proj.Archived {
+		Fail(c, http.StatusConflict, "项目已归档为只读状态，如需修改请先取消归档")
 		return
 	}
 	var req addProjectAssetsReq
@@ -216,6 +260,15 @@ func (h *ProjectHandler) UpdateAsset(c *gin.Context) {
 		Fail(c, http.StatusBadRequest, "无效的资产 ID")
 		return
 	}
+	var proj model.Project
+	if err := h.db.Select("id, archived").First(&proj, projectID).Error; err != nil {
+		Fail(c, http.StatusNotFound, "项目不存在")
+		return
+	}
+	if proj.Archived {
+		Fail(c, http.StatusConflict, "项目已归档为只读状态，如需修改请先取消归档")
+		return
+	}
 	var req updateProjectAssetReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		Fail(c, http.StatusBadRequest, "参数错误")
@@ -251,6 +304,15 @@ func (h *ProjectHandler) DeleteAsset(c *gin.Context) {
 	assetID, err := strconv.Atoi(c.Param("assetId"))
 	if err != nil || assetID <= 0 {
 		Fail(c, http.StatusBadRequest, "无效的资产 ID")
+		return
+	}
+	var proj model.Project
+	if err := h.db.Select("id, archived").First(&proj, projectID).Error; err != nil {
+		Fail(c, http.StatusNotFound, "项目不存在")
+		return
+	}
+	if proj.Archived {
+		Fail(c, http.StatusConflict, "项目已归档为只读状态，如需修改请先取消归档")
 		return
 	}
 	res := h.db.Where("id = ? AND project_id = ?", assetID, projectID).Delete(&model.ProjectAsset{})

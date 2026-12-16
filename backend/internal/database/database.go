@@ -45,6 +45,7 @@ func Init(cfg *config.Config) (*gorm.DB, error) {
 		&model.Project{},
 		&model.ProjectAsset{},
 		&model.ExportTask{},
+		&model.NotificationChannel{},
 		&model.MonitorTask{},
 		&model.MonitorAlert{},
 	); err != nil {

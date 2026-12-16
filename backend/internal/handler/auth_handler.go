@@ -2,6 +2,7 @@ package handler
 
 import (
 	"net/http"
+	"strings"
 
 	"cyberlens/internal/middleware"
 	"cyberlens/internal/service"
@@ -30,6 +31,11 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	}
 	token, user, err := h.authSvc.Login(req.Username, req.Password)
 	if err != nil {
+		attempted := strings.TrimSpace(req.Username)
+		if runes := []rune(attempted); len(runes) > 64 {
+			attempted = string(runes[:64])
+		}
+		h.authSvc.RecordAudit(nil, "auth.login_failed", attempted, "用户登录失败", c.ClientIP())
 		Fail(c, http.StatusUnauthorized, err.Error())
 		return
 	}

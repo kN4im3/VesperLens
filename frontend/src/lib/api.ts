@@ -6,8 +6,10 @@ import type {
   DashboardStats,
   ExportTask,
   FaviconHashResult,
+  FieldMappingSpec,
   MonitorAlert,
   MonitorTask,
+  NotificationChannel,
   PresetQuery,
   Project,
   ProjectAsset,
@@ -146,6 +148,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(sq),
     }),
+  getSearchFields: () => request<FieldMappingSpec[]>('/search/fields'),
   getPresets: () => request<PresetQuery[]>('/search/presets'),
   exportAssets: (format: 'xlsx' | 'csv' | 'json' | 'ip_port' | 'urls', assets: Asset[]) =>
     downloadFile('/search/export', `cyberlens-export.${format}`, {
@@ -178,6 +181,11 @@ export const api = {
     }),
   deleteProject: (id: number) =>
     request<{ deleted: boolean }>(`/projects/${id}`, { method: 'DELETE' }),
+  setProjectArchived: (id: number, archived: boolean) =>
+    request<Project>(`/projects/${id}/archive`, {
+      method: 'PUT',
+      body: JSON.stringify({ archived }),
+    }),
   listProjectAssets: (id: number, status?: string, q?: string) => {
     const qs = new URLSearchParams()
     if (status && status !== 'all') qs.set('status', status)
@@ -208,7 +216,31 @@ export const api = {
   exportProjectAssets: (projectId: number, format: 'xlsx' | 'csv' | 'json' | 'ip_port') =>
     downloadFile(`/projects/${projectId}/export?format=${format}`, `project-${projectId}.${format}`),
 
-  // Scheduled Monitors & Alerts
+  // Notification Channels & Scheduled Monitors & Alerts
+  listChannels: () => request<NotificationChannel[]>('/channels'),
+  createChannel: (payload: {
+    name: string
+    type: string
+    webhook_url: string
+    enabled?: boolean
+  }) =>
+    request<NotificationChannel>('/channels', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateChannel: (
+    id: number,
+    payload: { name?: string; type?: string; webhook_url?: string; enabled?: boolean }
+  ) =>
+    request<NotificationChannel>(`/channels/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteChannel: (id: number) =>
+    request<{ deleted: boolean }>(`/channels/${id}`, { method: 'DELETE' }),
+  testChannel: (id: number) =>
+    request<{ sent: boolean }>(`/channels/${id}/test`, { method: 'POST' }),
+
   listMonitors: () => request<MonitorTask[]>('/monitors'),
   listMonitorAlerts: () => request<MonitorAlert[]>('/monitors/alerts'),
   createMonitor: (payload: {
@@ -217,6 +249,7 @@ export const api = {
     query: string
     interval_minutes: number
     page_size: number
+    channel_id?: number | null
     webhook_url: string
     webhook_type: string
   }) =>
@@ -226,7 +259,7 @@ export const api = {
     }),
   updateMonitor: (
     id: number,
-    payload: { enabled?: boolean; interval_minutes?: number; webhook_url?: string }
+    payload: { enabled?: boolean; interval_minutes?: number; channel_id?: number | null; webhook_url?: string }
   ) =>
     request<MonitorTask>(`/monitors/${id}`, {
       method: 'PUT',

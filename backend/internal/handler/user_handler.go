@@ -53,8 +53,8 @@ func (h *UserHandler) Create(c *gin.Context) {
 		Fail(c, http.StatusBadRequest, "用户名至少 3 个字符")
 		return
 	}
-	if len(req.Password) < 8 {
-		Fail(c, http.StatusBadRequest, "初始密码至少 8 个字符")
+	if err := service.ValidatePassword(req.Password); err != nil {
+		Fail(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	if !req.Role.IsValid() {
@@ -175,8 +175,12 @@ func (h *UserHandler) ResetPassword(c *gin.Context) {
 		return
 	}
 	var req resetPassReq
-	if err := c.ShouldBindJSON(&req); err != nil || len(req.NewPassword) < 8 {
-		Fail(c, http.StatusBadRequest, "新密码长度不能少于 8 位")
+	if err := c.ShouldBindJSON(&req); err != nil {
+		Fail(c, http.StatusBadRequest, "请填写新密码")
+		return
+	}
+	if err := service.ValidatePassword(req.NewPassword); err != nil {
+		Fail(c, http.StatusBadRequest, err.Error())
 		return
 	}
 

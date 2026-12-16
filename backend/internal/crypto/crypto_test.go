@@ -80,3 +80,26 @@ func TestMaskSecret(t *testing.T) {
 		t.Fatalf("got %q want abcd****wxyz", got)
 	}
 }
+
+func TestEncryptDecryptWithAAD(t *testing.T) {
+	key := bytes.Repeat([]byte("z"), 32)
+	aadQuake := []byte("cyberlens/provider/quake")
+	aadFofa := []byte("cyberlens/provider/fofa")
+
+	enc, err := EncryptWithAAD(key, "quake-key-123", aadQuake)
+	if err != nil {
+		t.Fatalf("EncryptWithAAD failed: %v", err)
+	}
+
+	plain, err := DecryptWithAAD(key, enc, aadQuake)
+	if err != nil || plain != "quake-key-123" {
+		t.Fatalf("DecryptWithAAD matching AAD got (%q, %v)", plain, err)
+	}
+
+	if _, err := DecryptWithAAD(key, enc, aadFofa); err == nil {
+		t.Fatal("expected decryption failure when AAD does not match")
+	}
+	if _, err := Decrypt(key, enc); err == nil {
+		t.Fatal("expected decryption failure when AAD is omitted")
+	}
+}
