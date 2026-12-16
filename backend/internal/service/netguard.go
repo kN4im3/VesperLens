@@ -1,8 +1,11 @@
 package service
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
@@ -17,8 +20,9 @@ import (
 )
 
 var (
-	cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
-	lookupNetIP = net.DefaultResolver.LookupNetIP
+	cgnatPrefix  = netip.MustParsePrefix("100.64.0.0/10")
+	lookupNetIP  = net.DefaultResolver.LookupNetIP
+	proxyRootCAs *x509.CertPool
 )
 
 // IsRestrictedIP returns true if the IP address is non-public, loopback, private, link-local, CGNAT, multicast, or unspecified.
@@ -134,6 +138,97 @@ func ValidateWebhookURL(rawURL string) error {
 	return err
 }
 
+type bufferedConn struct {
+	net.Conn
+	r *bufio.Reader
+}
+
+func (c *bufferedConn) Read(p []byte) (int, error) {
+	return c.r.Read(p)
+}
+
+// dialHTTPProxyConnect dials an HTTP/HTTPS proxy (isolating proxy TLS verification from the target host)
+// and establishes a CONNECT tunnel to targetAddr.
+func dialHTTPProxyConnect(ctx context.Context, dialer *net.Dialer, proxyURL *url.URL, targetAddr string) (net.Conn, error) {
+	proxyHost := proxyURL.Hostname()
+	proxyPort := proxyURL.Port()
+	if proxyPort == "" {
+		if strings.EqualFold(proxyURL.Scheme, "https") {
+			proxyPort = "443"
+		} else {
+			proxyPort = "80"
+		}
+	}
+
+	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(proxyHost, proxyPort))
+	if err != nil {
+		return nil, err
+	}
+
+	if strings.EqualFold(proxyURL.Scheme, "https") {
+		tlsConn := tls.Client(conn, &tls.Config{
+			ServerName: proxyHost,
+			RootCAs:    proxyRootCAs,
+		})
+		if err := tlsConn.HandshakeContext(ctx); err != nil {
+			_ = tlsConn.Close()
+			return nil, err
+		}
+		conn = tlsConn
+	}
+
+	stopCancel := context.AfterFunc(ctx, func() {
+		_ = conn.SetDeadline(time.Now())
+	})
+
+	hdr := make(http.Header)
+	if proxyURL.User != nil {
+		user := proxyURL.User.Username()
+		pass, _ := proxyURL.User.Password()
+		cred := base64.StdEncoding.EncodeToString([]byte(user + ":" + pass))
+		hdr.Set("Proxy-Authorization", "Basic "+cred)
+	}
+	connectReq := &http.Request{
+		Method: http.MethodConnect,
+		URL:    &url.URL{Opaque: targetAddr},
+		Host:   targetAddr,
+		Header: hdr,
+	}
+	if err := connectReq.Write(conn); err != nil {
+		_ = stopCancel()
+		_ = conn.Close()
+		return nil, err
+	}
+
+	br := bufio.NewReader(conn)
+	resp, err := http.ReadResponse(br, connectReq)
+	if err != nil {
+		_ = stopCancel()
+		_ = conn.Close()
+		return nil, err
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		_ = stopCancel()
+		_ = conn.Close()
+		return nil, fmt.Errorf("proxy CONNECT failed: HTTP %d %s", resp.StatusCode, resp.Status)
+	}
+
+	if !stopCancel() {
+		_ = conn.Close()
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
+		return nil, errors.New("proxy CONNECT cancelled")
+	}
+	_ = conn.SetDeadline(time.Time{})
+
+	if br.Buffered() > 0 {
+		return &bufferedConn{Conn: conn, r: br}, nil
+	}
+	return conn, nil
+}
+
 type safeRoundTripper struct {
 	base         *http.Transport
 	allowPrivate bool
@@ -151,7 +246,8 @@ func (rt *safeRoundTripper) CloseIdleConnections() {
 }
 
 type httpProxyRoundTripper struct {
-	base         *http.Transport
+	plainTr      *http.Transport
+	tunnelTr     *http.Transport
 	allowPrivate bool
 }
 
@@ -160,8 +256,11 @@ func (rt *httpProxyRoundTripper) RoundTrip(req *http.Request) (*http.Response, e
 	if err != nil {
 		return nil, err
 	}
+	if strings.EqualFold(u.Scheme, "https") {
+		return rt.tunnelTr.RoundTrip(req)
+	}
 	if rt.allowPrivate {
-		return rt.base.RoundTrip(req)
+		return rt.plainTr.RoundTrip(req)
 	}
 
 	origHost := u.Hostname()
@@ -174,11 +273,7 @@ func (rt *httpProxyRoundTripper) RoundTrip(req *http.Request) (*http.Response, e
 
 	effectivePort := origPort
 	if effectivePort == "" {
-		if strings.EqualFold(u.Scheme, "https") {
-			effectivePort = "443"
-		} else {
-			effectivePort = "80"
-		}
+		effectivePort = "80"
 	}
 
 	cloned := req.Clone(req.Context())
@@ -189,35 +284,17 @@ func (rt *httpProxyRoundTripper) RoundTrip(req *http.Request) (*http.Response, e
 	cloned.URL.Host = pinnedHostPort
 	// For plain HTTP over an HTTP proxy, Go's Request.write builds the proxy request-line URI
 	// using r.Host unless URL.Opaque is set. Setting Opaque forces the proxy to dial pinnedHostPort
-	// while keeping the original Host header. For HTTPS, Transport uses CONNECT cloned.URL.Host.
-	if !strings.EqualFold(u.Scheme, "https") {
-		escapedPath := cloned.URL.EscapedPath()
-		if escapedPath == "" {
-			escapedPath = "/"
-		}
-		cloned.URL.Opaque = "//" + pinnedHostPort + escapedPath
+	// while keeping the original Host header.
+	escapedPath := cloned.URL.EscapedPath()
+	if escapedPath == "" {
+		escapedPath = "/"
 	}
+	cloned.URL.Opaque = "//" + pinnedHostPort + escapedPath
 
-	var resp *http.Response
-	if _, parseErr := netip.ParseAddr(origHost); parseErr != nil && strings.EqualFold(u.Scheme, "https") {
-		trClone := rt.base.Clone()
-		if trClone.TLSClientConfig == nil {
-			trClone.TLSClientConfig = &tls.Config{ServerName: origHost}
-		} else {
-			trClone.TLSClientConfig.ServerName = origHost
-		}
-		resp, err = trClone.RoundTrip(cloned)
-		if err != nil {
-			trClone.CloseIdleConnections()
-			return nil, err
-		}
-	} else {
-		resp, err = rt.base.RoundTrip(cloned)
-		if err != nil {
-			return nil, err
-		}
+	resp, err := rt.plainTr.RoundTrip(cloned)
+	if err != nil {
+		return nil, err
 	}
-
 	if resp != nil {
 		resp.Request = req
 	}
@@ -225,11 +302,23 @@ func (rt *httpProxyRoundTripper) RoundTrip(req *http.Request) (*http.Response, e
 }
 
 func (rt *httpProxyRoundTripper) CloseIdleConnections() {
-	rt.base.CloseIdleConnections()
+	rt.plainTr.CloseIdleConnections()
+	rt.tunnelTr.CloseIdleConnections()
+}
+
+func newBaseSafeTransport(timeout time.Duration) *http.Transport {
+	return &http.Transport{
+		DisableKeepAlives:     true,
+		MaxIdleConns:          10,
+		IdleConnTimeout:       30 * time.Second,
+		TLSHandshakeTimeout:   timeout,
+		ExpectContinueTimeout: 2 * time.Second,
+	}
 }
 
 // NewSafeHTTPClient builds a short-lived http.Client that enforces Fail-Closed destination IP/URL restrictions,
-// pins resolved public IPs when using outbound proxies, and bounds idle connection lifetimes.
+// pins resolved public IPs when using outbound proxies (keeping proxy and destination TLS handshakes isolated),
+// and bounds idle connection lifetimes.
 func NewSafeHTTPClient(timeout time.Duration, insecureSkipVerify bool, allowPrivate bool, proxyURL string) (*http.Client, error) {
 	if timeout <= 0 {
 		timeout = 10 * time.Second
@@ -239,18 +328,7 @@ func NewSafeHTTPClient(timeout time.Duration, insecureSkipVerify bool, allowPriv
 		KeepAlive: 30 * time.Second,
 	}
 
-	tr := &http.Transport{
-		DisableKeepAlives:     true,
-		MaxIdleConns:          10,
-		IdleConnTimeout:       30 * time.Second,
-		TLSHandshakeTimeout:   timeout,
-		ExpectContinueTimeout: 2 * time.Second,
-	}
-	if insecureSkipVerify {
-		tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
-	}
-
-	var transport http.RoundTripper = tr
+	var transport http.RoundTripper
 	proxyURL = strings.TrimSpace(proxyURL)
 	if proxyURL != "" {
 		parsed, err := url.Parse(proxyURL)
@@ -260,9 +338,45 @@ func NewSafeHTTPClient(timeout time.Duration, insecureSkipVerify bool, allowPriv
 		scheme := strings.ToLower(parsed.Scheme)
 		switch scheme {
 		case "http", "https":
-			tr.Proxy = http.ProxyURL(parsed)
-			tr.DialContext = dialer.DialContext
-			transport = &httpProxyRoundTripper{base: tr, allowPrivate: allowPrivate}
+			plainTr := newBaseSafeTransport(timeout)
+			plainTr.Proxy = http.ProxyURL(parsed)
+			plainTr.DialContext = dialer.DialContext
+			if proxyRootCAs != nil {
+				plainTr.TLSClientConfig = &tls.Config{RootCAs: proxyRootCAs}
+			}
+
+			tunnelTr := newBaseSafeTransport(timeout)
+			if insecureSkipVerify {
+				tunnelTr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+			}
+			tunnelTr.DialContext = func(ctx context.Context, _ string, addr string) (net.Conn, error) {
+				if allowPrivate {
+					return dialHTTPProxyConnect(ctx, dialer, parsed, addr)
+				}
+				host, port, err := net.SplitHostPort(addr)
+				if err != nil {
+					return nil, err
+				}
+				ips, err := resolveAndValidateIPs(ctx, host, false)
+				if err != nil {
+					return nil, err
+				}
+				var lastErr error
+				for _, ip := range ips {
+					conn, err := dialHTTPProxyConnect(ctx, dialer, parsed, net.JoinHostPort(ip.String(), port))
+					if err == nil {
+						return conn, nil
+					}
+					lastErr = err
+				}
+				return nil, lastErr
+			}
+
+			transport = &httpProxyRoundTripper{
+				plainTr:      plainTr,
+				tunnelTr:     tunnelTr,
+				allowPrivate: allowPrivate,
+			}
 		case "socks5", "socks5h":
 			var auth *proxy.Auth
 			if parsed.User != nil {
@@ -281,6 +395,10 @@ func NewSafeHTTPClient(timeout time.Duration, insecureSkipVerify bool, allowPriv
 					return ctxDialer.DialContext(ctx, network, targetAddr)
 				}
 				return s5Dialer.Dial(network, targetAddr)
+			}
+			tr := newBaseSafeTransport(timeout)
+			if insecureSkipVerify {
+				tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
 			}
 			tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 				if allowPrivate {
@@ -309,6 +427,10 @@ func NewSafeHTTPClient(timeout time.Duration, insecureSkipVerify bool, allowPriv
 			return nil, fmt.Errorf("unsupported proxy scheme: %s", scheme)
 		}
 	} else {
+		tr := newBaseSafeTransport(timeout)
+		if insecureSkipVerify {
+			tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+		}
 		tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 			host, port, err := net.SplitHostPort(addr)
 			if err != nil {
@@ -328,6 +450,7 @@ func NewSafeHTTPClient(timeout time.Duration, insecureSkipVerify bool, allowPriv
 			}
 			return nil, lastErr
 		}
+		transport = tr
 	}
 
 	return &http.Client{

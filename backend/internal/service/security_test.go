@@ -1,7 +1,10 @@
 package service
 
 import (
+	"bufio"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"io"
 	"net/http"
@@ -307,4 +310,137 @@ func TestNewSafeHTTPClientProxyAndGuards(t *testing.T) {
 		t.Fatalf("expected socks5 proxy client creation to succeed, got %v", err)
 	}
 	s5Client.CloseIdleConnections()
+}
+
+func TestNewSafeHTTPClientHTTPSProxyTLSAndSNISeparation(t *testing.T) {
+	origLookup := lookupNetIP
+	origProxyCAs := proxyRootCAs
+	t.Cleanup(func() {
+		lookupNetIP = origLookup
+		proxyRootCAs = origProxyCAs
+	})
+
+	lookupNetIP = func(_ context.Context, _ string, host string) ([]netip.Addr, error) {
+		switch host {
+		case "public.example.com":
+			return []netip.Addr{netip.MustParseAddr("93.184.216.34")}, nil
+		case "internal-only.corp":
+			return nil, errors.New("no such host")
+		default:
+			return nil, errors.New("unexpected dns lookup")
+		}
+	}
+
+	// Dummy TLS server purely to borrow a distinct self-signed certificate for the tunnel destination.
+	dummyTarget := httptest.NewUnstartedServer(nil)
+	dummyTarget.StartTLS()
+	defer dummyTarget.Close()
+
+	var mu sync.Mutex
+	var connectHost string
+	var capturedSNI string
+	var innerHost string
+	var innerPath string
+
+	httpsProxy := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodConnect {
+			http.Error(w, "expected CONNECT", http.StatusMethodNotAllowed)
+			return
+		}
+		mu.Lock()
+		connectHost = r.Host
+		mu.Unlock()
+
+		hj, ok := w.(http.Hijacker)
+		if !ok {
+			http.Error(w, "hijack unsupported", http.StatusInternalServerError)
+			return
+		}
+		conn, _, err := hj.Hijack()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+
+		if _, err := io.WriteString(conn, "HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
+			return
+		}
+
+		tlsConn := tls.Server(conn, &tls.Config{
+			Certificates: dummyTarget.TLS.Certificates,
+			GetConfigForClient: func(chi *tls.ClientHelloInfo) (*tls.Config, error) {
+				mu.Lock()
+				capturedSNI = chi.ServerName
+				mu.Unlock()
+				return nil, nil
+			},
+		})
+		defer tlsConn.Close()
+		if err := tlsConn.Handshake(); err != nil {
+			return
+		}
+
+		innerReq, err := http.ReadRequest(bufio.NewReader(tlsConn))
+		if err != nil {
+			return
+		}
+		_ = innerReq.Body.Close()
+
+		mu.Lock()
+		innerHost = innerReq.Host
+		innerPath = innerReq.URL.Path
+		mu.Unlock()
+
+		const payload = "https-via-https-proxy-ok"
+		resp := &http.Response{
+			StatusCode:    http.StatusOK,
+			Status:        "200 OK",
+			ProtoMajor:    1,
+			ProtoMinor:    1,
+			Header:        http.Header{"Connection": {"close"}},
+			Body:          io.NopCloser(strings.NewReader(payload)),
+			ContentLength: int64(len(payload)),
+		}
+		_ = resp.Write(tlsConn)
+	}))
+	defer httpsProxy.Close()
+
+	pool := x509.NewCertPool()
+	pool.AddCert(httpsProxy.Certificate())
+	proxyRootCAs = pool
+
+	client, err := NewSafeHTTPClient(5*time.Second, true, false, httpsProxy.URL)
+	if err != nil {
+		t.Fatalf("NewSafeHTTPClient failed: %v", err)
+	}
+	defer client.CloseIdleConnections()
+
+	// Unresolvable host must fail closed before contacting the HTTPS proxy.
+	if _, err := client.Get("https://internal-only.corp/secret"); err == nil {
+		t.Fatal("expected unresolvable target through HTTPS proxy to be blocked")
+	}
+
+	// Destination request: proxy cert is verified against proxy host (127.0.0.1),
+	// CONNECT is pinned to 93.184.216.34:443, and inner TLS uses destination SNI & Host.
+	resp, err := client.Get("https://public.example.com/favicon.ico")
+	if err != nil {
+		t.Fatalf("expected HTTPS request through HTTPS proxy to succeed, got %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if string(body) != "https-via-https-proxy-ok" {
+		t.Fatalf("unexpected body %q", string(body))
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if connectHost != "93.184.216.34:443" {
+		t.Fatalf("expected CONNECT target 93.184.216.34:443, got %q", connectHost)
+	}
+	if capturedSNI != "public.example.com" {
+		t.Fatalf("expected destination TLS SNI public.example.com, got %q", capturedSNI)
+	}
+	if innerHost != "public.example.com" || innerPath != "/favicon.ico" {
+		t.Fatalf("unexpected inner request host=%q path=%q", innerHost, innerPath)
+	}
 }
