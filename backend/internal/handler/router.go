@@ -46,6 +46,7 @@ func NewRouter(ctx context.Context, cfg *config.Config, db *gorm.DB) *gin.Engine
 	settingsH := NewSettingsHandler(db, providerSvc, searchSvc, authSvc)
 	projectH := NewProjectHandler(db, authSvc)
 	monitorH := NewMonitorHandler(db, monitorSvc, authSvc, registry)
+	channelH := NewChannelHandler(db, monitorSvc, authSvc)
 	toolboxH := NewToolboxHandler(db, providerSvc)
 
 	v1 := r.Group("/api/v1")
@@ -79,6 +80,7 @@ func NewRouter(ctx context.Context, cfg *config.Config, db *gorm.DB) *gin.Engine
 
 		// Cyberspace mapping search workspace
 		authed.GET("/search/presets", searchH.Presets)
+		authed.GET("/search/fields", searchH.Fields)
 		authed.POST("/search/translate", searchH.Translate)
 		authed.POST("/search", searchH.Search)
 		authed.POST("/search/batch", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), searchH.BatchSearch)
@@ -92,6 +94,7 @@ func NewRouter(ctx context.Context, cfg *config.Config, db *gorm.DB) *gin.Engine
 		// Projects & Asset Workspace
 		authed.GET("/projects", projectH.List)
 		authed.POST("/projects", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), projectH.Create)
+		authed.PUT("/projects/:id/archive", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), projectH.SetArchived)
 		authed.DELETE("/projects/:id", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), projectH.Delete)
 		authed.GET("/projects/:id/assets", projectH.ListAssets)
 		authed.POST("/projects/:id/assets", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), projectH.AddAssets)
@@ -99,7 +102,13 @@ func NewRouter(ctx context.Context, cfg *config.Config, db *gorm.DB) *gin.Engine
 		authed.DELETE("/projects/:id/assets/:assetId", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), projectH.DeleteAsset)
 		authed.GET("/projects/:id/export", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), projectH.ExportProjectAssets)
 
-		// Scheduled Monitors & Alerts
+		// Scheduled Monitors, Notification Channels & Alerts
+		authed.GET("/channels", channelH.List)
+		authed.POST("/channels", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), channelH.Create)
+		authed.PUT("/channels/:id", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), channelH.Update)
+		authed.DELETE("/channels/:id", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), channelH.Delete)
+		authed.POST("/channels/:id/test", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), channelH.Test)
+
 		authed.GET("/monitors", monitorH.List)
 		authed.GET("/monitors/alerts", monitorH.ListAlerts)
 		authed.POST("/monitors", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), monitorH.Create)

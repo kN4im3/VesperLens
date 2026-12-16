@@ -20,14 +20,16 @@ func init() {
 func TestAuthRequiredRejectsInvalidTokens(t *testing.T) {
 	const secret = "test-jwt-secret-key"
 
-	makeSigned := func(method jwt.SigningMethod, key any, exp time.Time) string {
+	makeSigned := func(method jwt.SigningMethod, key any, issuer string, exp *time.Time) string {
+		reg := jwt.RegisteredClaims{Issuer: issuer}
+		if exp != nil {
+			reg.ExpiresAt = jwt.NewNumericDate(*exp)
+		}
 		claims := &Claims{
-			UserID:   1,
-			Username: "admin",
-			Role:     model.RoleAdmin,
-			RegisteredClaims: jwt.RegisteredClaims{
-				ExpiresAt: jwt.NewNumericDate(exp),
-			},
+			UserID:           1,
+			Username:         "admin",
+			Role:             model.RoleAdmin,
+			RegisteredClaims: reg,
 		}
 		tok, err := jwt.NewWithClaims(method, claims).SignedString(key)
 		if err != nil {
@@ -41,16 +43,21 @@ func TestAuthRequiredRejectsInvalidTokens(t *testing.T) {
 		c.Status(http.StatusOK)
 	})
 
+	future := time.Now().Add(time.Hour)
+	past := time.Now().Add(-time.Minute)
+
 	cases := []struct {
 		name   string
 		header string
 	}{
 		{"missing header", ""},
 		{"non-bearer prefix", "Basic dXNlcjpwYXNz"},
-		{"alg none token", "Bearer " + makeSigned(jwt.SigningMethodNone, jwt.UnsafeAllowNoneSignatureType, time.Now().Add(time.Hour))},
-		{"hs384 disallowed alg", "Bearer " + makeSigned(jwt.SigningMethodHS384, []byte(secret), time.Now().Add(time.Hour))},
-		{"wrong secret", "Bearer " + makeSigned(jwt.SigningMethodHS256, []byte("wrong-secret"), time.Now().Add(time.Hour))},
-		{"expired token", "Bearer " + makeSigned(jwt.SigningMethodHS256, []byte(secret), time.Now().Add(-time.Minute))},
+		{"alg none token", "Bearer " + makeSigned(jwt.SigningMethodNone, jwt.UnsafeAllowNoneSignatureType, "cyberlens", &future)},
+		{"hs384 disallowed alg", "Bearer " + makeSigned(jwt.SigningMethodHS384, []byte(secret), "cyberlens", &future)},
+		{"wrong secret", "Bearer " + makeSigned(jwt.SigningMethodHS256, []byte("wrong-secret"), "cyberlens", &future)},
+		{"expired token", "Bearer " + makeSigned(jwt.SigningMethodHS256, []byte(secret), "cyberlens", &past)},
+		{"missing expiration", "Bearer " + makeSigned(jwt.SigningMethodHS256, []byte(secret), "cyberlens", nil)},
+		{"wrong issuer", "Bearer " + makeSigned(jwt.SigningMethodHS256, []byte(secret), "other-app", &future)},
 	}
 
 	for _, tc := range cases {

@@ -11,8 +11,26 @@ import (
 	"cyberlens/internal/model"
 
 	"github.com/golang-jwt/jwt/v5"
+	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
+
+// dummyPasswordHash ensures constant-time bcrypt work even when the requested user does not exist.
+var dummyPasswordHash = func() string {
+	b, _ := bcrypt.GenerateFromPassword([]byte("cyberlens-dummy-password"), bcrypt.DefaultCost)
+	return string(b)
+}()
+
+// ValidatePassword checks minimum complexity and avoids bcrypt's silent 72-byte truncation.
+func ValidatePassword(pw string) error {
+	if len(pw) < 8 {
+		return errors.New("密码长度不能少于 8 位")
+	}
+	if len([]byte(pw)) > 72 {
+		return errors.New("密码长度不能超过 72 字节")
+	}
+	return nil
+}
 
 type AuthService struct {
 	db  *gorm.DB
@@ -26,14 +44,17 @@ func NewAuthService(db *gorm.DB, cfg *config.Config) *AuthService {
 func (s *AuthService) Login(username, password string) (string, *model.User, error) {
 	username = strings.TrimSpace(username)
 	var user model.User
-	if err := s.db.Where("username = ?", username).First(&user).Error; err != nil {
+	err := s.db.Where("username = ?", username).First(&user).Error
+	hash := dummyPasswordHash
+	if err == nil && user.PasswordHash != "" {
+		hash = user.PasswordHash
+	}
+	pwMatch := crypto.CheckPassword(hash, password)
+	if err != nil || !pwMatch {
 		return "", nil, errors.New("用户名或密码错误")
 	}
 	if !user.Active {
 		return "", nil, errors.New("账号已被禁用，请联系管理员")
-	}
-	if !crypto.CheckPassword(user.PasswordHash, password) {
-		return "", nil, errors.New("用户名或密码错误")
 	}
 
 	now := time.Now()
@@ -60,8 +81,8 @@ func (s *AuthService) Login(username, password string) (string, *model.User, err
 }
 
 func (s *AuthService) ChangePassword(userID uint, oldPass, newPass string) error {
-	if len(newPass) < 8 {
-		return errors.New("新密码长度不能少于 8 位")
+	if err := ValidatePassword(newPass); err != nil {
+		return err
 	}
 	var user model.User
 	if err := s.db.First(&user, userID).Error; err != nil {

@@ -46,6 +46,8 @@ func AuthRequired(jwtSecret string, db *gorm.DB) gin.HandlerFunc {
 				return []byte(jwtSecret), nil
 			},
 			jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+			jwt.WithIssuer("cyberlens"),
+			jwt.WithExpirationRequired(),
 		)
 		if err != nil || !token.Valid {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{

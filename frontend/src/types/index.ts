@@ -216,6 +216,7 @@ export interface Project {
   description: string
   owner_id: number
   owner_name: string
+  archived: boolean
   asset_count: number
   created_at: string
   updated_at: string
@@ -252,6 +253,7 @@ export interface MonitorTask {
   query: string
   interval_minutes: number
   page_size: number
+  channel_id?: number | null
   webhook_url: string
   webhook_type: 'generic' | 'feishu' | 'dingtalk' | 'wecom'
   enabled: boolean
@@ -263,6 +265,41 @@ export interface MonitorTask {
   created_at: string
 }
 
+export interface NotificationChannel {
+  id: number
+  name: string
+  type: 'generic' | 'feishu' | 'dingtalk' | 'wecom'
+  webhook_url: string
+  enabled: boolean
+  created_by: string
+  created_at: string
+  updated_at: string
+}
+
+export interface AssetFieldChange {
+  field: string
+  label: string
+  before: string
+  after: string
+}
+
+export interface AssetChangeRecord {
+  asset_key: string
+  ip: string
+  port: number
+  domain?: string
+  changes: AssetFieldChange[]
+}
+
+export interface FieldMappingSpec {
+  name: string
+  label: string
+  type: string
+  aliases?: string[]
+  example?: string
+  platforms: Record<string, string>
+}
+
 export interface MonitorAlert {
   id: number
   monitor_task_id: number
@@ -270,8 +307,10 @@ export interface MonitorAlert {
   provider: string
   query: string
   new_count: number
+  changed_count: number
   total_count: number
   new_assets_json: string
+  changes_json?: string
   notified: boolean
   notify_error?: string
   created_at: string

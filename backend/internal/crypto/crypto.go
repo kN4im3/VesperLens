@@ -24,6 +24,10 @@ func CheckPassword(hash, password string) bool {
 }
 
 func Encrypt(key []byte, plaintext string) (string, error) {
+	return EncryptWithAAD(key, plaintext, nil)
+}
+
+func EncryptWithAAD(key []byte, plaintext string, aad []byte) (string, error) {
 	if plaintext == "" {
 		return "", nil
 	}
@@ -39,11 +43,15 @@ func Encrypt(key []byte, plaintext string) (string, error) {
 	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
 		return "", err
 	}
-	ciphertext := gcm.Seal(nonce, nonce, []byte(plaintext), nil)
+	ciphertext := gcm.Seal(nonce, nonce, []byte(plaintext), aad)
 	return base64.StdEncoding.EncodeToString(ciphertext), nil
 }
 
 func Decrypt(key []byte, encoded string) (string, error) {
+	return DecryptWithAAD(key, encoded, nil)
+}
+
+func DecryptWithAAD(key []byte, encoded string, aad []byte) (string, error) {
 	if encoded == "" {
 		return "", nil
 	}
@@ -64,7 +72,7 @@ func Decrypt(key []byte, encoded string) (string, error) {
 		return "", errors.New("ciphertext too short")
 	}
 	nonce, ciphertext := raw[:nonceSize], raw[nonceSize:]
-	plain, err := gcm.Open(nil, nonce, ciphertext, nil)
+	plain, err := gcm.Open(nil, nonce, ciphertext, aad)
 	if err != nil {
 		return "", err
 	}

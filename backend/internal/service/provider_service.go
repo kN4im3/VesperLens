@@ -2,11 +2,14 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"cyberlens/internal/config"
 	"cyberlens/internal/crypto"
@@ -16,21 +19,162 @@ import (
 	"gorm.io/gorm"
 )
 
+const (
+	keyStatusHealthy   = "healthy"
+	keyStatusCooldown  = "cooldown"
+	keyStatusExhausted = "exhausted"
+	keyStatusInvalid   = "invalid"
+)
+
+type keyHealthState struct {
+	Status        string
+	CooldownUntil time.Time
+	LastError     string
+	UpdatedAt     time.Time
+}
+
 type ProviderService struct {
-	db       *gorm.DB
-	cfg      *config.Config
-	registry *provider.Registry
-	rrMu     sync.Mutex
-	rrIdx    map[string]*uint64
+	db          *gorm.DB
+	cfg         *config.Config
+	registry    *provider.Registry
+	rrMu        sync.Mutex
+	rrIdx       map[string]*uint64
+	keyHealthMu sync.Mutex
+	keyHealth   map[string]keyHealthState
 }
 
 func NewProviderService(db *gorm.DB, cfg *config.Config, reg *provider.Registry) *ProviderService {
 	return &ProviderService{
-		db:       db,
-		cfg:      cfg,
-		registry: reg,
-		rrIdx:    make(map[string]*uint64),
+		db:        db,
+		cfg:       cfg,
+		registry:  reg,
+		rrIdx:     make(map[string]*uint64),
+		keyHealth: make(map[string]keyHealthState),
 	}
+}
+
+func providerAAD(name string) []byte {
+	return []byte("cyberlens/provider/" + strings.ToLower(strings.TrimSpace(name)))
+}
+
+func (s *ProviderService) encryptProviderKeys(name, plain string) (string, error) {
+	return crypto.EncryptWithAAD(s.cfg.EncryptionKey, plain, providerAAD(name))
+}
+
+func (s *ProviderService) decryptProviderKeys(name, encoded string) (string, error) {
+	plain, err := crypto.DecryptWithAAD(s.cfg.EncryptionKey, encoded, providerAAD(name))
+	if err == nil {
+		return plain, nil
+	}
+	// Fallback for legacy records encrypted without AAD
+	return crypto.Decrypt(s.cfg.EncryptionKey, encoded)
+}
+
+func keyFingerprint(providerName, apiKey string) string {
+	sum := sha256.Sum256([]byte(apiKey))
+	return strings.ToLower(strings.TrimSpace(providerName)) + ":" + hex.EncodeToString(sum[:])
+}
+
+func classifyKeyError(err error) (string, time.Duration) {
+	if err == nil {
+		return keyStatusHealthy, 0
+	}
+	msg := strings.ToLower(err.Error())
+	for _, kw := range []string{"401", "403", "unauthorized", "invalid key", "invalid token", "invalid api", "认证失败", "无效的 key", "鉴权失败"} {
+		if strings.Contains(msg, kw) {
+			return keyStatusInvalid, 10 * time.Minute
+		}
+	}
+	for _, kw := range []string{"402", "quota", "credit", "积分不足", "余额不足", "额度", "exhausted", "insufficient"} {
+		if strings.Contains(msg, kw) {
+			return keyStatusExhausted, 15 * time.Minute
+		}
+	}
+	for _, kw := range []string{"429", "rate limit", "too many requests", "频率", "频繁", "qps", "throttl"} {
+		if strings.Contains(msg, kw) {
+			return keyStatusCooldown, 30 * time.Second
+		}
+	}
+	return keyStatusHealthy, 0
+}
+
+func (s *ProviderService) isKeyCooling(providerName, apiKey string, now time.Time) bool {
+	if apiKey == "" {
+		return false
+	}
+	fp := keyFingerprint(providerName, apiKey)
+	s.keyHealthMu.Lock()
+	defer s.keyHealthMu.Unlock()
+	st, ok := s.keyHealth[fp]
+	if !ok {
+		return false
+	}
+	if !st.CooldownUntil.IsZero() && now.Before(st.CooldownUntil) {
+		return true
+	}
+	// Expired cooldown -> recover lazily
+	if st.Status != keyStatusHealthy {
+		delete(s.keyHealth, fp)
+	}
+	return false
+}
+
+func (s *ProviderService) markKeyHealthy(providerName, apiKey string) {
+	if apiKey == "" {
+		return
+	}
+	fp := keyFingerprint(providerName, apiKey)
+	s.keyHealthMu.Lock()
+	delete(s.keyHealth, fp)
+	s.keyHealthMu.Unlock()
+}
+
+func (s *ProviderService) recordKeyError(providerName, apiKey string, err error) {
+	if apiKey == "" || err == nil {
+		return
+	}
+	status, cooldown := classifyKeyError(err)
+	if cooldown <= 0 || status == keyStatusHealthy {
+		return
+	}
+	now := time.Now()
+	fp := keyFingerprint(providerName, apiKey)
+	s.keyHealthMu.Lock()
+	s.keyHealth[fp] = keyHealthState{
+		Status:        status,
+		CooldownUntil: now.Add(cooldown),
+		LastError:     err.Error(),
+		UpdatedAt:     now,
+	}
+	s.keyHealthMu.Unlock()
+}
+
+func (s *ProviderService) clearProviderHealth(providerName string) {
+	prefix := strings.ToLower(strings.TrimSpace(providerName)) + ":"
+	s.keyHealthMu.Lock()
+	for k := range s.keyHealth {
+		if strings.HasPrefix(k, prefix) {
+			delete(s.keyHealth, k)
+		}
+	}
+	s.keyHealthMu.Unlock()
+}
+
+func (s *ProviderService) orderPoolByHealth(providerName string, rotated []provider.RuntimeConfig) []provider.RuntimeConfig {
+	if len(rotated) <= 1 {
+		return rotated
+	}
+	now := time.Now()
+	ready := make([]provider.RuntimeConfig, 0, len(rotated))
+	cooling := make([]provider.RuntimeConfig, 0, len(rotated))
+	for _, rc := range rotated {
+		if s.isKeyCooling(providerName, rc.APIKey, now) {
+			cooling = append(cooling, rc)
+		} else {
+			ready = append(ready, rc)
+		}
+	}
+	return append(ready, cooling...)
 }
 
 func parseKeyPool(raw string) []string {
@@ -64,7 +208,7 @@ func (s *ProviderService) ListConfigs() ([]model.ProviderConfig, error) {
 	for i := range configs {
 		configs[i].HasKey = configs[i].APIKeyEnc != ""
 		if configs[i].HasKey {
-			if plain, err := crypto.Decrypt(s.cfg.EncryptionKey, configs[i].APIKeyEnc); err == nil {
+			if plain, err := s.decryptProviderKeys(configs[i].Name, configs[i].APIKeyEnc); err == nil {
 				configs[i].KeyCount = len(parseKeyPool(plain))
 			}
 		}
@@ -114,7 +258,7 @@ func (s *ProviderService) UpdateConfig(name string, in UpdateProviderInput) (*mo
 			pc.APIKeyMasked = ""
 		} else {
 			joined := strings.Join(keys, "\n")
-			enc, err := crypto.Encrypt(s.cfg.EncryptionKey, joined)
+			enc, err := s.encryptProviderKeys(name, joined)
 			if err != nil {
 				return nil, fmt.Errorf("加密 API Key 失败: %w", err)
 			}
@@ -126,9 +270,10 @@ func (s *ProviderService) UpdateConfig(name string, in UpdateProviderInput) (*mo
 	if err := s.db.Save(&pc).Error; err != nil {
 		return nil, err
 	}
+	s.clearProviderHealth(name)
 	pc.HasKey = pc.APIKeyEnc != ""
 	if pc.HasKey {
-		if plain, err := crypto.Decrypt(s.cfg.EncryptionKey, pc.APIKeyEnc); err == nil {
+		if plain, err := s.decryptProviderKeys(name, pc.APIKeyEnc); err == nil {
 			pc.KeyCount = len(parseKeyPool(plain))
 		}
 	}
@@ -142,7 +287,7 @@ func (s *ProviderService) BuildRuntimePool(name string) ([]provider.RuntimeConfi
 	if err := s.db.Where("name = ?", name).First(&pc).Error; err != nil {
 		return nil, nil, fmt.Errorf("引擎 %s 未配置", name)
 	}
-	plain, err := crypto.Decrypt(s.cfg.EncryptionKey, pc.APIKeyEnc)
+	plain, err := s.decryptProviderKeys(name, pc.APIKeyEnc)
 	if err != nil {
 		return nil, nil, fmt.Errorf("解密引擎 %s API Key 失败: %w", name, err)
 	}
@@ -177,10 +322,10 @@ func (s *ProviderService) BuildRuntimePool(name string) ([]provider.RuntimeConfi
 			ProxyURL:   proxyURL,
 		})
 	}
-	return pool, &pc, nil
+	return s.orderPoolByHealth(name, pool), &pc, nil
 }
 
-// SearchWithFailover tries keys in the provider's round-robin key pool until one succeeds.
+// SearchWithFailover tries keys in the provider's round-robin key pool (prioritizing healthy keys) until one succeeds.
 func (s *ProviderService) SearchWithFailover(ctx context.Context, p provider.Provider, params provider.SearchParams) (*provider.ProviderSearchResult, error) {
 	pool, pc, err := s.BuildRuntimePool(p.Name())
 	if err != nil {
@@ -193,8 +338,10 @@ func (s *ProviderService) SearchWithFailover(ctx context.Context, p provider.Pro
 	for _, rc := range pool {
 		res, err := p.Search(ctx, rc, params)
 		if err == nil {
+			s.markKeyHealthy(p.Name(), rc.APIKey)
 			return res, nil
 		}
+		s.recordKeyError(p.Name(), rc.APIKey, err)
 		lastErr = err
 	}
 	return nil, lastErr
@@ -244,6 +391,9 @@ func (s *ProviderService) CheckQuota(ctx context.Context, name string) (*provide
 		q, _ := p.GetQuota(ctx, rc)
 		if q == nil {
 			continue
+		}
+		if q.Connected && q.RemainingCredits > 0 {
+			s.markKeyHealthy(name, rc.APIKey)
 		}
 		if combined == nil {
 			cp := *q

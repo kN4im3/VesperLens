@@ -1,0 +1,208 @@
+[
+  {
+    "name": "ip",
+    "label": "IP / 网段",
+    "type": "ip",
+    "aliases": ["cidr", "net"],
+    "example": "1.2.3.0/24",
+    "platforms": {
+      "fofa": "ip",
+      "quake": "ip",
+      "zoomeye": "ip (网段用 cidr)"
+    }
+  },
+  {
+    "name": "port",
+    "label": "端口",
+    "type": "int",
+    "example": "443",
+    "platforms": {
+      "fofa": "port",
+      "quake": "port",
+      "zoomeye": "port"
+    }
+  },
+  {
+    "name": "domain",
+    "label": "主域名",
+    "type": "string",
+    "example": "example.com",
+    "platforms": {
+      "fofa": "domain",
+      "quake": "domain",
+      "zoomeye": "domain"
+    }
+  },
+  {
+    "name": "host",
+    "label": "主机名",
+    "type": "string",
+    "aliases": ["hostname"],
+    "example": "www.example.com",
+    "platforms": {
+      "fofa": "host",
+      "quake": "hostname",
+      "zoomeye": "hostname"
+    }
+  },
+  {
+    "name": "title",
+    "label": "网页标题",
+    "type": "string",
+    "example": "后台管理",
+    "platforms": {
+      "fofa": "title",
+      "quake": "title",
+      "zoomeye": "title"
+    }
+  },
+  {
+    "name": "body",
+    "label": "网页正文",
+    "type": "string",
+    "aliases": ["html", "response"],
+    "example": "Powered by",
+    "platforms": {
+      "fofa": "body",
+      "quake": "response",
+      "zoomeye": "http.body"
+    }
+  },
+  {
+    "name": "header",
+    "label": "响应头",
+    "type": "string",
+    "aliases": ["headers"],
+    "example": "X-Powered-By",
+    "platforms": {
+      "fofa": "header",
+      "quake": "headers",
+      "zoomeye": "http.header"
+    }
+  },
+  {
+    "name": "server",
+    "label": "Server 头",
+    "type": "string",
+    "example": "nginx",
+    "platforms": {
+      "fofa": "server",
+      "quake": "server",
+      "zoomeye": "http.header.server"
+    }
+  },
+  {
+    "name": "app",
+    "label": "应用 / 组件",
+    "type": "string",
+    "aliases": ["product", "component"],
+    "example": "nginx",
+    "platforms": {
+      "fofa": "app",
+      "quake": "app",
+      "zoomeye": "app"
+    }
+  },
+  {
+    "name": "status_code",
+    "label": "HTTP 状态码",
+    "type": "int",
+    "aliases": ["status"],
+    "example": "200",
+    "platforms": {
+      "fofa": "status_code",
+      "quake": "status_code",
+      "zoomeye": "http.header.status_code"
+    }
+  },
+  {
+    "name": "cert",
+    "label": "TLS 证书",
+    "type": "string",
+    "aliases": ["ssl"],
+    "example": "example.com",
+    "platforms": {
+      "fofa": "cert",
+      "quake": "cert",
+      "zoomeye": "ssl"
+    }
+  },
+  {
+    "name": "icon_hash",
+    "label": "Favicon 哈希",
+    "type": "hash",
+    "aliases": ["favicon", "iconhash"],
+    "example": "-247388890",
+    "platforms": {
+      "fofa": "icon_hash (MMH3)",
+      "quake": "favicon (MD5)",
+      "zoomeye": "iconhash (MMH3/MD5)"
+    }
+  },
+  {
+    "name": "org",
+    "label": "归属组织",
+    "type": "string",
+    "example": "Cloudflare",
+    "platforms": {
+      "fofa": "org",
+      "quake": "org",
+      "zoomeye": "org"
+    }
+  },
+  {
+    "name": "asn",
+    "label": "ASN",
+    "type": "asn",
+    "example": "13335",
+    "platforms": {
+      "fofa": "asn",
+      "quake": "asn",
+      "zoomeye": "asn"
+    }
+  },
+  {
+    "name": "country",
+    "label": "国家 / 地区",
+    "type": "country",
+    "example": "CN",
+    "platforms": {
+      "fofa": "country",
+      "quake": "country",
+      "zoomeye": "country"
+    }
+  },
+  {
+    "name": "city",
+    "label": "城市",
+    "type": "string",
+    "example": "Hangzhou",
+    "platforms": {
+      "fofa": "city",
+      "quake": "city",
+      "zoomeye": "city"
+    }
+  },
+  {
+    "name": "protocol",
+    "label": "协议 / 服务",
+    "type": "string",
+    "aliases": ["service"],
+    "example": "https",
+    "platforms": {
+      "fofa": "protocol",
+      "quake": "service",
+      "zoomeye": "service"
+    }
+  },
+  {
+    "name": "icp",
+    "label": "ICP 备案",
+    "type": "string",
+    "example": "京ICP备",
+    "platforms": {
+      "fofa": "icp",
+      "quake": "icp"
+    }
+  }
+]

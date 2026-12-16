@@ -109,6 +109,7 @@ type Project struct {
 	Description string    `gorm:"type:text" json:"description"`
 	OwnerID     uint      `gorm:"index;not null" json:"owner_id"`
 	OwnerName   string    `gorm:"size:64" json:"owner_name"`
+	Archived    bool      `gorm:"not null;default:false" json:"archived"`
 	AssetCount  int64     `gorm:"-" json:"asset_count"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
@@ -165,18 +166,31 @@ type MonitorTask struct {
 	Provider         string     `gorm:"size:32;not null" json:"provider"` // quake, zoomeye, fofa
 	Query            string     `gorm:"type:text;not null" json:"query"`
 	IntervalMinutes  int        `gorm:"not null;default:1440" json:"interval_minutes"`
-	PageSize         int        `gorm:"not null;default:50" json:"page_size"`
-	WebhookURL       string     `gorm:"size:512" json:"webhook_url"`
-	WebhookType      string     `gorm:"size:32;not null;default:'generic'" json:"webhook_type"` // generic, feishu, dingtalk, wecom
-	Enabled          bool       `gorm:"not null;default:true" json:"enabled"`
-	LastRunAt        *time.Time `json:"last_run_at"`
-	NextRunAt        *time.Time `gorm:"index" json:"next_run_at"`
-	LastTotal        int64      `json:"last_total"`
-	LastStatus       string     `gorm:"size:20" json:"last_status"`
-	LastError        string     `gorm:"type:text" json:"last_error,omitempty"`
-	SnapshotKeysJSON string     `gorm:"type:text" json:"-"`
-	CreatedAt        time.Time  `json:"created_at"`
-	UpdatedAt        time.Time  `json:"updated_at"`
+	PageSize          int        `gorm:"not null;default:50" json:"page_size"`
+	ChannelID         *uint      `gorm:"index" json:"channel_id"`
+	WebhookURL        string     `gorm:"size:512" json:"webhook_url"`
+	WebhookType       string     `gorm:"size:32;not null;default:'generic'" json:"webhook_type"` // generic, feishu, dingtalk, wecom
+	Enabled           bool       `gorm:"not null;default:true" json:"enabled"`
+	LastRunAt         *time.Time `json:"last_run_at"`
+	NextRunAt         *time.Time `gorm:"index" json:"next_run_at"`
+	LastTotal         int64      `json:"last_total"`
+	LastStatus        string     `gorm:"size:20" json:"last_status"`
+	LastError         string     `gorm:"type:text" json:"last_error,omitempty"`
+	SnapshotKeysJSON  string     `gorm:"type:text" json:"-"`
+	SnapshotStateJSON string     `gorm:"type:text" json:"-"`
+	CreatedAt         time.Time  `json:"created_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
+}
+
+type NotificationChannel struct {
+	ID         uint      `gorm:"primaryKey" json:"id"`
+	Name       string    `gorm:"size:128;not null" json:"name"`
+	Type       string    `gorm:"size:32;not null;default:'generic'" json:"type"` // generic, feishu, dingtalk, wecom
+	WebhookURL string    `gorm:"size:512;not null" json:"webhook_url"`
+	Enabled    bool      `gorm:"not null;default:true" json:"enabled"`
+	CreatedBy  string    `gorm:"size:64" json:"created_by"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
 }
 
 type MonitorAlert struct {
@@ -186,8 +200,10 @@ type MonitorAlert struct {
 	Provider      string    `gorm:"size:32" json:"provider"`
 	Query         string    `gorm:"type:text" json:"query"`
 	NewCount      int       `json:"new_count"`
+	ChangedCount  int       `json:"changed_count"`
 	TotalCount    int64     `json:"total_count"`
 	NewAssetsJSON string    `gorm:"type:text" json:"new_assets_json"`
+	ChangesJSON   string    `gorm:"type:text" json:"changes_json"`
 	Notified      bool      `json:"notified"`
 	NotifyError   string    `gorm:"type:text" json:"notify_error,omitempty"`
 	CreatedAt     time.Time `gorm:"index" json:"created_at"`
