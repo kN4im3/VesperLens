@@ -41,20 +41,26 @@ func (s *MonitorService) StartScheduler(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				s.runDueTasks()
+				s.runDueTasks(ctx)
 			}
 		}
 	}()
 }
 
-func (s *MonitorService) runDueTasks() {
+func (s *MonitorService) runDueTasks(ctx context.Context) {
 	var tasks []model.MonitorTask
 	now := time.Now()
 	if err := s.db.Where("enabled = ? AND (next_run_at IS NULL OR next_run_at <= ?)", true, now).Find(&tasks).Error; err != nil {
 		return
 	}
 	for i := range tasks {
-		if _, err := s.RunTask(context.Background(), tasks[i].ID); err != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		taskCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+		_, err := s.RunTask(taskCtx, tasks[i].ID)
+		cancel()
+		if err != nil {
 			log.Printf("[CyberLens Monitor] task=%d (%s) error: %v", tasks[i].ID, tasks[i].Name, err)
 		}
 	}
@@ -206,11 +212,11 @@ func (s *MonitorService) sendWebhook(ctx context.Context, task *model.MonitorTas
 		return err
 	}
 
-	proxyURL := s.providerSvc.GetSetting("proxy_url", "")
-	client, err := provider.NewHTTPClient(15, proxyURL)
-	if err != nil {
-		return err
+	if err := ValidateWebhookURL(task.WebhookURL); err != nil {
+		return fmt.Errorf("webhook 地址不安全: %w", err)
 	}
+
+	client := NewSafeHTTPClient(10*time.Second, false, AllowPrivateWebhooks())
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, task.WebhookURL, bytes.NewReader(body))
 	if err != nil {

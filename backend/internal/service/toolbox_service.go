@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/md5"
-	"crypto/tls"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
@@ -12,10 +11,8 @@ import (
 	"io"
 	"math/bits"
 	"net/http"
-	"net/url"
 	"strings"
-
-	"cyberlens/internal/provider"
+	"time"
 )
 
 type FaviconHashResult struct {
@@ -57,24 +54,22 @@ func (s *ProviderService) FetchFaviconAndHash(ctx context.Context, targetURL str
 	if !strings.HasPrefix(targetURL, "http://") && !strings.HasPrefix(targetURL, "https://") {
 		targetURL = "https://" + targetURL
 	}
-	u, err := url.Parse(targetURL)
-	if err != nil || u.Host == "" {
-		return nil, fmt.Errorf("无效的 URL 地址")
+	u, err := ValidateExternalURL(targetURL, false)
+	if err != nil {
+		return nil, fmt.Errorf("无效或不安全的 URL 地址: %w", err)
 	}
 	if u.Path == "" || u.Path == "/" {
 		u.Path = "/favicon.ico"
 	}
 
-	proxyURL := s.GetSetting("proxy_url", "")
-	client, err := provider.NewHTTPClient(15, proxyURL)
-	if err != nil {
-		return nil, err
-	}
-	if tr, ok := client.Transport.(*http.Transport); ok {
-		tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+	candidate := u.String()
+	if _, err := ValidateExternalURL(candidate, false); err != nil {
+		return nil, fmt.Errorf("无效或不安全的 URL 地址: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	client := NewSafeHTTPClient(10*time.Second, true, false)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, candidate, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -131,8 +131,8 @@ function ProviderCard({
             <CardDescription className="mt-1 text-xs">{provider.description}</CardDescription>
           </div>
 
-          <div className="flex items-center gap-2">
-            <Label htmlFor={`enable-${provider.name}`} className="text-xs text-muted-foreground">
+          <div className="flex items-center gap-2 shrink-0">
+            <Label htmlFor={`enable-${provider.name}`} className="text-xs whitespace-nowrap text-muted-foreground">
               {enabled ? '已启用' : '已停用'}
             </Label>
             <Switch

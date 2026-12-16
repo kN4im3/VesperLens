@@ -75,6 +75,14 @@ func (h *MonitorHandler) Create(c *gin.Context) {
 		enabled = *req.Enabled
 	}
 
+	webhookURL := strings.TrimSpace(req.WebhookURL)
+	if webhookURL != "" {
+		if err := service.ValidateWebhookURL(webhookURL); err != nil {
+			Fail(c, http.StatusBadRequest, "Webhook 地址不合法: "+err.Error())
+			return
+		}
+	}
+
 	user := middleware.CurrentUser(c)
 	nextRun := time.Now().Add(time.Duration(interval) * time.Minute)
 	task := model.MonitorTask{
@@ -85,7 +93,7 @@ func (h *MonitorHandler) Create(c *gin.Context) {
 		Query:           strings.TrimSpace(req.Query),
 		IntervalMinutes: interval,
 		PageSize:        pageSize,
-		WebhookURL:      strings.TrimSpace(req.WebhookURL),
+		WebhookURL:      webhookURL,
 		WebhookType:     whType,
 		Enabled:         enabled,
 		NextRunAt:       &nextRun,
@@ -128,7 +136,14 @@ func (h *MonitorHandler) Update(c *gin.Context) {
 		task.IntervalMinutes = *req.IntervalMinutes
 	}
 	if req.WebhookURL != nil {
-		task.WebhookURL = strings.TrimSpace(*req.WebhookURL)
+		webhookURL := strings.TrimSpace(*req.WebhookURL)
+		if webhookURL != "" {
+			if err := service.ValidateWebhookURL(webhookURL); err != nil {
+				Fail(c, http.StatusBadRequest, "Webhook 地址不合法: "+err.Error())
+				return
+			}
+		}
+		task.WebhookURL = webhookURL
 	}
 	if req.WebhookType != nil {
 		task.WebhookType = strings.TrimSpace(*req.WebhookType)

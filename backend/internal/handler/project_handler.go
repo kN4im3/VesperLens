@@ -31,10 +31,29 @@ func (h *ProjectHandler) List(c *gin.Context) {
 		Fail(c, http.StatusInternalServerError, "查询项目列表失败")
 		return
 	}
-	for i := range projects {
-		var cnt int64
-		h.db.Model(&model.ProjectAsset{}).Where("project_id = ?", projects[i].ID).Count(&cnt)
-		projects[i].AssetCount = cnt
+	if len(projects) > 0 {
+		projectIDs := make([]uint, 0, len(projects))
+		for _, p := range projects {
+			projectIDs = append(projectIDs, p.ID)
+		}
+		type countRow struct {
+			ProjectID uint
+			Count     int64
+		}
+		var rows []countRow
+		if err := h.db.Model(&model.ProjectAsset{}).
+			Select("project_id, COUNT(*) as count").
+			Where("project_id IN ?", projectIDs).
+			Group("project_id").
+			Scan(&rows).Error; err == nil {
+			countMap := make(map[uint]int64, len(rows))
+			for _, r := range rows {
+				countMap[r.ProjectID] = r.Count
+			}
+			for i := range projects {
+				projects[i].AssetCount = countMap[projects[i].ID]
+			}
+		}
 	}
 	OK(c, projects)
 }
@@ -91,6 +110,11 @@ func (h *ProjectHandler) ListAssets(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil || id <= 0 {
 		Fail(c, http.StatusBadRequest, "无效的项目 ID")
+		return
+	}
+	var proj model.Project
+	if err := h.db.Select("id").First(&proj, id).Error; err != nil {
+		Fail(c, http.StatusNotFound, "项目不存在")
 		return
 	}
 	tx := h.db.Model(&model.ProjectAsset{}).Where("project_id = ?", id).Order("updated_at desc")
@@ -182,6 +206,11 @@ type updateProjectAssetReq struct {
 }
 
 func (h *ProjectHandler) UpdateAsset(c *gin.Context) {
+	projectID, err := strconv.Atoi(c.Param("id"))
+	if err != nil || projectID <= 0 {
+		Fail(c, http.StatusBadRequest, "无效的项目 ID")
+		return
+	}
 	assetID, err := strconv.Atoi(c.Param("assetId"))
 	if err != nil || assetID <= 0 {
 		Fail(c, http.StatusBadRequest, "无效的资产 ID")
@@ -193,7 +222,7 @@ func (h *ProjectHandler) UpdateAsset(c *gin.Context) {
 		return
 	}
 	var rec model.ProjectAsset
-	if err := h.db.First(&rec, assetID).Error; err != nil {
+	if err := h.db.Where("id = ? AND project_id = ?", assetID, projectID).First(&rec).Error; err != nil {
 		Fail(c, http.StatusNotFound, "资产记录不存在")
 		return
 	}
@@ -214,12 +243,25 @@ func (h *ProjectHandler) UpdateAsset(c *gin.Context) {
 }
 
 func (h *ProjectHandler) DeleteAsset(c *gin.Context) {
+	projectID, err := strconv.Atoi(c.Param("id"))
+	if err != nil || projectID <= 0 {
+		Fail(c, http.StatusBadRequest, "无效的项目 ID")
+		return
+	}
 	assetID, err := strconv.Atoi(c.Param("assetId"))
 	if err != nil || assetID <= 0 {
 		Fail(c, http.StatusBadRequest, "无效的资产 ID")
 		return
 	}
-	_ = h.db.Delete(&model.ProjectAsset{}, assetID).Error
+	res := h.db.Where("id = ? AND project_id = ?", assetID, projectID).Delete(&model.ProjectAsset{})
+	if res.Error != nil {
+		Fail(c, http.StatusInternalServerError, "删除资产失败")
+		return
+	}
+	if res.RowsAffected == 0 {
+		Fail(c, http.StatusNotFound, "资产记录不存在")
+		return
+	}
 	OK(c, gin.H{"deleted": true})
 }
 
@@ -227,6 +269,11 @@ func (h *ProjectHandler) ExportProjectAssets(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil || id <= 0 {
 		Fail(c, http.StatusBadRequest, "无效的项目 ID")
+		return
+	}
+	var proj model.Project
+	if err := h.db.Select("id").First(&proj, id).Error; err != nil {
+		Fail(c, http.StatusNotFound, "项目不存在")
 		return
 	}
 	format := c.DefaultQuery("format", "xlsx")
