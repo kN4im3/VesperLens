@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"cyberlens/internal/config"
 	"cyberlens/internal/middleware"
@@ -27,11 +28,12 @@ func NewRouter(ctx context.Context, cfg *config.Config, db *gorm.DB) *gin.Engine
 	authSvc := service.NewAuthService(db, cfg)
 	providerSvc := service.NewProviderService(db, cfg, registry)
 	searchSvc := service.NewSearchService(db, registry, providerSvc)
-	exportTaskSvc := service.NewExportTaskService(db, cfg, registry, providerSvc)
+	exportTaskSvc := service.NewExportTaskService(ctx, db, cfg, registry, providerSvc)
 	monitorSvc := service.NewMonitorService(db, registry, providerSvc)
 
-	// Start background asset change monitor scheduler bound to server lifecycle context
+	// Start background asset change monitor scheduler & expired cache cleanup bound to server lifecycle context
 	monitorSvc.StartScheduler(ctx)
+	searchSvc.StartCacheCleaner(ctx, time.Hour)
 
 	authH := NewAuthHandler(authSvc)
 	userH := NewUserHandler(db, authSvc)
@@ -51,7 +53,8 @@ func NewRouter(ctx context.Context, cfg *config.Config, db *gorm.DB) *gin.Engine
 				"engines": registry.Names(),
 			})
 		})
-		v1.POST("/auth/login", authH.Login)
+		loginLimiter := middleware.NewIPRateLimiter(ctx, 10, time.Minute)
+		v1.POST("/auth/login", loginLimiter, authH.Login)
 	}
 
 	authed := v1.Group("")
@@ -135,19 +138,26 @@ func NewRouter(ctx context.Context, cfg *config.Config, db *gorm.DB) *gin.Engine
 		}
 	}
 	if staticDir != "" {
-		r.NoRoute(func(c *gin.Context) {
-			if strings.HasPrefix(c.Request.URL.Path, "/api/") {
-				Fail(c, http.StatusNotFound, "API 路径不存在")
-				return
-			}
-			cleanPath := filepath.Clean(strings.TrimPrefix(c.Request.URL.Path, "/"))
-			candidate := filepath.Join(staticDir, cleanPath)
-			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-				c.File(candidate)
-				return
-			}
-			c.File(filepath.Join(staticDir, "index.html"))
-		})
+		if absStaticDir, err := filepath.Abs(staticDir); err == nil {
+			r.NoRoute(func(c *gin.Context) {
+				if strings.HasPrefix(c.Request.URL.Path, "/api/") {
+					Fail(c, http.StatusNotFound, "API 路径不存在")
+					return
+				}
+				cleanRel := strings.TrimPrefix(filepath.Clean("/"+c.Request.URL.Path), "/")
+				if cleanRel != "" {
+					candidate := filepath.Join(absStaticDir, cleanRel)
+					if rel, relErr := filepath.Rel(absStaticDir, candidate); relErr == nil &&
+						rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+						if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() {
+							c.File(candidate)
+							return
+						}
+					}
+				}
+				c.File(filepath.Join(absStaticDir, "index.html"))
+			})
+		}
 	}
 
 	return r

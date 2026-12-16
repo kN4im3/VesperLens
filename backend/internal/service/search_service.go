@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 	"sync"
@@ -338,6 +339,50 @@ func (s *SearchService) ClearExpiredCache() int64 {
 	return res.RowsAffected
 }
 
+// StartCacheCleaner periodically prunes expired query cache entries bound to ctx.
+func (s *SearchService) StartCacheCleaner(ctx context.Context, interval time.Duration) {
+	if interval <= 0 {
+		interval = time.Hour
+	}
+	go func() {
+		if removed := s.ClearExpiredCache(); removed > 0 {
+			log.Printf("[CyberLens Cache] cleared %d expired query cache entries", removed)
+		}
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if removed := s.ClearExpiredCache(); removed > 0 {
+					log.Printf("[CyberLens Cache] cleared %d expired query cache entries", removed)
+				}
+			}
+		}
+	}()
+}
+
+// SanitizeSpreadsheetCell neutralizes spreadsheet formula injection prefixes (=, +, -, @, \t, \r).
+func SanitizeSpreadsheetCell(s string) string {
+	if s == "" {
+		return s
+	}
+	trimmed := strings.TrimLeft(s, " ")
+	target := s
+	if trimmed != "" {
+		target = trimmed
+	}
+	switch target[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + s
+	}
+	if s[0] == '\t' || s[0] == '\r' {
+		return "'" + s
+	}
+	return s
+}
+
 func (s *SearchService) ClearAllCache() int64 {
 	res := s.db.Where("1 = 1").Delete(&model.QueryCache{})
 	return res.RowsAffected
@@ -409,25 +454,25 @@ func ExportAssets(assets []provider.Asset, format string) ([]byte, string, strin
 		})
 		for _, a := range assets {
 			_ = w.Write([]string{
-				a.IP,
+				SanitizeSpreadsheetCell(a.IP),
 				strconv.Itoa(a.Port),
-				a.Transport,
-				a.Domain,
-				a.URL,
-				a.Service,
-				a.Title,
+				SanitizeSpreadsheetCell(a.Transport),
+				SanitizeSpreadsheetCell(a.Domain),
+				SanitizeSpreadsheetCell(a.URL),
+				SanitizeSpreadsheetCell(a.Service),
+				SanitizeSpreadsheetCell(a.Title),
 				strconv.Itoa(a.StatusCode),
-				a.Product,
-				strings.Join(a.Components, "; "),
-				a.Country,
-				a.Province,
-				a.City,
-				a.ISP,
-				a.ASN,
-				a.Org,
-				a.ICP,
-				strings.Join(a.Sources, ","),
-				a.UpdatedAt,
+				SanitizeSpreadsheetCell(a.Product),
+				SanitizeSpreadsheetCell(strings.Join(a.Components, "; ")),
+				SanitizeSpreadsheetCell(a.Country),
+				SanitizeSpreadsheetCell(a.Province),
+				SanitizeSpreadsheetCell(a.City),
+				SanitizeSpreadsheetCell(a.ISP),
+				SanitizeSpreadsheetCell(a.ASN),
+				SanitizeSpreadsheetCell(a.Org),
+				SanitizeSpreadsheetCell(a.ICP),
+				SanitizeSpreadsheetCell(strings.Join(a.Sources, ",")),
+				SanitizeSpreadsheetCell(a.UpdatedAt),
 			})
 		}
 		w.Flush()
@@ -472,9 +517,24 @@ func ExportAssetsXLSX(assets []provider.Asset) ([]byte, error) {
 	for rowIdx, a := range assets {
 		r := rowIdx + 2
 		vals := []any{
-			a.IP, a.Port, a.Service, a.Domain, a.URL, a.Title, a.StatusCode,
-			a.Product, strings.Join(a.Components, "; "), a.Country, a.Province, a.City,
-			a.ISP, a.ASN, a.Org, a.ICP, strings.Join(a.Sources, ","), a.UpdatedAt,
+			SanitizeSpreadsheetCell(a.IP),
+			a.Port,
+			SanitizeSpreadsheetCell(a.Service),
+			SanitizeSpreadsheetCell(a.Domain),
+			SanitizeSpreadsheetCell(a.URL),
+			SanitizeSpreadsheetCell(a.Title),
+			a.StatusCode,
+			SanitizeSpreadsheetCell(a.Product),
+			SanitizeSpreadsheetCell(strings.Join(a.Components, "; ")),
+			SanitizeSpreadsheetCell(a.Country),
+			SanitizeSpreadsheetCell(a.Province),
+			SanitizeSpreadsheetCell(a.City),
+			SanitizeSpreadsheetCell(a.ISP),
+			SanitizeSpreadsheetCell(a.ASN),
+			SanitizeSpreadsheetCell(a.Org),
+			SanitizeSpreadsheetCell(a.ICP),
+			SanitizeSpreadsheetCell(strings.Join(a.Sources, ",")),
+			SanitizeSpreadsheetCell(a.UpdatedAt),
 		}
 		for cIdx, v := range vals {
 			cell, _ := excelize.CoordinatesToCellName(cIdx+1, r)

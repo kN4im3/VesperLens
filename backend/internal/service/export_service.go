@@ -17,22 +17,29 @@ import (
 )
 
 type ExportTaskService struct {
+	baseCtx     context.Context
 	db          *gorm.DB
 	cfg         *config.Config
 	registry    *provider.Registry
 	providerSvc *ProviderService
 	exportDir   string
+	sem         chan struct{}
 }
 
-func NewExportTaskService(db *gorm.DB, cfg *config.Config, reg *provider.Registry, providerSvc *ProviderService) *ExportTaskService {
+func NewExportTaskService(ctx context.Context, db *gorm.DB, cfg *config.Config, reg *provider.Registry, providerSvc *ProviderService) *ExportTaskService {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	exportDir := filepath.Join(cfg.DataDir, "exports")
 	_ = os.MkdirAll(exportDir, 0o750)
 	return &ExportTaskService{
+		baseCtx:     ctx,
 		db:          db,
 		cfg:         cfg,
 		registry:    reg,
 		providerSvc: providerSvc,
 		exportDir:   exportDir,
+		sem:         make(chan struct{}, 3),
 	}
 }
 
@@ -89,6 +96,15 @@ func (s *ExportTaskService) runTask(taskID uint) {
 	if err := s.db.First(&task, taskID).Error; err != nil {
 		return
 	}
+
+	select {
+	case s.sem <- struct{}{}:
+		defer func() { <-s.sem }()
+	case <-s.baseCtx.Done():
+		s.failTask(&task, "服务正在关闭，任务已取消")
+		return
+	}
+
 	_ = s.db.Model(&task).Update("status", "running").Error
 
 	p, ok := s.registry.Get(task.Provider)
@@ -97,7 +113,7 @@ func (s *ExportTaskService) runTask(taskID uint) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(s.baseCtx, 5*time.Minute)
 	defer cancel()
 
 	pageSize := 100
@@ -194,5 +210,18 @@ func (s *ExportTaskService) GetTaskForDownload(user *model.User, id uint) (*mode
 	if task.Status != "completed" || task.FilePath == "" {
 		return nil, errors.New("导出任务尚未完成或无可用文件")
 	}
+	absDir, err := filepath.Abs(s.exportDir)
+	if err != nil {
+		return nil, errors.New("导出目录不可用")
+	}
+	absFile, err := filepath.Abs(task.FilePath)
+	if err != nil {
+		return nil, errors.New("导出文件路径无效")
+	}
+	rel, err := filepath.Rel(absDir, absFile)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return nil, errors.New("非法的导出文件路径")
+	}
+	task.FilePath = absFile
 	return &task, nil
 }
