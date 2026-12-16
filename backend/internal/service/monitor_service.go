@@ -216,7 +216,12 @@ func (s *MonitorService) sendWebhook(ctx context.Context, task *model.MonitorTas
 		return fmt.Errorf("webhook 地址不安全: %w", err)
 	}
 
-	client := NewSafeHTTPClient(10*time.Second, false, AllowPrivateWebhooks())
+	proxyURL := s.providerSvc.GetSetting("proxy_url", "")
+	client, err := NewSafeHTTPClient(15*time.Second, false, AllowPrivateWebhooks(), proxyURL)
+	if err != nil {
+		return err
+	}
+	defer client.CloseIdleConnections()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, task.WebhookURL, bytes.NewReader(body))
 	if err != nil {

@@ -67,7 +67,12 @@ func (s *ProviderService) FetchFaviconAndHash(ctx context.Context, targetURL str
 		return nil, fmt.Errorf("无效或不安全的 URL 地址: %w", err)
 	}
 
-	client := NewSafeHTTPClient(10*time.Second, true, false)
+	proxyURL := s.GetSetting("proxy_url", "")
+	client, err := NewSafeHTTPClient(15*time.Second, true, false, proxyURL)
+	if err != nil {
+		return nil, err
+	}
+	defer client.CloseIdleConnections()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, candidate, nil)
 	if err != nil {

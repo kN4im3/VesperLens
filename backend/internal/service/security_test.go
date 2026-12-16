@@ -1,9 +1,13 @@
 package service
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"cyberlens/internal/provider"
 )
@@ -147,4 +151,61 @@ func TestSanitizeSpreadsheetCellAndCSVExport(t *testing.T) {
 	if !strings.Contains(csvStr, "'+MaliciousOrg") {
 		t.Fatalf("expected '+' prefixed org to be neutralized in CSV output: %s", csvStr)
 	}
+}
+
+func TestNewSafeHTTPClientProxyAndGuards(t *testing.T) {
+	var proxyHits atomic.Int32
+	var sawCloseHeader atomic.Bool
+	proxySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxyHits.Add(1)
+		if strings.EqualFold(r.Header.Get("Connection"), "close") || r.Close {
+			sawCloseHeader.Store(true)
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("proxied-ok"))
+	}))
+	defer proxySrv.Close()
+
+	client, err := NewSafeHTTPClient(5*time.Second, true, false, proxySrv.URL)
+	if err != nil {
+		t.Fatalf("NewSafeHTTPClient failed: %v", err)
+	}
+	defer client.CloseIdleConnections()
+
+	// Public URL should traverse the configured proxy.
+	resp, err := client.Get("http://93.184.216.34/favicon.ico")
+	if err != nil {
+		t.Fatalf("expected proxied public request to succeed, got %v", err)
+	}
+	_ = resp.Body.Close()
+	if proxyHits.Load() != 1 {
+		t.Fatalf("expected proxy to receive 1 request, got %d", proxyHits.Load())
+	}
+	if !sawCloseHeader.Load() {
+		t.Fatal("expected DisableKeepAlives=true to send Connection: close")
+	}
+
+	// Restricted targets must be blocked before reaching the outbound proxy.
+	blockedTargets := []string{
+		"http://127.0.0.1/secret",
+		"http://169.254.169.254/latest/meta-data/",
+		"http://localhost/admin",
+	}
+	for _, target := range blockedTargets {
+		if _, err := client.Get(target); err == nil {
+			t.Errorf("expected proxied request to %q to be blocked", target)
+		}
+	}
+	if proxyHits.Load() != 1 {
+		t.Fatalf("expected blocked targets not to hit proxy, proxyHits=%d", proxyHits.Load())
+	}
+
+	if _, err := NewSafeHTTPClient(5*time.Second, false, false, "ftp://127.0.0.1:21"); err == nil {
+		t.Fatal("expected unsupported proxy scheme to return error")
+	}
+	s5Client, err := NewSafeHTTPClient(5*time.Second, false, false, "socks5://127.0.0.1:1080")
+	if err != nil {
+		t.Fatalf("expected socks5 proxy client creation to succeed, got %v", err)
+	}
+	s5Client.CloseIdleConnections()
 }
