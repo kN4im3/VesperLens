@@ -30,6 +30,7 @@ func main() {
 		Addr:              cfg.ServerAddr,
 		Handler:           r,
 		ReadHeaderTimeout: 15 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 
 	go func() {

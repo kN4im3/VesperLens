@@ -207,3 +207,70 @@ func TestIPRateLimiterWithTrustedProxy(t *testing.T) {
 		}
 	}
 }
+
+func TestCORSMiddleware(t *testing.T) {
+	// Wildcard mode must send * and never Allow-Credentials: true
+	rWildcard := gin.New()
+	rWildcard.Use(CORS([]string{"*"}))
+	rWildcard.GET("/ping", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	req := httptest.NewRequest(http.MethodGet, "/ping", nil)
+	req.Header.Set("Origin", "https://evil.example")
+	w := httptest.NewRecorder()
+	rWildcard.ServeHTTP(w, req)
+	if got := w.Header().Get("Access-Control-Allow-Origin"); got != "*" {
+		t.Fatalf("wildcard ACAO = %q, want *", got)
+	}
+	if got := w.Header().Get("Access-Control-Allow-Credentials"); got != "" {
+		t.Fatalf("wildcard must not set Allow-Credentials, got %q", got)
+	}
+
+	// Explicit allowlist mode
+	rStrict := gin.New()
+	rStrict.Use(CORS([]string{"https://cyberlens.example.com"}))
+	rStrict.GET("/ping", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	reqAllowed := httptest.NewRequest(http.MethodGet, "/ping", nil)
+	reqAllowed.Header.Set("Origin", "https://cyberlens.example.com")
+	wAllowed := httptest.NewRecorder()
+	rStrict.ServeHTTP(wAllowed, reqAllowed)
+	if got := wAllowed.Header().Get("Access-Control-Allow-Origin"); got != "https://cyberlens.example.com" {
+		t.Fatalf("allowed ACAO = %q", got)
+	}
+	if got := wAllowed.Header().Get("Access-Control-Allow-Credentials"); got != "true" {
+		t.Fatalf("allowed ACAC = %q, want true", got)
+	}
+
+	reqDisallowed := httptest.NewRequest(http.MethodGet, "/ping", nil)
+	reqDisallowed.Header.Set("Origin", "https://evil.example")
+	wDisallowed := httptest.NewRecorder()
+	rStrict.ServeHTTP(wDisallowed, reqDisallowed)
+	if got := wDisallowed.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Fatalf("disallowed origin should not receive ACAO, got %q", got)
+	}
+	if got := wDisallowed.Header().Get("Access-Control-Allow-Credentials"); got != "" {
+		t.Fatalf("disallowed origin should not receive ACAC, got %q", got)
+	}
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	r := gin.New()
+	r.Use(SecurityHeaders())
+	r.GET("/ping", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/ping", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("got status %d want 200", w.Code)
+	}
+	checks := map[string]string{
+		"X-Content-Type-Options": "nosniff",
+		"X-Frame-Options":        "DENY",
+		"Referrer-Policy":        "strict-origin-when-cross-origin",
+	}
+	for k, want := range checks {
+		if got := w.Header().Get(k); got != want {
+			t.Errorf("header %s = %q, want %q", k, got, want)
+		}
+	}
+}

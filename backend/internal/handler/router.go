@@ -26,7 +26,7 @@ func NewRouter(ctx context.Context, cfg *config.Config, db *gorm.DB) *gin.Engine
 		log.Printf("[CyberLens] invalid CYBERLENS_TRUSTED_PROXIES (%v), falling back to nil: %v", cfg.TrustedProxies, err)
 		_ = r.SetTrustedProxies(nil)
 	}
-	r.Use(gin.Logger(), gin.Recovery(), middleware.CORS(cfg.CORSAllowOrigins))
+	r.Use(gin.Logger(), gin.Recovery(), middleware.SecurityHeaders(), middleware.CORS(cfg.CORSAllowOrigins))
 
 	registry := provider.NewRegistry()
 	authSvc := service.NewAuthService(db, cfg)
