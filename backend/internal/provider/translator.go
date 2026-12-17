@@ -145,6 +145,7 @@ func DefaultPresets() []PresetQuery {
 			QuakeQuery:  `app:"Nginx" AND port:443 AND country:"CN"`,
 			ZoomQuery:   `app="Nginx" && port=443 && country="CN"`,
 			FOFAQuery:   `app="nginx" && port="443" && country="CN"`,
+			Structured:  StructuredQuery{Component: "Nginx", Port: "443", Country: "CN"},
 		},
 		{
 			Name:        "Spring Boot 暴露面",
@@ -153,6 +154,7 @@ func DefaultPresets() []PresetQuery {
 			QuakeQuery:  `app:"SpringBoot框架" AND service:"http"`,
 			ZoomQuery:   `app="Spring Boot" && service="http"`,
 			FOFAQuery:   `app="Spring-Framework" && protocol="http"`,
+			Structured:  StructuredQuery{Component: "SpringBoot", Service: "http"},
 		},
 		{
 			Name:        "开放 SSH 管理端口",
@@ -161,6 +163,7 @@ func DefaultPresets() []PresetQuery {
 			QuakeQuery:  `service:"ssh" AND port:22`,
 			ZoomQuery:   `service="ssh" && port=22`,
 			FOFAQuery:   `protocol="ssh" && port="22"`,
+			Structured:  StructuredQuery{Service: "ssh", Port: "22"},
 		},
 		{
 			Name:        "Redis 未授权风险面",
@@ -169,6 +172,7 @@ func DefaultPresets() []PresetQuery {
 			QuakeQuery:  `service:"redis" AND port:6379`,
 			ZoomQuery:   `service="redis" && port=6379`,
 			FOFAQuery:   `protocol="redis" && port="6379"`,
+			Structured:  StructuredQuery{Service: "redis", Port: "6379"},
 		},
 		{
 			Name:        "Kubernetes API Server",
@@ -177,6 +181,7 @@ func DefaultPresets() []PresetQuery {
 			QuakeQuery:  `port:6443 AND app:"Kubernetes"`,
 			ZoomQuery:   `port=6443 && app="Kubernetes"`,
 			FOFAQuery:   `port="6443" && app="Kubernetes"`,
+			Structured:  StructuredQuery{Port: "6443", Component: "Kubernetes"},
 		},
 		{
 			Name:        "管理后台登录页",
@@ -185,6 +190,7 @@ func DefaultPresets() []PresetQuery {
 			QuakeQuery:  `title:"后台管理" AND service:"http"`,
 			ZoomQuery:   `title="后台管理" && service="http"`,
 			FOFAQuery:   `title="后台管理" && (protocol="http" || protocol="https")`,
+			Structured:  StructuredQuery{Title: "后台管理", Service: "http"},
 		},
 	}
 }

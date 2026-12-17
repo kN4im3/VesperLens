@@ -113,12 +113,13 @@ type RuntimeConfig struct {
 }
 
 type PresetQuery struct {
-	Name        string `json:"name"`
-	Category    string `json:"category"`
-	Description string `json:"description"`
-	QuakeQuery  string `json:"quake_query"`
-	ZoomQuery   string `json:"zoomeye_query"`
-	FOFAQuery   string `json:"fofa_query"`
+	Name        string          `json:"name"`
+	Category    string          `json:"category"`
+	Description string          `json:"description"`
+	QuakeQuery  string          `json:"quake_query"`
+	ZoomQuery   string          `json:"zoomeye_query"`
+	FOFAQuery   string          `json:"fofa_query"`
+	Structured  StructuredQuery `json:"structured"`
 }
 
 // Provider defines the pluggable adapter interface for any cyberspace mapping platform.

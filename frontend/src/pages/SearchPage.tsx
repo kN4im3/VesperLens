@@ -51,7 +51,6 @@ import { AssetDetailSheet } from '@/components/search/AssetDetailSheet'
 import { FacetSidebar } from '@/components/search/FacetSidebar'
 
 type ProviderId = 'quake' | 'zoomeye' | 'fofa'
-type InputMode = 'structured' | 'native'
 
 const ALL_PROVIDERS: { id: ProviderId; label: string; short: string; dotClass: string }[] = [
   { id: 'quake', label: '360 Quake v3', short: 'Quake', dotClass: 'bg-cyan-400' },
@@ -87,6 +86,21 @@ function hasStructuredValues(sq: StructuredQuery): boolean {
   )
 }
 
+function cleanStructured(sq: StructuredQuery): StructuredQuery {
+  const out: StructuredQuery = {}
+  if (sq.domain?.trim()) out.domain = sq.domain.trim()
+  if (sq.ip?.trim()) out.ip = sq.ip.trim()
+  if (sq.port?.trim()) out.port = sq.port.trim()
+  if (sq.title?.trim()) out.title = sq.title.trim()
+  if (sq.service?.trim()) out.service = sq.service.trim()
+  if (sq.component?.trim()) out.component = sq.component.trim()
+  if (sq.country?.trim()) out.country = sq.country.trim()
+  if (sq.city?.trim()) out.city = sq.city.trim()
+  if (sq.asn?.trim()) out.asn = sq.asn.trim()
+  if (sq.org?.trim()) out.org = sq.org.trim()
+  return out
+}
+
 function buildPageNumbers(current: number, totalPages: number): Array<number | 'dots'> {
   if (totalPages <= 7) {
     return Array.from({ length: totalPages }, (_, i) => i + 1)
@@ -109,16 +123,10 @@ export function SearchPage() {
   const isViewer = user?.role === 'viewer'
   const canExport = user?.role === 'admin' || user?.role === 'analyst'
 
-  // Unified workspace state: default all 3 engines selected & structured unified-condition input
+  // Unified workspace state: default all 3 engines selected & unified structured condition input
   const [selectedProviders, setSelectedProviders] = useState<ProviderId[]>(['quake', 'zoomeye', 'fofa'])
-  const [inputMode, setInputMode] = useState<InputMode>('structured')
   const [structuredForm, setStructuredForm] = useState<StructuredQuery>(EMPTY_STRUCTURED)
   const [translatedPreviews, setTranslatedPreviews] = useState<Record<string, string>>({})
-  const [nativeQueries, setNativeQueries] = useState<Record<ProviderId, string>>({
-    quake: '',
-    zoomeye: '',
-    fofa: '',
-  })
 
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
@@ -165,9 +173,8 @@ export function SearchPage() {
     queryFn: api.listProjects,
   })
 
-  // Debounced live translation preview in structured mode
+  // Debounced live translation preview
   useEffect(() => {
-    if (inputMode !== 'structured') return
     if (!hasStructuredValues(structuredForm)) {
       setTranslatedPreviews({})
       return
@@ -179,7 +186,7 @@ export function SearchPage() {
         .catch(() => {})
     }, 200)
     return () => clearTimeout(timer)
-  }, [inputMode, structuredForm])
+  }, [structuredForm])
 
   const searchMutation = useMutation({
     mutationFn: api.search,
@@ -199,30 +206,15 @@ export function SearchPage() {
   })
 
   const createAsyncExport = useMutation({
-    mutationFn: () => {
-      const payload: Parameters<typeof api.createExportTask>[0] = {
+    mutationFn: () =>
+      api.createExportTask({
         providers: exportProviders,
         format: exportFormat,
         sub_type: subType,
         export_all: exportAllMode,
         target_count: exportAllMode ? 10000 : exportCount,
-      }
-      if (inputMode === 'structured' && hasStructuredValues(structuredForm)) {
-        payload.structured = structuredForm
-      } else if (exportProviders.length === 1) {
-        const only = exportProviders[0]
-        payload.provider = only
-        payload.query = nativeQueries[only]?.trim() || ''
-      } else {
-        const perEngine: Record<string, string> = {}
-        for (const p of exportProviders) {
-          const q = nativeQueries[p]?.trim()
-          if (q) perEngine[p] = q
-        }
-        payload.provider_queries = perEngine
-      }
-      return api.createExportTask(payload)
-    },
+        structured: structuredForm,
+      }),
     onSuccess: () => {
       toast.success('后台导出任务已启动，完成后可在「导出与历史」下载')
       setAsyncExportOpen(false)
@@ -235,9 +227,7 @@ export function SearchPage() {
   const runSearch = (
     override?: Partial<{
       provs: ProviderId[]
-      mode: InputMode
       sq: StructuredQuery
-      qMap: Record<ProviderId, string>
       targetPage: number
       targetSize: number
       resetSelection: boolean
@@ -266,77 +256,23 @@ export function SearchPage() {
     }
 
     const activeProvs = override?.provs ?? selectedProviders
-    const activeInputMode = override?.mode ?? inputMode
     const activeSq = override?.sq ?? structuredForm
-    const activeQueries = override?.qMap ?? nativeQueries
 
     if (activeProvs.length === 0) {
       toast.error('请至少选择一个测绘引擎')
       return
     }
 
-    const searchMode: 'single' | 'aggregate' = activeProvs.length > 1 ? 'aggregate' : 'single'
-
-    if (activeInputMode === 'structured') {
-      if (!hasStructuredValues(activeSq)) {
-        toast.error('请至少填写一个查询条件')
-        return
-      }
-      const req: SearchRequest = {
-        mode: searchMode,
-        providers: activeProvs,
-        query: '',
-        structured: activeSq,
-        page: targetPage,
-        page_size: targetSize,
-        force_live: isViewer ? false : forceLive,
-        sub_type: subType,
-        quake_latest: true,
-      }
-      setPage(targetPage)
-      setLastSearchReq(req)
-      searchMutation.mutate(req)
+    if (!hasStructuredValues(activeSq)) {
+      toast.error('请至少填写一个查询条件')
       return
     }
 
-    // Native syntax mode
-    if (activeProvs.length === 1) {
-      const only = activeProvs[0]
-      const q = activeQueries[only]?.trim() || ''
-      if (!q) {
-        toast.error('请输入测绘查询语法')
-        return
-      }
-      const req: SearchRequest = {
-        mode: 'single',
-        providers: [only],
-        query: q,
-        page: targetPage,
-        page_size: targetSize,
-        force_live: isViewer ? false : forceLive,
-        sub_type: subType,
-        quake_latest: true,
-      }
-      setPage(targetPage)
-      setLastSearchReq(req)
-      searchMutation.mutate(req)
-      return
-    }
-
-    const perEngine: Record<string, string> = {}
-    for (const p of activeProvs) {
-      const q = activeQueries[p]?.trim()
-      if (q) perEngine[p] = q
-    }
-    if (Object.keys(perEngine).length === 0) {
-      toast.error('请至少为一个选中的引擎填写查询语法')
-      return
-    }
     const req: SearchRequest = {
-      mode: 'aggregate',
+      mode: activeProvs.length > 1 ? 'aggregate' : 'single',
       providers: activeProvs,
       query: '',
-      provider_queries: perEngine,
+      structured: activeSq,
       page: targetPage,
       page_size: targetSize,
       force_live: isViewer ? false : forceLive,
@@ -370,11 +306,9 @@ export function SearchPage() {
       try {
         const parsedSq = JSON.parse(st.query) as StructuredQuery
         const mergedSq = { ...EMPTY_STRUCTURED, ...parsedSq }
-        setInputMode('structured')
         setStructuredForm(mergedSq)
         runSearch({
           provs: activeProvs,
-          mode: 'structured',
           sq: mergedSq,
           targetPage: 1,
           resetSelection: true,
@@ -382,74 +316,53 @@ export function SearchPage() {
         window.history.replaceState({}, '')
         return
       } catch {
-        // fallback to native parsing below
+        // fallback for legacy non-JSON history entries below
       }
     }
 
-    const nextMap: Record<ProviderId, string> = { quake: '', zoomeye: '', fofa: '' }
+    const legacyReq: SearchRequest = {
+      mode: activeProvs.length > 1 ? 'aggregate' : 'single',
+      providers: activeProvs,
+      query: '',
+      page: 1,
+      page_size: pageSize,
+      force_live: isViewer ? false : forceLive,
+      sub_type: subType,
+      quake_latest: true,
+    }
     if (st.query.includes(': ') && st.query.includes(' | ')) {
+      const perEngine: Record<string, string> = {}
       for (const seg of st.query.split(' | ')) {
         const idx = seg.indexOf(': ')
         if (idx > 0) {
           const p = seg.slice(0, idx).trim() as ProviderId
           if (p === 'quake' || p === 'zoomeye' || p === 'fofa') {
-            nextMap[p] = seg.slice(idx + 2).trim()
+            perEngine[p] = seg.slice(idx + 2).trim()
           }
         }
       }
+      legacyReq.provider_queries = perEngine
     } else {
-      for (const p of activeProvs) {
-        nextMap[p] = st.query
-      }
+      legacyReq.query = st.query
     }
-    setInputMode('native')
-    setNativeQueries(nextMap)
-    runSearch({
-      provs: activeProvs,
-      mode: 'native',
-      qMap: nextMap,
-      targetPage: 1,
-      resetSelection: true,
-    })
+    setSelectedMap(new Map())
+    setPage(1)
+    setLastSearchReq(legacyReq)
+    searchMutation.mutate(legacyReq)
     window.history.replaceState({}, '')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.state])
 
   const handleSelectFacet = (field: 'country' | 'port' | 'service' | 'component', val: string) => {
-    if (inputMode === 'structured') {
-      const nextSq = { ...structuredForm }
-      if (field === 'port') nextSq.port = val
-      else if (field === 'country') nextSq.country = val
-      else if (field === 'service') nextSq.service = val
-      else nextSq.component = val
-      setStructuredForm(nextSq)
-      runSearch({
-        provs: selectedProviders,
-        mode: 'structured',
-        sq: nextSq,
-        targetPage: 1,
-        resetSelection: true,
-      })
-      return
-    }
-
-    const nextMap = { ...nativeQueries }
-    for (const p of selectedProviders) {
-      const isQuake = p === 'quake'
-      const isFofa = p === 'fofa'
-      let snippet = ''
-      if (field === 'port') snippet = isQuake ? `port:${val}` : isFofa ? `port="${val}"` : `port=${val}`
-      else if (field === 'country') snippet = isQuake ? `country_cn:"${val}"` : `country="${val}"`
-      else if (field === 'service') snippet = isQuake ? `service:"${val}"` : isFofa ? `protocol="${val}"` : `service="${val}"`
-      else snippet = `app:"${val}"`
-      const joiner = isQuake ? ' AND ' : ' && '
-      nextMap[p] = nextMap[p]?.trim() ? `${nextMap[p].trim()}${joiner}${snippet}` : snippet
-    }
-    setNativeQueries(nextMap)
+    const nextSq = { ...structuredForm }
+    if (field === 'port') nextSq.port = val
+    else if (field === 'country') nextSq.country = val
+    else if (field === 'service') nextSq.service = val
+    else nextSq.component = val
+    setStructuredForm(nextSq)
     runSearch({
       provs: selectedProviders,
-      mode: 'native',
-      qMap: nextMap,
+      sq: nextSq,
       targetPage: 1,
       resetSelection: true,
     })
@@ -472,10 +385,7 @@ export function SearchPage() {
     setSelectedProviders(['quake', 'zoomeye', 'fofa'])
   }
 
-  const canSubmitOrExport = () => {
-    if (inputMode === 'structured') return hasStructuredValues(structuredForm)
-    return selectedProviders.some((p) => nativeQueries[p]?.trim())
-  }
+  const canSubmitOrExport = () => hasStructuredValues(structuredForm)
 
   const openFullExportModal = () => {
     setExportProviders(selectedProviders)
@@ -517,16 +427,7 @@ export function SearchPage() {
     }
   }
 
-  const getBookmarkQueryValue = (): string => {
-    if (inputMode === 'structured') return JSON.stringify(structuredForm)
-    if (selectedProviders.length === 1) {
-      return nativeQueries[selectedProviders[0]]?.trim() || ''
-    }
-    return selectedProviders
-      .filter((p) => nativeQueries[p]?.trim())
-      .map((p) => `${p}: ${nativeQueries[p].trim()}`)
-      .join(' | ')
-  }
+  const getBookmarkQueryValue = (): string => JSON.stringify(cleanStructured(structuredForm))
 
   const handleSaveBookmark = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -599,78 +500,49 @@ export function SearchPage() {
       {/* Unified Search Control Panel */}
       <Card>
         <CardContent className="space-y-3.5 p-4">
-          {/* Top Bar: Engine Selector + Input Mode + PageSize/Options */}
+          {/* Top Bar: Engine Selector + PageSize/Options */}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {ALL_PROVIDERS.map((p) => {
-                  const checked = selectedProviders.includes(p.id)
-                  const isEnabled = enabledMap.get(p.id)
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => toggleProvider(p.id)}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {ALL_PROVIDERS.map((p) => {
+                const checked = selectedProviders.includes(p.id)
+                const isEnabled = enabledMap.get(p.id)
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => toggleProvider(p.id)}
+                    className={cn(
+                      'flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer',
+                      checked
+                        ? 'border-primary/60 bg-primary/10 text-foreground'
+                        : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                    )}
+                  >
+                    <span
                       className={cn(
-                        'flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer',
-                        checked
-                          ? 'border-primary/60 bg-primary/10 text-foreground'
-                          : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                        'flex h-3.5 w-3.5 items-center justify-center rounded border text-[10px]',
+                        checked ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/40'
                       )}
                     >
-                      <span
-                        className={cn(
-                          'flex h-3.5 w-3.5 items-center justify-center rounded border text-[10px]',
-                          checked ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/40'
-                        )}
-                      >
-                        {checked && <Check className="h-2.5 w-2.5" />}
-                      </span>
-                      <span className={cn('h-1.5 w-1.5 rounded-full', p.dotClass)} />
-                      <span>{p.label}</span>
-                      {isEnabled === false && (
-                        <span className="text-[10px] text-amber-400">·未启用</span>
-                      )}
-                    </button>
-                  )
-                })}
-                {selectedProviders.length < ALL_PROVIDERS.length && (
-                  <button
-                    type="button"
-                    onClick={selectAllProviders}
-                    className="rounded-md px-2 py-1 text-xs text-primary hover:bg-primary/10 cursor-pointer"
-                  >
-                    全选
+                      {checked && <Check className="h-2.5 w-2.5" />}
+                    </span>
+                    <span className={cn('h-1.5 w-1.5 rounded-full', p.dotClass)} />
+                    <span>{p.label}</span>
+                    {isEnabled === false && (
+                      <span className="text-[10px] text-amber-400">·未启用</span>
+                    )}
                   </button>
-                )}
-              </div>
-
-              <div className="flex items-center gap-1 rounded-md bg-muted p-0.5 text-xs">
+                )
+              })}
+              {selectedProviders.length < ALL_PROVIDERS.length && (
                 <button
                   type="button"
-                  onClick={() => setInputMode('structured')}
-                  className={cn(
-                    'rounded px-2.5 py-1 font-medium cursor-pointer transition-colors',
-                    inputMode === 'structured'
-                      ? 'bg-background text-foreground shadow-xs'
-                      : 'text-muted-foreground hover:text-foreground'
-                  )}
+                  onClick={selectAllProviders}
+                  className="rounded-md px-2 py-1 text-xs text-primary hover:bg-primary/10 cursor-pointer"
                 >
-                  统一条件
+                  全选
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setInputMode('native')}
-                  className={cn(
-                    'rounded px-2.5 py-1 font-medium cursor-pointer transition-colors',
-                    inputMode === 'native'
-                      ? 'bg-background text-foreground shadow-xs'
-                      : 'text-muted-foreground hover:text-foreground'
-                  )}
-                >
-                  原生语法
-                </button>
-              </div>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-3 text-xs">
@@ -721,241 +593,125 @@ export function SearchPage() {
             </div>
           </div>
 
-          {/* Query Input Area */}
-          {inputMode === 'structured' ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                runSearch({ targetPage: 1, resetSelection: true })
-              }}
-              className="space-y-2.5"
-            >
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <Input
-                  placeholder="域名 (domain)，如 example.com"
-                  value={structuredForm.domain || ''}
-                  onChange={(e) => setStructuredForm((p) => ({ ...p, domain: e.target.value }))}
-                  className="h-8.5 font-mono text-xs"
-                />
-                <Input
-                  placeholder="IP / 网段，如 1.1.1.0/24"
-                  value={structuredForm.ip || ''}
-                  onChange={(e) => setStructuredForm((p) => ({ ...p, ip: e.target.value }))}
-                  className="h-8.5 font-mono text-xs"
-                />
-                <Input
-                  placeholder="端口 (port)，如 443"
-                  value={structuredForm.port || ''}
-                  onChange={(e) => setStructuredForm((p) => ({ ...p, port: e.target.value }))}
-                  className="h-8.5 font-mono text-xs"
-                />
-                <Input
-                  placeholder="网站标题 (title)"
-                  value={structuredForm.title || ''}
-                  onChange={(e) => setStructuredForm((p) => ({ ...p, title: e.target.value }))}
-                  className="h-8.5 font-mono text-xs"
-                />
-                <Input
-                  placeholder="服务协议，如 https / ssh"
-                  value={structuredForm.service || ''}
-                  onChange={(e) => setStructuredForm((p) => ({ ...p, service: e.target.value }))}
-                  className="h-8.5 font-mono text-xs"
-                />
-                <Input
-                  placeholder="组件指纹，如 Nginx"
-                  value={structuredForm.component || ''}
-                  onChange={(e) => setStructuredForm((p) => ({ ...p, component: e.target.value }))}
-                  className="h-8.5 font-mono text-xs"
-                />
-                <Input
-                  placeholder="国家代码，如 CN"
-                  value={structuredForm.country || ''}
-                  onChange={(e) => setStructuredForm((p) => ({ ...p, country: e.target.value }))}
-                  className="h-8.5 font-mono text-xs"
-                />
-                <Input
-                  placeholder="归属组织 (org)"
-                  value={structuredForm.org || ''}
-                  onChange={(e) => setStructuredForm((p) => ({ ...p, org: e.target.value }))}
-                  className="h-8.5 font-mono text-xs"
-                />
+          {/* Unified Structured Query Input Area */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              runSearch({ targetPage: 1, resetSelection: true })
+            }}
+            className="space-y-2.5"
+          >
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <Input
+                placeholder="域名 (domain)，如 example.com"
+                value={structuredForm.domain || ''}
+                onChange={(e) => setStructuredForm((p) => ({ ...p, domain: e.target.value }))}
+                className="h-8.5 font-mono text-xs"
+              />
+              <Input
+                placeholder="IP / 网段，如 1.1.1.0/24"
+                value={structuredForm.ip || ''}
+                onChange={(e) => setStructuredForm((p) => ({ ...p, ip: e.target.value }))}
+                className="h-8.5 font-mono text-xs"
+              />
+              <Input
+                placeholder="端口 (port)，如 443"
+                value={structuredForm.port || ''}
+                onChange={(e) => setStructuredForm((p) => ({ ...p, port: e.target.value }))}
+                className="h-8.5 font-mono text-xs"
+              />
+              <Input
+                placeholder="网站标题 (title)"
+                value={structuredForm.title || ''}
+                onChange={(e) => setStructuredForm((p) => ({ ...p, title: e.target.value }))}
+                className="h-8.5 font-mono text-xs"
+              />
+              <Input
+                placeholder="服务协议，如 https / ssh"
+                value={structuredForm.service || ''}
+                onChange={(e) => setStructuredForm((p) => ({ ...p, service: e.target.value }))}
+                className="h-8.5 font-mono text-xs"
+              />
+              <Input
+                placeholder="组件指纹，如 Nginx"
+                value={structuredForm.component || ''}
+                onChange={(e) => setStructuredForm((p) => ({ ...p, component: e.target.value }))}
+                className="h-8.5 font-mono text-xs"
+              />
+              <Input
+                placeholder="国家代码，如 CN"
+                value={structuredForm.country || ''}
+                onChange={(e) => setStructuredForm((p) => ({ ...p, country: e.target.value }))}
+                className="h-8.5 font-mono text-xs"
+              />
+              <Input
+                placeholder="归属组织 (org)"
+                value={structuredForm.org || ''}
+                onChange={(e) => setStructuredForm((p) => ({ ...p, org: e.target.value }))}
+                className="h-8.5 font-mono text-xs"
+              />
+            </div>
+
+            {hasStructuredValues(structuredForm) && (
+              <div className="space-y-1 rounded-md border bg-muted/30 px-3 py-2 font-mono text-[11px]">
+                {selectedProviders.map((pid) => {
+                  const meta = ALL_PROVIDERS.find((x) => x.id === pid)!
+                  return (
+                    <div key={pid} className="truncate">
+                      <span className="font-semibold text-muted-foreground">{meta.short}: </span>
+                      <span>{translatedPreviews[pid] || '...'}</span>
+                    </div>
+                  )
+                })}
               </div>
+            )}
 
+            <div className="flex flex-wrap items-center justify-end gap-2">
               {hasStructuredValues(structuredForm) && (
-                <div className="space-y-1 rounded-md border bg-muted/30 px-3 py-2 font-mono text-[11px]">
-                  {selectedProviders.map((pid) => {
-                    const meta = ALL_PROVIDERS.find((x) => x.id === pid)!
-                    return (
-                      <div key={pid} className="truncate">
-                        <span className="font-semibold text-muted-foreground">{meta.short}: </span>
-                        <span>{translatedPreviews[pid] || '...'}</span>
-                      </div>
-                    )
-                  })}
-                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 text-xs"
+                  onClick={() => setStructuredForm(EMPTY_STRUCTURED)}
+                >
+                  清空条件
+                </Button>
               )}
-
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                {hasStructuredValues(structuredForm) && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 text-xs"
-                    onClick={() => setStructuredForm(EMPTY_STRUCTURED)}
-                  >
-                    清空条件
-                  </Button>
-                )}
-                {canExport && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-8 text-xs"
-                    disabled={!canSubmitOrExport()}
-                    onClick={openFullExportModal}
-                  >
-                    <FileSpreadsheet className="h-3.5 w-3.5" />
-                    全量导出
-                  </Button>
-                )}
+              {canExport && (
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
                   className="h-8 text-xs"
                   disabled={!canSubmitOrExport()}
-                  onClick={() => setSaveOpen(true)}
+                  onClick={openFullExportModal}
                 >
-                  <BookmarkPlus className="h-3.5 w-3.5" />
-                  收藏
+                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                  全量导出
                 </Button>
-                <Button type="submit" size="sm" disabled={searchMutation.isPending} className="h-8 min-w-[112px] text-xs">
-                  <Search className="h-3.5 w-3.5" />
-                  {searchMutation.isPending
-                    ? '查询中...'
-                    : selectedProviders.length > 1
-                    ? '聚合去重查询'
-                    : '查询'}
-                </Button>
-              </div>
-            </form>
-          ) : (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                runSearch({ targetPage: 1, resetSelection: true })
-              }}
-              className="space-y-2.5"
-            >
-              {selectedProviders.length === 1 ? (
-                <div className="flex flex-wrap gap-2">
-                  {(() => {
-                    const only = selectedProviders[0]
-                    return (
-                      <div className="relative min-w-[260px] flex-1">
-                        <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                        <Input
-                          value={nativeQueries[only]}
-                          onChange={(e) => setNativeQueries((prev) => ({ ...prev, [only]: e.target.value }))}
-                          placeholder={
-                            only === 'zoomeye'
-                              ? 'ZoomEye 语法，如 app="Nginx" && country="CN" && port=443'
-                              : only === 'fofa'
-                              ? 'FOFA 语法，如 app="nginx" && country="CN" && port="443"'
-                              : 'Quake 语法，如 app:"Nginx" AND country:"CN" AND port:443'
-                          }
-                          className="pl-9 font-mono text-sm"
-                        />
-                      </div>
-                    )
-                  })()}
-                  {canExport && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={!canSubmitOrExport()}
-                      onClick={openFullExportModal}
-                    >
-                      <FileSpreadsheet className="h-4 w-4" />
-                      全量导出
-                    </Button>
-                  )}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={!canSubmitOrExport()}
-                    onClick={() => setSaveOpen(true)}
-                  >
-                    <BookmarkPlus className="h-4 w-4" />
-                    收藏
-                  </Button>
-                  <Button type="submit" disabled={searchMutation.isPending} className="min-w-[88px]">
-                    {searchMutation.isPending ? '查询中...' : '查询'}
-                  </Button>
-                </div>
-              ) : (
-                <>
-                  <div className="space-y-2">
-                    {selectedProviders.map((pid) => {
-                      const meta = ALL_PROVIDERS.find((x) => x.id === pid)!
-                      return (
-                        <div key={pid} className="flex items-center gap-2">
-                          <div className="flex w-24 shrink-0 items-center gap-1.5 text-xs font-medium">
-                            <span className={cn('h-2 w-2 rounded-full', meta.dotClass)} />
-                            {meta.short}
-                          </div>
-                          <Input
-                            value={nativeQueries[pid]}
-                            onChange={(e) => setNativeQueries((prev) => ({ ...prev, [pid]: e.target.value }))}
-                            placeholder={
-                              pid === 'quake'
-                                ? 'Quake 语法，如 domain:"example.com"'
-                                : pid === 'zoomeye'
-                                ? 'ZoomEye 语法，如 domain="example.com"'
-                                : 'FOFA 语法，如 domain="example.com"'
-                            }
-                            className="h-8.5 flex-1 font-mono text-xs"
-                          />
-                        </div>
-                      )
-                    })}
-                  </div>
-                  <div className="flex flex-wrap items-center justify-end gap-2">
-                    {canExport && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-8 text-xs"
-                        disabled={!canSubmitOrExport()}
-                        onClick={openFullExportModal}
-                      >
-                        <FileSpreadsheet className="h-3.5 w-3.5" />
-                        全量导出
-                      </Button>
-                    )}
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="h-8 text-xs"
-                      disabled={!canSubmitOrExport()}
-                      onClick={() => setSaveOpen(true)}
-                    >
-                      <BookmarkPlus className="h-3.5 w-3.5" />
-                      收藏
-                    </Button>
-                    <Button type="submit" size="sm" disabled={searchMutation.isPending} className="h-8 min-w-[112px] text-xs">
-                      <Layers className="h-3.5 w-3.5" />
-                      {searchMutation.isPending ? '聚合查询中...' : '聚合去重查询'}
-                    </Button>
-                  </div>
-                </>
               )}
-            </form>
-          )}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 text-xs"
+                disabled={!canSubmitOrExport()}
+                onClick={() => setSaveOpen(true)}
+              >
+                <BookmarkPlus className="h-3.5 w-3.5" />
+                收藏
+              </Button>
+              <Button type="submit" size="sm" disabled={searchMutation.isPending} className="h-8 min-w-[112px] text-xs">
+                <Search className="h-3.5 w-3.5" />
+                {searchMutation.isPending
+                  ? '查询中...'
+                  : selectedProviders.length > 1
+                  ? '聚合去重查询'
+                  : '查询'}
+              </Button>
+            </div>
+          </form>
 
           {presets && presets.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
@@ -968,11 +724,9 @@ export function SearchPage() {
                   type="button"
                   title={p.description}
                   onClick={() => {
-                    setInputMode('native')
-                    setNativeQueries({
-                      quake: p.quake_query,
-                      zoomeye: p.zoomeye_query,
-                      fofa: p.fofa_query,
+                    setStructuredForm({
+                      ...EMPTY_STRUCTURED,
+                      ...(p.structured || {}),
                     })
                   }}
                   className="rounded-md bg-muted/50 px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
@@ -1346,7 +1100,7 @@ export function SearchPage() {
               <Search className="h-5 w-5" />
             </div>
             <p className="mt-3 text-sm text-muted-foreground">
-              默认已全选测绘引擎并启用「统一条件」自动翻译，输入任意筛选条件即可跨平台去重检索
+              选择需要检索的测绘引擎并填写筛选条件，系统将自动翻译为各平台语法并去重合并结果
             </p>
           </CardContent>
         </Card>

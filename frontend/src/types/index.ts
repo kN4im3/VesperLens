@@ -161,6 +161,7 @@ export interface PresetQuery {
   quake_query: string
   zoomeye_query: string
   fofa_query: string
+  structured?: StructuredQuery
 }
 
 export interface QueryHistory {
