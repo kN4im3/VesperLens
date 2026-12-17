@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Search,
   Sparkles,
-  Wand2,
   BookmarkPlus,
   Download,
   Copy,
@@ -50,11 +49,9 @@ import {
 } from '@/components/ui/dialog'
 import { AssetDetailSheet } from '@/components/search/AssetDetailSheet'
 import { FacetSidebar } from '@/components/search/FacetSidebar'
-import { QueryBuilderModal } from '@/components/search/QueryBuilderModal'
 
 type ProviderId = 'quake' | 'zoomeye' | 'fofa'
-type EngineMode = ProviderId | 'aggregate'
-type AggInputMode = 'structured' | 'per_engine'
+type InputMode = 'structured' | 'native'
 
 const ALL_PROVIDERS: { id: ProviderId; label: string; short: string; dotClass: string }[] = [
   { id: 'quake', label: '360 Quake v3', short: 'Quake', dotClass: 'bg-cyan-400' },
@@ -112,17 +109,12 @@ export function SearchPage() {
   const isViewer = user?.role === 'viewer'
   const canExport = user?.role === 'admin' || user?.role === 'analyst'
 
-  const [engineMode, setEngineMode] = useState<EngineMode>('quake')
-  const [queryText, setQueryText] = useState('')
-  const [structured, setStructured] = useState<StructuredQuery | undefined>(undefined)
-
-  // Aggregate mode controls: selectable providers + unified structured vs per-engine native queries
-  const [aggProviders, setAggProviders] = useState<ProviderId[]>(['quake', 'zoomeye', 'fofa'])
-  const [aggInitialized, setAggInitialized] = useState(false)
-  const [aggInputMode, setAggInputMode] = useState<AggInputMode>('structured')
-  const [aggStructured, setAggStructured] = useState<StructuredQuery>(EMPTY_STRUCTURED)
-  const [aggPreviews, setAggPreviews] = useState<Record<string, string>>({})
-  const [aggQueries, setAggQueries] = useState<Record<ProviderId, string>>({
+  // Unified workspace state: default all 3 engines selected & structured unified-condition input
+  const [selectedProviders, setSelectedProviders] = useState<ProviderId[]>(['quake', 'zoomeye', 'fofa'])
+  const [inputMode, setInputMode] = useState<InputMode>('structured')
+  const [structuredForm, setStructuredForm] = useState<StructuredQuery>(EMPTY_STRUCTURED)
+  const [translatedPreviews, setTranslatedPreviews] = useState<Record<string, string>>({})
+  const [nativeQueries, setNativeQueries] = useState<Record<ProviderId, string>>({
     quake: '',
     zoomeye: '',
     fofa: '',
@@ -137,11 +129,9 @@ export function SearchPage() {
   const [result, setResult] = useState<SearchResponse | null>(null)
   const [lastSearchReq, setLastSearchReq] = useState<SearchRequest | null>(null)
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null)
-  // Cross-page selected asset map keyed by asset.id
   const [selectedMap, setSelectedMap] = useState<Map<string, Asset>>(new Map())
 
   const [showMobileFacets, setShowMobileFacets] = useState(false)
-  const [builderOpen, setBuilderOpen] = useState(false)
   const [saveOpen, setSaveOpen] = useState(false)
   const [saveName, setSaveName] = useState('')
   const [saveTags, setSaveTags] = useState('')
@@ -149,8 +139,6 @@ export function SearchPage() {
 
   // Async full / multi-page export dialog
   const [asyncExportOpen, setAsyncExportOpen] = useState(false)
-  const [exportUseAggregate, setExportUseAggregate] = useState(false)
-  const [exportProvider, setExportProvider] = useState<ProviderId>('quake')
   const [exportProviders, setExportProviders] = useState<ProviderId[]>(['quake', 'zoomeye', 'fofa'])
   const [exportFormat, setExportFormat] = useState<'xlsx' | 'csv' | 'json' | 'ip_port' | 'urls'>('xlsx')
   const [exportAllMode, setExportAllMode] = useState(true)
@@ -177,34 +165,21 @@ export function SearchPage() {
     queryFn: api.listProjects,
   })
 
-  // Initialize default aggregate selection from enabled providers once loaded
+  // Debounced live translation preview in structured mode
   useEffect(() => {
-    if (aggInitialized || !providers) return
-    const enabledIds = providers
-      .filter((p) => p.enabled)
-      .map((p) => p.name as ProviderId)
-      .filter((id) => id === 'quake' || id === 'zoomeye' || id === 'fofa')
-    if (enabledIds.length > 0) {
-      setAggProviders(enabledIds)
-    }
-    setAggInitialized(true)
-  }, [providers, aggInitialized])
-
-  // Debounced live translation preview in aggregate unified-condition mode
-  useEffect(() => {
-    if (engineMode !== 'aggregate' || aggInputMode !== 'structured') return
-    if (!hasStructuredValues(aggStructured)) {
-      setAggPreviews({})
+    if (inputMode !== 'structured') return
+    if (!hasStructuredValues(structuredForm)) {
+      setTranslatedPreviews({})
       return
     }
     const timer = setTimeout(() => {
       api
-        .translateQuery(aggStructured)
-        .then(setAggPreviews)
+        .translateQuery(structuredForm)
+        .then(setTranslatedPreviews)
         .catch(() => {})
     }, 200)
     return () => clearTimeout(timer)
-  }, [engineMode, aggInputMode, aggStructured])
+  }, [inputMode, structuredForm])
 
   const searchMutation = useMutation({
     mutationFn: api.search,
@@ -225,32 +200,26 @@ export function SearchPage() {
 
   const createAsyncExport = useMutation({
     mutationFn: () => {
-      const targetProviders = exportUseAggregate ? exportProviders : [exportProvider]
       const payload: Parameters<typeof api.createExportTask>[0] = {
-        providers: targetProviders,
+        providers: exportProviders,
         format: exportFormat,
         sub_type: subType,
         export_all: exportAllMode,
         target_count: exportAllMode ? 10000 : exportCount,
       }
-      if (exportUseAggregate) {
-        if (aggInputMode === 'structured' && hasStructuredValues(aggStructured)) {
-          payload.structured = aggStructured
-        } else {
-          const perEngine: Record<string, string> = {}
-          for (const p of targetProviders) {
-            const q = aggQueries[p]?.trim()
-            if (q) perEngine[p] = q
-          }
-          if (Object.keys(perEngine).length > 0) {
-            payload.provider_queries = perEngine
-          } else {
-            payload.query = queryText
-          }
-        }
+      if (inputMode === 'structured' && hasStructuredValues(structuredForm)) {
+        payload.structured = structuredForm
+      } else if (exportProviders.length === 1) {
+        const only = exportProviders[0]
+        payload.provider = only
+        payload.query = nativeQueries[only]?.trim() || ''
       } else {
-        payload.provider = exportProvider
-        payload.query = queryText.trim() || aggQueries[exportProvider] || ''
+        const perEngine: Record<string, string> = {}
+        for (const p of exportProviders) {
+          const q = nativeQueries[p]?.trim()
+          if (q) perEngine[p] = q
+        }
+        payload.provider_queries = perEngine
       }
       return api.createExportTask(payload)
     },
@@ -265,13 +234,10 @@ export function SearchPage() {
 
   const runSearch = (
     override?: Partial<{
-      mode: EngineMode
-      query: string
-      sq?: StructuredQuery
-      aggProvs: ProviderId[]
-      aggMode: AggInputMode
-      aggSq: StructuredQuery
-      aggQMap: Record<ProviderId, string>
+      provs: ProviderId[]
+      mode: InputMode
+      sq: StructuredQuery
+      qMap: Record<ProviderId, string>
       targetPage: number
       targetSize: number
       resetSelection: boolean
@@ -299,56 +265,28 @@ export function SearchPage() {
       return
     }
 
-    const activeMode = override?.mode ?? engineMode
+    const activeProvs = override?.provs ?? selectedProviders
+    const activeInputMode = override?.mode ?? inputMode
+    const activeSq = override?.sq ?? structuredForm
+    const activeQueries = override?.qMap ?? nativeQueries
 
-    if (activeMode === 'aggregate') {
-      const activeProvs = override?.aggProvs ?? aggProviders
-      const activeAggMode = override?.aggMode ?? aggInputMode
-      const activeAggSq = override?.aggSq ?? aggStructured
-      const activeAggQueries = override?.aggQMap ?? aggQueries
+    if (activeProvs.length === 0) {
+      toast.error('请至少选择一个测绘引擎')
+      return
+    }
 
-      if (activeProvs.length === 0) {
-        toast.error('请至少选择一个参与聚合的测绘引擎')
-        return
-      }
+    const searchMode: 'single' | 'aggregate' = activeProvs.length > 1 ? 'aggregate' : 'single'
 
-      if (activeAggMode === 'structured') {
-        if (!hasStructuredValues(activeAggSq)) {
-          toast.error('请至少填写一个查询条件')
-          return
-        }
-        const req: SearchRequest = {
-          mode: 'aggregate',
-          providers: activeProvs,
-          query: '',
-          structured: activeAggSq,
-          page: targetPage,
-          page_size: targetSize,
-          force_live: isViewer ? false : forceLive,
-          sub_type: subType,
-          quake_latest: true,
-        }
-        setPage(targetPage)
-        setLastSearchReq(req)
-        searchMutation.mutate(req)
-        return
-      }
-
-      // Per-engine native syntax mode
-      const perEngine: Record<string, string> = {}
-      for (const p of activeProvs) {
-        const q = activeAggQueries[p]?.trim()
-        if (q) perEngine[p] = q
-      }
-      if (Object.keys(perEngine).length === 0) {
-        toast.error('请至少为一个选中的引擎填写查询语法')
+    if (activeInputMode === 'structured') {
+      if (!hasStructuredValues(activeSq)) {
+        toast.error('请至少填写一个查询条件')
         return
       }
       const req: SearchRequest = {
-        mode: 'aggregate',
+        mode: searchMode,
         providers: activeProvs,
         query: '',
-        provider_queries: perEngine,
+        structured: activeSq,
         page: targetPage,
         page_size: targetSize,
         force_live: isViewer ? false : forceLive,
@@ -361,19 +299,44 @@ export function SearchPage() {
       return
     }
 
-    // Single engine mode
-    const activeQuery = override?.query ?? queryText
-    const activeSQ = override && 'sq' in override ? override.sq : structured
-    if (!activeQuery.trim() && !activeSQ) {
-      toast.error('请输入测绘查询语法，或点击“条件构建”')
+    // Native syntax mode
+    if (activeProvs.length === 1) {
+      const only = activeProvs[0]
+      const q = activeQueries[only]?.trim() || ''
+      if (!q) {
+        toast.error('请输入测绘查询语法')
+        return
+      }
+      const req: SearchRequest = {
+        mode: 'single',
+        providers: [only],
+        query: q,
+        page: targetPage,
+        page_size: targetSize,
+        force_live: isViewer ? false : forceLive,
+        sub_type: subType,
+        quake_latest: true,
+      }
+      setPage(targetPage)
+      setLastSearchReq(req)
+      searchMutation.mutate(req)
       return
     }
 
+    const perEngine: Record<string, string> = {}
+    for (const p of activeProvs) {
+      const q = activeQueries[p]?.trim()
+      if (q) perEngine[p] = q
+    }
+    if (Object.keys(perEngine).length === 0) {
+      toast.error('请至少为一个选中的引擎填写查询语法')
+      return
+    }
     const req: SearchRequest = {
-      mode: 'single',
-      providers: [activeMode],
-      query: activeQuery,
-      structured: activeSQ,
+      mode: 'aggregate',
+      providers: activeProvs,
+      query: '',
+      provider_queries: perEngine,
       page: targetPage,
       page_size: targetSize,
       force_live: isViewer ? false : forceLive,
@@ -385,158 +348,115 @@ export function SearchPage() {
     searchMutation.mutate(req)
   }
 
-  // Handle history rerun navigation state
+  // Handle history / bookmark rerun navigation state
   useEffect(() => {
     const st = location.state as { query?: string; provider?: string } | null
     if (!st?.query) return
 
     const rawProv = (st.provider || '').trim()
-    if (rawProv === 'aggregate' || rawProv.includes(',')) {
-      const parsedProvs = rawProv
+    let activeProvs: ProviderId[]
+    if (rawProv === 'aggregate') {
+      activeProvs = ['quake', 'zoomeye', 'fofa']
+    } else {
+      const parsed = rawProv
         .split(',')
         .map((s) => s.trim() as ProviderId)
         .filter((id) => id === 'quake' || id === 'zoomeye' || id === 'fofa')
-      const activeProvs: ProviderId[] = parsedProvs.length > 0 ? parsedProvs : ['quake', 'zoomeye', 'fofa']
-      setEngineMode('aggregate')
-      setAggProviders(activeProvs)
+      activeProvs = parsed.length > 0 ? parsed : ['quake']
+    }
+    setSelectedProviders(activeProvs)
 
-      // Check if saved query is JSON structured query or per-engine string
-      if (st.query.startsWith('{')) {
-        try {
-          const parsedSq = JSON.parse(st.query) as StructuredQuery
-          setAggInputMode('structured')
-          setAggStructured({ ...EMPTY_STRUCTURED, ...parsedSq })
-          runSearch({
-            mode: 'aggregate',
-            aggProvs: activeProvs,
-            aggMode: 'structured',
-            aggSq: parsedSq,
-            targetPage: 1,
-            resetSelection: true,
-          })
-          window.history.replaceState({}, '')
-          return
-        } catch {
-          // fallback below
-        }
+    if (st.query.startsWith('{')) {
+      try {
+        const parsedSq = JSON.parse(st.query) as StructuredQuery
+        const mergedSq = { ...EMPTY_STRUCTURED, ...parsedSq }
+        setInputMode('structured')
+        setStructuredForm(mergedSq)
+        runSearch({
+          provs: activeProvs,
+          mode: 'structured',
+          sq: mergedSq,
+          targetPage: 1,
+          resetSelection: true,
+        })
+        window.history.replaceState({}, '')
+        return
+      } catch {
+        // fallback to native parsing below
       }
+    }
 
-      const nextMap: Record<ProviderId, string> = { quake: '', zoomeye: '', fofa: '' }
-      if (st.query.includes(': ') && st.query.includes(' | ')) {
-        for (const seg of st.query.split(' | ')) {
-          const idx = seg.indexOf(': ')
-          if (idx > 0) {
-            const p = seg.slice(0, idx).trim() as ProviderId
-            if (p === 'quake' || p === 'zoomeye' || p === 'fofa') {
-              nextMap[p] = seg.slice(idx + 2).trim()
-            }
+    const nextMap: Record<ProviderId, string> = { quake: '', zoomeye: '', fofa: '' }
+    if (st.query.includes(': ') && st.query.includes(' | ')) {
+      for (const seg of st.query.split(' | ')) {
+        const idx = seg.indexOf(': ')
+        if (idx > 0) {
+          const p = seg.slice(0, idx).trim() as ProviderId
+          if (p === 'quake' || p === 'zoomeye' || p === 'fofa') {
+            nextMap[p] = seg.slice(idx + 2).trim()
           }
         }
-      } else {
-        for (const p of activeProvs) {
-          nextMap[p] = st.query
-        }
       }
-      setAggInputMode('per_engine')
-      setAggQueries(nextMap)
-      runSearch({
-        mode: 'aggregate',
-        aggProvs: activeProvs,
-        aggMode: 'per_engine',
-        aggQMap: nextMap,
-        targetPage: 1,
-        resetSelection: true,
-      })
     } else {
-      const m: EngineMode = rawProv === 'zoomeye' ? 'zoomeye' : rawProv === 'fofa' ? 'fofa' : 'quake'
-      setEngineMode(m)
-      setQueryText(st.query)
-      setStructured(undefined)
-      runSearch({ mode: m, query: st.query, sq: undefined, targetPage: 1, resetSelection: true })
+      for (const p of activeProvs) {
+        nextMap[p] = st.query
+      }
     }
+    setInputMode('native')
+    setNativeQueries(nextMap)
+    runSearch({
+      provs: activeProvs,
+      mode: 'native',
+      qMap: nextMap,
+      targetPage: 1,
+      resetSelection: true,
+    })
     window.history.replaceState({}, '')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.state])
 
-  const handleApplyStructured = (sq: StructuredQuery) => {
-    setEngineMode('aggregate')
-    setAggInputMode('structured')
-    setAggStructured(sq)
+  const handleSelectFacet = (field: 'country' | 'port' | 'service' | 'component', val: string) => {
+    if (inputMode === 'structured') {
+      const nextSq = { ...structuredForm }
+      if (field === 'port') nextSq.port = val
+      else if (field === 'country') nextSq.country = val
+      else if (field === 'service') nextSq.service = val
+      else nextSq.component = val
+      setStructuredForm(nextSq)
+      runSearch({
+        provs: selectedProviders,
+        mode: 'structured',
+        sq: nextSq,
+        targetPage: 1,
+        resetSelection: true,
+      })
+      return
+    }
+
+    const nextMap = { ...nativeQueries }
+    for (const p of selectedProviders) {
+      const isQuake = p === 'quake'
+      const isFofa = p === 'fofa'
+      let snippet = ''
+      if (field === 'port') snippet = isQuake ? `port:${val}` : isFofa ? `port="${val}"` : `port=${val}`
+      else if (field === 'country') snippet = isQuake ? `country_cn:"${val}"` : `country="${val}"`
+      else if (field === 'service') snippet = isQuake ? `service:"${val}"` : isFofa ? `protocol="${val}"` : `service="${val}"`
+      else snippet = `app:"${val}"`
+      const joiner = isQuake ? ' AND ' : ' && '
+      nextMap[p] = nextMap[p]?.trim() ? `${nextMap[p].trim()}${joiner}${snippet}` : snippet
+    }
+    setNativeQueries(nextMap)
     runSearch({
-      mode: 'aggregate',
-      aggProvs: aggProviders,
-      aggMode: 'structured',
-      aggSq: sq,
+      provs: selectedProviders,
+      mode: 'native',
+      qMap: nextMap,
       targetPage: 1,
       resetSelection: true,
     })
   }
 
-  const handleSelectFacet = (field: 'country' | 'port' | 'service' | 'component', val: string) => {
-    if (engineMode === 'aggregate' && aggInputMode === 'structured') {
-      const nextSq = { ...aggStructured }
-      if (field === 'port') nextSq.port = val
-      else if (field === 'country') nextSq.country = val
-      else if (field === 'service') nextSq.service = val
-      else nextSq.component = val
-      setAggStructured(nextSq)
-      runSearch({
-        mode: 'aggregate',
-        aggProvs: aggProviders,
-        aggMode: 'structured',
-        aggSq: nextSq,
-        targetPage: 1,
-        resetSelection: true,
-      })
-      return
-    }
-
-    if (engineMode === 'aggregate' && aggInputMode === 'per_engine') {
-      const nextMap = { ...aggQueries }
-      for (const p of aggProviders) {
-        const isQuake = p === 'quake'
-        const isFofa = p === 'fofa'
-        let snippet = ''
-        if (field === 'port') snippet = isQuake ? `port:${val}` : isFofa ? `port="${val}"` : `port=${val}`
-        else if (field === 'country') snippet = isQuake ? `country_cn:"${val}"` : `country="${val}"`
-        else if (field === 'service') snippet = isQuake ? `service:"${val}"` : isFofa ? `protocol="${val}"` : `service="${val}"`
-        else snippet = `app:"${val}"`
-        const joiner = isQuake ? ' AND ' : ' && '
-        nextMap[p] = nextMap[p]?.trim() ? `${nextMap[p].trim()}${joiner}${snippet}` : snippet
-      }
-      setAggQueries(nextMap)
-      runSearch({
-        mode: 'aggregate',
-        aggProvs: aggProviders,
-        aggMode: 'per_engine',
-        aggQMap: nextMap,
-        targetPage: 1,
-        resetSelection: true,
-      })
-      return
-    }
-
-    const isQuake = engineMode === 'quake'
-    const isFofa = engineMode === 'fofa'
-    let snippet = ''
-    if (field === 'port') {
-      snippet = isQuake ? `port:${val}` : isFofa ? `port="${val}"` : `port=${val}`
-    } else if (field === 'country') {
-      snippet = isQuake ? `country_cn:"${val}"` : `country="${val}"`
-    } else if (field === 'service') {
-      snippet = isQuake ? `service:"${val}"` : isFofa ? `protocol="${val}"` : `service="${val}"`
-    } else {
-      snippet = `app:"${val}"`
-    }
-    const joiner = isQuake ? ' AND ' : ' && '
-    const nextQuery = queryText.trim() ? `${queryText.trim()}${joiner}${snippet}` : snippet
-    setQueryText(nextQuery)
-    setStructured(undefined)
-    runSearch({ query: nextQuery, sq: undefined, targetPage: 1, resetSelection: true })
-  }
-
-  const toggleAggProvider = (id: ProviderId) => {
-    setAggProviders((prev) => {
+  const toggleProvider = (id: ProviderId) => {
+    setSelectedProviders((prev) => {
       if (prev.includes(id)) {
         if (prev.length === 1) {
           toast.error('至少保留 1 个测绘引擎')
@@ -548,23 +468,18 @@ export function SearchPage() {
     })
   }
 
-  const openFullExportModal = () => {
-    if (engineMode === 'aggregate') {
-      setExportUseAggregate(true)
-      setExportProviders(aggProviders)
-    } else {
-      setExportUseAggregate(false)
-      setExportProvider(engineMode)
-    }
-    setAsyncExportOpen(true)
+  const selectAllProviders = () => {
+    setSelectedProviders(['quake', 'zoomeye', 'fofa'])
   }
 
-  const canOpenFullExport = () => {
-    if (engineMode === 'aggregate') {
-      if (aggInputMode === 'structured') return hasStructuredValues(aggStructured)
-      return aggProviders.some((p) => aggQueries[p]?.trim())
-    }
-    return Boolean(queryText.trim())
+  const canSubmitOrExport = () => {
+    if (inputMode === 'structured') return hasStructuredValues(structuredForm)
+    return selectedProviders.some((p) => nativeQueries[p]?.trim())
+  }
+
+  const openFullExportModal = () => {
+    setExportProviders(selectedProviders)
+    setAsyncExportOpen(true)
   }
 
   const getActiveSelection = (): Asset[] => {
@@ -603,14 +518,14 @@ export function SearchPage() {
   }
 
   const getBookmarkQueryValue = (): string => {
-    if (engineMode === 'aggregate') {
-      if (aggInputMode === 'structured') return JSON.stringify(aggStructured)
-      return aggProviders
-        .filter((p) => aggQueries[p]?.trim())
-        .map((p) => `${p}: ${aggQueries[p].trim()}`)
-        .join(' | ')
+    if (inputMode === 'structured') return JSON.stringify(structuredForm)
+    if (selectedProviders.length === 1) {
+      return nativeQueries[selectedProviders[0]]?.trim() || ''
     }
-    return queryText.trim()
+    return selectedProviders
+      .filter((p) => nativeQueries[p]?.trim())
+      .map((p) => `${p}: ${nativeQueries[p].trim()}`)
+      .join(' | ')
   }
 
   const handleSaveBookmark = async (e: React.FormEvent) => {
@@ -620,7 +535,7 @@ export function SearchPage() {
     try {
       await api.createSavedQuery({
         name: saveName,
-        provider: engineMode === 'aggregate' ? aggProviders.join(',') : engineMode,
+        provider: selectedProviders.join(','),
         query: qVal,
         tags: saveTags,
         is_shared: saveShared,
@@ -681,34 +596,85 @@ export function SearchPage() {
         </div>
       )}
 
-      {/* Search Control Panel */}
+      {/* Unified Search Control Panel */}
       <Card>
         <CardContent className="space-y-3.5 p-4">
+          {/* Top Bar: Engine Selector + Input Mode + PageSize/Options */}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1 rounded-lg bg-muted p-1">
-              {ALL_PROVIDERS.map((p) => (
-                <EngineTab
-                  key={p.id}
-                  active={engineMode === p.id}
-                  onClick={() => {
-                    setEngineMode(p.id)
-                    setStructured(undefined)
-                  }}
-                  label={p.label}
-                  dotClass={p.dotClass}
-                  enabled={enabledMap.get(p.id)}
-                />
-              ))}
-              <EngineTab
-                active={engineMode === 'aggregate'}
-                onClick={() => setEngineMode('aggregate')}
-                label="多引擎聚合（去重）"
-                dotClass="bg-emerald-400"
-              />
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {ALL_PROVIDERS.map((p) => {
+                  const checked = selectedProviders.includes(p.id)
+                  const isEnabled = enabledMap.get(p.id)
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => toggleProvider(p.id)}
+                      className={cn(
+                        'flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer',
+                        checked
+                          ? 'border-primary/60 bg-primary/10 text-foreground'
+                          : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'flex h-3.5 w-3.5 items-center justify-center rounded border text-[10px]',
+                          checked ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/40'
+                        )}
+                      >
+                        {checked && <Check className="h-2.5 w-2.5" />}
+                      </span>
+                      <span className={cn('h-1.5 w-1.5 rounded-full', p.dotClass)} />
+                      <span>{p.label}</span>
+                      {isEnabled === false && (
+                        <span className="text-[10px] text-amber-400">·未启用</span>
+                      )}
+                    </button>
+                  )
+                })}
+                {selectedProviders.length < ALL_PROVIDERS.length && (
+                  <button
+                    type="button"
+                    onClick={selectAllProviders}
+                    className="rounded-md px-2 py-1 text-xs text-primary hover:bg-primary/10 cursor-pointer"
+                  >
+                    全选
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1 rounded-md bg-muted p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setInputMode('structured')}
+                  className={cn(
+                    'rounded px-2.5 py-1 font-medium cursor-pointer transition-colors',
+                    inputMode === 'structured'
+                      ? 'bg-background text-foreground shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  统一条件
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInputMode('native')}
+                  className={cn(
+                    'rounded px-2.5 py-1 font-medium cursor-pointer transition-colors',
+                    inputMode === 'native'
+                      ? 'bg-background text-foreground shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  原生语法
+                </button>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-3 text-xs">
-              {(engineMode === 'zoomeye' || (engineMode === 'aggregate' && aggProviders.includes('zoomeye'))) && (
+              {selectedProviders.includes('zoomeye') && (
                 <div className="flex items-center gap-1.5">
                   <span className="text-muted-foreground">ZoomEye 范围:</span>
                   <select
@@ -755,254 +721,184 @@ export function SearchPage() {
             </div>
           </div>
 
-          {engineMode !== 'aggregate' ? (
+          {/* Query Input Area */}
+          {inputMode === 'structured' ? (
             <form
               onSubmit={(e) => {
                 e.preventDefault()
                 runSearch({ targetPage: 1, resetSelection: true })
               }}
-              className="flex flex-wrap gap-2"
+              className="space-y-2.5"
             >
-              <div className="relative min-w-[260px] flex-1">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <Input
-                  value={queryText}
-                  onChange={(e) => {
-                    setQueryText(e.target.value)
-                    if (structured) setStructured(undefined)
-                  }}
-                  placeholder={
-                    engineMode === 'zoomeye'
-                      ? '例如: app="Nginx" && country="CN" && port=443'
-                      : engineMode === 'fofa'
-                      ? '例如: app="nginx" && country="CN" && port="443"'
-                      : '例如: app:"Nginx" AND country:"CN" AND port:443'
-                  }
-                  className="pl-9 font-mono text-sm"
+                  placeholder="域名 (domain)，如 example.com"
+                  value={structuredForm.domain || ''}
+                  onChange={(e) => setStructuredForm((p) => ({ ...p, domain: e.target.value }))}
+                  className="h-8.5 font-mono text-xs"
+                />
+                <Input
+                  placeholder="IP / 网段，如 1.1.1.0/24"
+                  value={structuredForm.ip || ''}
+                  onChange={(e) => setStructuredForm((p) => ({ ...p, ip: e.target.value }))}
+                  className="h-8.5 font-mono text-xs"
+                />
+                <Input
+                  placeholder="端口 (port)，如 443"
+                  value={structuredForm.port || ''}
+                  onChange={(e) => setStructuredForm((p) => ({ ...p, port: e.target.value }))}
+                  className="h-8.5 font-mono text-xs"
+                />
+                <Input
+                  placeholder="网站标题 (title)"
+                  value={structuredForm.title || ''}
+                  onChange={(e) => setStructuredForm((p) => ({ ...p, title: e.target.value }))}
+                  className="h-8.5 font-mono text-xs"
+                />
+                <Input
+                  placeholder="服务协议，如 https / ssh"
+                  value={structuredForm.service || ''}
+                  onChange={(e) => setStructuredForm((p) => ({ ...p, service: e.target.value }))}
+                  className="h-8.5 font-mono text-xs"
+                />
+                <Input
+                  placeholder="组件指纹，如 Nginx"
+                  value={structuredForm.component || ''}
+                  onChange={(e) => setStructuredForm((p) => ({ ...p, component: e.target.value }))}
+                  className="h-8.5 font-mono text-xs"
+                />
+                <Input
+                  placeholder="国家代码，如 CN"
+                  value={structuredForm.country || ''}
+                  onChange={(e) => setStructuredForm((p) => ({ ...p, country: e.target.value }))}
+                  className="h-8.5 font-mono text-xs"
+                />
+                <Input
+                  placeholder="归属组织 (org)"
+                  value={structuredForm.org || ''}
+                  onChange={(e) => setStructuredForm((p) => ({ ...p, org: e.target.value }))}
+                  className="h-8.5 font-mono text-xs"
                 />
               </div>
 
-              <Button type="button" variant="outline" onClick={() => setBuilderOpen(true)}>
-                <Wand2 className="h-4 w-4" />
-                条件构建
-              </Button>
-
-              {canExport && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={!canOpenFullExport()}
-                  onClick={openFullExportModal}
-                >
-                  <FileSpreadsheet className="h-4 w-4" />
-                  全量导出
-                </Button>
-              )}
-
-              <Button
-                type="button"
-                variant="outline"
-                disabled={!queryText.trim()}
-                onClick={() => setSaveOpen(true)}
-              >
-                <BookmarkPlus className="h-4 w-4" />
-                收藏
-              </Button>
-
-              <Button type="submit" disabled={searchMutation.isPending} className="min-w-[88px]">
-                {searchMutation.isPending ? '查询中...' : '查询'}
-              </Button>
-            </form>
-          ) : (
-            <div className="space-y-3 rounded-lg border bg-muted/20 p-3">
-              {/* Selectable engines & input sub-mode */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                  <span className="text-muted-foreground mr-1">参与引擎:</span>
-                  {ALL_PROVIDERS.map((p) => {
-                    const checked = aggProviders.includes(p.id)
-                    const isEnabled = enabledMap.get(p.id)
+              {hasStructuredValues(structuredForm) && (
+                <div className="space-y-1 rounded-md border bg-muted/30 px-3 py-2 font-mono text-[11px]">
+                  {selectedProviders.map((pid) => {
+                    const meta = ALL_PROVIDERS.find((x) => x.id === pid)!
                     return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => toggleAggProvider(p.id)}
-                        className={cn(
-                          'flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
-                          checked
-                            ? 'border-primary/60 bg-primary/10 text-foreground'
-                            : 'border-border bg-background text-muted-foreground hover:text-foreground'
-                        )}
-                      >
-                        <span
-                          className={cn(
-                            'flex h-3.5 w-3.5 items-center justify-center rounded border text-[10px]',
-                            checked ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/40'
-                          )}
-                        >
-                          {checked && <Check className="h-2.5 w-2.5" />}
-                        </span>
-                        <span className={cn('h-1.5 w-1.5 rounded-full', p.dotClass)} />
-                        {p.short}
-                        {isEnabled === false && (
-                          <span className="text-[10px] text-amber-400">(未启用)</span>
-                        )}
-                      </button>
+                      <div key={pid} className="truncate">
+                        <span className="font-semibold text-muted-foreground">{meta.short}: </span>
+                        <span>{translatedPreviews[pid] || '...'}</span>
+                      </div>
                     )
                   })}
                 </div>
+              )}
 
-                <div className="flex items-center gap-1 rounded-md bg-muted p-0.5 text-xs">
-                  <button
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {hasStructuredValues(structuredForm) && (
+                  <Button
                     type="button"
-                    onClick={() => setAggInputMode('structured')}
-                    className={cn(
-                      'rounded px-2.5 py-1 font-medium cursor-pointer transition-colors',
-                      aggInputMode === 'structured'
-                        ? 'bg-background text-foreground shadow-xs'
-                        : 'text-muted-foreground hover:text-foreground'
-                    )}
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 text-xs"
+                    onClick={() => setStructuredForm(EMPTY_STRUCTURED)}
                   >
-                    统一条件（自动翻译）
-                  </button>
-                  <button
+                    清空条件
+                  </Button>
+                )}
+                {canExport && (
+                  <Button
                     type="button"
-                    onClick={() => setAggInputMode('per_engine')}
-                    className={cn(
-                      'rounded px-2.5 py-1 font-medium cursor-pointer transition-colors',
-                      aggInputMode === 'per_engine'
-                        ? 'bg-background text-foreground shadow-xs'
-                        : 'text-muted-foreground hover:text-foreground'
-                    )}
+                    variant="outline"
+                    size="sm"
+                    className="h-8 text-xs"
+                    disabled={!canSubmitOrExport()}
+                    onClick={openFullExportModal}
                   >
-                    分引擎语法
-                  </button>
-                </div>
-              </div>
-
-              {aggInputMode === 'structured' ? (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    runSearch({ targetPage: 1, resetSelection: true })
-                  }}
-                  className="space-y-2.5"
+                    <FileSpreadsheet className="h-3.5 w-3.5" />
+                    全量导出
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 text-xs"
+                  disabled={!canSubmitOrExport()}
+                  onClick={() => setSaveOpen(true)}
                 >
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    <Input
-                      placeholder="域名 (domain)，如 example.com"
-                      value={aggStructured.domain || ''}
-                      onChange={(e) => setAggStructured((p) => ({ ...p, domain: e.target.value }))}
-                      className="h-8 font-mono text-xs bg-background"
-                    />
-                    <Input
-                      placeholder="IP / 网段，如 1.1.1.0/24"
-                      value={aggStructured.ip || ''}
-                      onChange={(e) => setAggStructured((p) => ({ ...p, ip: e.target.value }))}
-                      className="h-8 font-mono text-xs bg-background"
-                    />
-                    <Input
-                      placeholder="端口 (port)，如 443"
-                      value={aggStructured.port || ''}
-                      onChange={(e) => setAggStructured((p) => ({ ...p, port: e.target.value }))}
-                      className="h-8 font-mono text-xs bg-background"
-                    />
-                    <Input
-                      placeholder="网站标题 (title)"
-                      value={aggStructured.title || ''}
-                      onChange={(e) => setAggStructured((p) => ({ ...p, title: e.target.value }))}
-                      className="h-8 font-mono text-xs bg-background"
-                    />
-                    <Input
-                      placeholder="服务协议，如 https / ssh"
-                      value={aggStructured.service || ''}
-                      onChange={(e) => setAggStructured((p) => ({ ...p, service: e.target.value }))}
-                      className="h-8 font-mono text-xs bg-background"
-                    />
-                    <Input
-                      placeholder="组件指纹，如 Nginx"
-                      value={aggStructured.component || ''}
-                      onChange={(e) => setAggStructured((p) => ({ ...p, component: e.target.value }))}
-                      className="h-8 font-mono text-xs bg-background"
-                    />
-                    <Input
-                      placeholder="国家代码，如 CN"
-                      value={aggStructured.country || ''}
-                      onChange={(e) => setAggStructured((p) => ({ ...p, country: e.target.value }))}
-                      className="h-8 font-mono text-xs bg-background"
-                    />
-                    <Input
-                      placeholder="归属组织 (org)"
-                      value={aggStructured.org || ''}
-                      onChange={(e) => setAggStructured((p) => ({ ...p, org: e.target.value }))}
-                      className="h-8 font-mono text-xs bg-background"
-                    />
-                  </div>
-
-                  {hasStructuredValues(aggStructured) && (
-                    <div className="space-y-1 rounded-md border bg-background/70 px-3 py-2 font-mono text-[11px]">
-                      {aggProviders.map((pid) => {
-                        const meta = ALL_PROVIDERS.find((x) => x.id === pid)!
-                        return (
-                          <div key={pid} className="truncate">
-                            <span className="font-semibold text-muted-foreground">{meta.short}: </span>
-                            <span>{aggPreviews[pid] || '...'}</span>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center justify-end gap-2">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-8 text-xs"
-                      onClick={() => setAggStructured(EMPTY_STRUCTURED)}
-                    >
-                      清空条件
-                    </Button>
-                    {canExport && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-8 text-xs"
-                        disabled={!canOpenFullExport()}
-                        onClick={openFullExportModal}
-                      >
-                        <FileSpreadsheet className="h-3.5 w-3.5" />
-                        全量去重导出
-                      </Button>
-                    )}
+                  <BookmarkPlus className="h-3.5 w-3.5" />
+                  收藏
+                </Button>
+                <Button type="submit" size="sm" disabled={searchMutation.isPending} className="h-8 min-w-[112px] text-xs">
+                  <Search className="h-3.5 w-3.5" />
+                  {searchMutation.isPending
+                    ? '查询中...'
+                    : selectedProviders.length > 1
+                    ? '聚合去重查询'
+                    : '查询'}
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                runSearch({ targetPage: 1, resetSelection: true })
+              }}
+              className="space-y-2.5"
+            >
+              {selectedProviders.length === 1 ? (
+                <div className="flex flex-wrap gap-2">
+                  {(() => {
+                    const only = selectedProviders[0]
+                    return (
+                      <div className="relative min-w-[260px] flex-1">
+                        <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                        <Input
+                          value={nativeQueries[only]}
+                          onChange={(e) => setNativeQueries((prev) => ({ ...prev, [only]: e.target.value }))}
+                          placeholder={
+                            only === 'zoomeye'
+                              ? 'ZoomEye 语法，如 app="Nginx" && country="CN" && port=443'
+                              : only === 'fofa'
+                              ? 'FOFA 语法，如 app="nginx" && country="CN" && port="443"'
+                              : 'Quake 语法，如 app:"Nginx" AND country:"CN" AND port:443'
+                          }
+                          className="pl-9 font-mono text-sm"
+                        />
+                      </div>
+                    )
+                  })()}
+                  {canExport && (
                     <Button
                       type="button"
                       variant="outline"
-                      size="sm"
-                      className="h-8 text-xs"
-                      disabled={!canOpenFullExport()}
-                      onClick={() => setSaveOpen(true)}
+                      disabled={!canSubmitOrExport()}
+                      onClick={openFullExportModal}
                     >
-                      <BookmarkPlus className="h-3.5 w-3.5" />
-                      收藏
+                      <FileSpreadsheet className="h-4 w-4" />
+                      全量导出
                     </Button>
-                    <Button type="submit" size="sm" disabled={searchMutation.isPending} className="h-8 min-w-[100px] text-xs">
-                      <Layers className="h-3.5 w-3.5" />
-                      {searchMutation.isPending ? '聚合查询中...' : '聚合去重查询'}
-                    </Button>
-                  </div>
-                </form>
+                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={!canSubmitOrExport()}
+                    onClick={() => setSaveOpen(true)}
+                  >
+                    <BookmarkPlus className="h-4 w-4" />
+                    收藏
+                  </Button>
+                  <Button type="submit" disabled={searchMutation.isPending} className="min-w-[88px]">
+                    {searchMutation.isPending ? '查询中...' : '查询'}
+                  </Button>
+                </div>
               ) : (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    runSearch({ targetPage: 1, resetSelection: true })
-                  }}
-                  className="space-y-2"
-                >
+                <>
                   <div className="space-y-2">
-                    {aggProviders.map((pid) => {
+                    {selectedProviders.map((pid) => {
                       const meta = ALL_PROVIDERS.find((x) => x.id === pid)!
                       return (
                         <div key={pid} className="flex items-center gap-2">
@@ -1011,8 +907,8 @@ export function SearchPage() {
                             {meta.short}
                           </div>
                           <Input
-                            value={aggQueries[pid]}
-                            onChange={(e) => setAggQueries((prev) => ({ ...prev, [pid]: e.target.value }))}
+                            value={nativeQueries[pid]}
+                            onChange={(e) => setNativeQueries((prev) => ({ ...prev, [pid]: e.target.value }))}
                             placeholder={
                               pid === 'quake'
                                 ? 'Quake 语法，如 domain:"example.com"'
@@ -1020,24 +916,24 @@ export function SearchPage() {
                                 ? 'ZoomEye 语法，如 domain="example.com"'
                                 : 'FOFA 语法，如 domain="example.com"'
                             }
-                            className="h-8 flex-1 font-mono text-xs bg-background"
+                            className="h-8.5 flex-1 font-mono text-xs"
                           />
                         </div>
                       )
                     })}
                   </div>
-                  <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                  <div className="flex flex-wrap items-center justify-end gap-2">
                     {canExport && (
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
                         className="h-8 text-xs"
-                        disabled={!canOpenFullExport()}
+                        disabled={!canSubmitOrExport()}
                         onClick={openFullExportModal}
                       >
                         <FileSpreadsheet className="h-3.5 w-3.5" />
-                        全量去重导出
+                        全量导出
                       </Button>
                     )}
                     <Button
@@ -1045,20 +941,20 @@ export function SearchPage() {
                       variant="outline"
                       size="sm"
                       className="h-8 text-xs"
-                      disabled={!canOpenFullExport()}
+                      disabled={!canSubmitOrExport()}
                       onClick={() => setSaveOpen(true)}
                     >
                       <BookmarkPlus className="h-3.5 w-3.5" />
                       收藏
                     </Button>
-                    <Button type="submit" size="sm" disabled={searchMutation.isPending} className="h-8 min-w-[100px] text-xs">
+                    <Button type="submit" size="sm" disabled={searchMutation.isPending} className="h-8 min-w-[112px] text-xs">
                       <Layers className="h-3.5 w-3.5" />
                       {searchMutation.isPending ? '聚合查询中...' : '聚合去重查询'}
                     </Button>
                   </div>
-                </form>
+                </>
               )}
-            </div>
+            </form>
           )}
 
           {presets && presets.length > 0 && (
@@ -1072,23 +968,12 @@ export function SearchPage() {
                   type="button"
                   title={p.description}
                   onClick={() => {
-                    if (engineMode === 'aggregate') {
-                      setAggInputMode('per_engine')
-                      setAggQueries({
-                        quake: p.quake_query,
-                        zoomeye: p.zoomeye_query,
-                        fofa: p.fofa_query,
-                      })
-                      return
-                    }
-                    const q =
-                      engineMode === 'zoomeye'
-                        ? p.zoomeye_query
-                        : engineMode === 'fofa'
-                        ? p.fofa_query
-                        : p.quake_query
-                    setQueryText(q)
-                    setStructured(undefined)
+                    setInputMode('native')
+                    setNativeQueries({
+                      quake: p.quake_query,
+                      zoomeye: p.zoomeye_query,
+                      fofa: p.fofa_query,
+                    })
                   }}
                   className="rounded-md bg-muted/50 px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
                 >
@@ -1461,7 +1346,7 @@ export function SearchPage() {
               <Search className="h-5 w-5" />
             </div>
             <p className="mt-3 text-sm text-muted-foreground">
-              选择单引擎查询，或切换至「多引擎聚合（去重）」跨平台完整收拢资产
+              默认已全选测绘引擎并启用「统一条件」自动翻译，输入任意筛选条件即可跨平台去重检索
             </p>
           </CardContent>
         </Card>
@@ -1471,12 +1356,6 @@ export function SearchPage() {
         asset={selectedAsset}
         open={Boolean(selectedAsset)}
         onOpenChange={(open) => !open && setSelectedAsset(null)}
-      />
-
-      <QueryBuilderModal
-        open={builderOpen}
-        onOpenChange={setBuilderOpen}
-        onApply={handleApplyStructured}
       />
 
       {/* Bookmark Dialog */}
@@ -1523,92 +1402,46 @@ export function SearchPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Async Full / Multi-Engine Export Dialog */}
+      {/* Async Full / Multi-Page Export Dialog */}
       <Dialog open={asyncExportOpen} onOpenChange={setAsyncExportOpen}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>全量 / 多页后台导出</DialogTitle>
             <DialogDescription>
-              支持单引擎或跨平台去重合并导出，完成后可在「导出与历史」下载。
+              自动分页拉取（选多引擎时按 IP:Port:Domain 去重合并），完成后在「导出与历史」下载。
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 text-xs">
-            <div className="flex items-center justify-between rounded-lg border bg-muted/20 px-3 py-2">
-              <div>
-                <div className="font-medium text-foreground">导出模式</div>
-                <div className="text-[11px] text-muted-foreground">
-                  {exportUseAggregate ? '多引擎自动分页拉取并按 IP:Port:Domain 去重合并' : '单引擎分页拉取'}
-                </div>
-              </div>
-              <div className="flex gap-1 rounded-md bg-muted p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setExportUseAggregate(false)}
-                  className={cn(
-                    'rounded px-2.5 py-1 text-xs cursor-pointer',
-                    !exportUseAggregate ? 'bg-background text-foreground font-medium shadow-xs' : 'text-muted-foreground'
-                  )}
-                >
-                  单引擎
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setExportUseAggregate(true)}
-                  className={cn(
-                    'rounded px-2.5 py-1 text-xs cursor-pointer',
-                    exportUseAggregate ? 'bg-background text-foreground font-medium shadow-xs' : 'text-muted-foreground'
-                  )}
-                >
-                  多引擎去重
-                </button>
+            <div className="space-y-1.5">
+              <Label className="text-xs">导出引擎（可多选去重）</Label>
+              <div className="flex flex-wrap gap-2">
+                {ALL_PROVIDERS.map((p) => {
+                  const checked = exportProviders.includes(p.id)
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => {
+                        setExportProviders((prev) =>
+                          prev.includes(p.id)
+                            ? prev.length > 1
+                              ? prev.filter((x) => x !== p.id)
+                              : prev
+                            : [...prev, p.id]
+                        )
+                      }}
+                      className={cn(
+                        'flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs cursor-pointer',
+                        checked ? 'border-primary bg-primary/10 text-foreground font-medium' : 'text-muted-foreground'
+                      )}
+                    >
+                      <span className={cn('h-1.5 w-1.5 rounded-full', p.dotClass)} />
+                      {p.short}
+                    </button>
+                  )
+                })}
               </div>
             </div>
-
-            {!exportUseAggregate ? (
-              <div className="space-y-1">
-                <Label className="text-xs">测绘引擎</Label>
-                <select
-                  value={exportProvider}
-                  onChange={(e) => setExportProvider(e.target.value as ProviderId)}
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                >
-                  <option value="quake">360 Quake v3</option>
-                  <option value="zoomeye">ZoomEye v2</option>
-                  <option value="fofa">FOFA v1</option>
-                </select>
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                <Label className="text-xs">选择导出引擎（可多选去重）</Label>
-                <div className="flex flex-wrap gap-2">
-                  {ALL_PROVIDERS.map((p) => {
-                    const checked = exportProviders.includes(p.id)
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => {
-                          setExportProviders((prev) =>
-                            prev.includes(p.id)
-                              ? prev.length > 1
-                                ? prev.filter((x) => x !== p.id)
-                                : prev
-                              : [...prev, p.id]
-                          )
-                        }}
-                        className={cn(
-                          'flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs cursor-pointer',
-                          checked ? 'border-primary bg-primary/10 text-foreground font-medium' : 'text-muted-foreground'
-                        )}
-                      >
-                        <span className={cn('h-1.5 w-1.5 rounded-full', p.dotClass)} />
-                        {p.short}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-            )}
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
@@ -1654,31 +1487,29 @@ export function SearchPage() {
             </div>
 
             {!exportAllMode && (
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {[200, 500, 1000, 2000].map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      onClick={() => setExportCount(n)}
-                      className={cn(
-                        'rounded border px-2 py-0.5 font-mono text-xs cursor-pointer',
-                        exportCount === n ? 'border-primary bg-primary/10 text-foreground' : 'text-muted-foreground'
-                      )}
-                    >
-                      {n} 条
-                    </button>
-                  ))}
-                  <Input
-                    type="number"
-                    min={10}
-                    max={10000}
-                    step={50}
-                    value={exportCount}
-                    onChange={(e) => setExportCount(Number(e.target.value))}
-                    className="h-7 w-24 font-mono text-xs"
-                  />
-                </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[200, 500, 1000, 2000].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setExportCount(n)}
+                    className={cn(
+                      'rounded border px-2 py-0.5 font-mono text-xs cursor-pointer',
+                      exportCount === n ? 'border-primary bg-primary/10 text-foreground' : 'text-muted-foreground'
+                    )}
+                  >
+                    {n} 条
+                  </button>
+                ))}
+                <Input
+                  type="number"
+                  min={10}
+                  max={10000}
+                  step={50}
+                  value={exportCount}
+                  onChange={(e) => setExportCount(Number(e.target.value))}
+                  className="h-7 w-24 font-mono text-xs"
+                />
               </div>
             )}
 
@@ -1689,7 +1520,7 @@ export function SearchPage() {
                 </div>
               )}
               {exportAllMode ? (
-                <span>将按系统设置上限（默认 2000 条/引擎，可在系统设置调整）自动翻页拉取全部命中并按实际返回消耗积分。</span>
+                <span>将按系统设置上限（默认 2000 条/引擎，可在系统设置调整）自动翻页拉取并按实际返回消耗积分。</span>
               ) : (
                 <span>
                   每个选中引擎最多拉取 <strong>{exportCount}</strong> 条，将按实际返回消耗对应平台额度。
@@ -1745,36 +1576,5 @@ export function SearchPage() {
         </DialogContent>
       </Dialog>
     </div>
-  )
-}
-
-function EngineTab({
-  active,
-  onClick,
-  label,
-  dotClass,
-  enabled,
-}: {
-  active: boolean
-  onClick: () => void
-  label: string
-  dotClass: string
-  enabled?: boolean
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        'flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-[background-color,color,box-shadow] duration-150 cursor-pointer',
-        active
-          ? 'bg-background text-foreground shadow-xs'
-          : 'text-muted-foreground hover:text-foreground'
-      )}
-    >
-      <span className={cn('h-2 w-2 rounded-full', dotClass)} />
-      <span>{label}</span>
-      {enabled === false && <span className="text-[10px] text-amber-400">·未启用</span>}
-    </button>
   )
 }
