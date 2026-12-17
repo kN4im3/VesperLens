@@ -37,29 +37,76 @@ func NewSearchService(db *gorm.DB, reg *provider.Registry, providerSvc *Provider
 }
 
 type SearchRequest struct {
-	Mode        string                   `json:"mode"`      // single | aggregate
-	Providers   []string                 `json:"providers"` // e.g. ["quake"], ["zoomeye"], ["fofa"]
-	Query       string                   `json:"query"`
-	Structured  provider.StructuredQuery `json:"structured"`
-	Page        int                      `json:"page"`
-	PageSize    int                      `json:"page_size"`
-	ForceLive   bool                     `json:"force_live"`
-	SubType     string                   `json:"sub_type"`
-	QuakeLatest *bool                    `json:"quake_latest"`
+	Mode            string                   `json:"mode"`      // single | aggregate
+	Providers       []string                 `json:"providers"` // e.g. ["quake"], ["zoomeye"], ["fofa"]
+	Query           string                   `json:"query"`
+	ProviderQueries map[string]string        `json:"provider_queries,omitempty"`
+	Structured      provider.StructuredQuery `json:"structured"`
+	Page            int                      `json:"page"`
+	PageSize        int                      `json:"page_size"`
+	ForceLive       bool                     `json:"force_live"`
+	SubType         string                   `json:"sub_type"`
+	QuakeLatest     *bool                    `json:"quake_latest"`
 }
 
 type SearchResponse struct {
-	Mode            string                          `json:"mode"`
-	Providers       []string                        `json:"providers"`
-	Total           int64                           `json:"total"`
-	Page            int                             `json:"page"`
-	PageSize        int                             `json:"page_size"`
-	FromCache       bool                            `json:"from_cache"`
-	DurationMs      int64                           `json:"duration_ms"`
-	Assets          []provider.Asset                `json:"assets"`
-	Facets          provider.Facets                 `json:"facets"`
-	ProviderSummary []provider.ProviderSearchResult `json:"provider_summary"`
-	Warnings        []string                        `json:"warnings,omitempty"`
+	Mode             string                          `json:"mode"`
+	Providers        []string                        `json:"providers"`
+	Total            int64                           `json:"total"`
+	MaxProviderTotal int64                           `json:"max_provider_total"`
+	Page             int                             `json:"page"`
+	PageSize         int                             `json:"page_size"`
+	FromCache        bool                            `json:"from_cache"`
+	DurationMs       int64                           `json:"duration_ms"`
+	Assets           []provider.Asset                `json:"assets"`
+	Facets           provider.Facets                 `json:"facets"`
+	ProviderSummary  []provider.ProviderSearchResult `json:"provider_summary"`
+	Warnings         []string                        `json:"warnings,omitempty"`
+}
+
+func resolveEngineQuery(p provider.Provider, rawQuery string, sq provider.StructuredQuery, perEngine map[string]string) string {
+	if perEngine != nil {
+		if q := strings.TrimSpace(perEngine[p.Name()]); q != "" {
+			return q
+		}
+	}
+	if sq.HasStructuredFields() {
+		if q := strings.TrimSpace(p.TranslateStructured(sq)); q != "" {
+			return q
+		}
+	}
+	return strings.TrimSpace(rawQuery)
+}
+
+func hasAnyProviderQuery(m map[string]string) bool {
+	for _, v := range m {
+		if strings.TrimSpace(v) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func formatDisplayQuery(providers []string, rawQuery string, sq provider.StructuredQuery, perEngine map[string]string) string {
+	if q := strings.TrimSpace(rawQuery); q != "" {
+		return q
+	}
+	if hasAnyProviderQuery(perEngine) {
+		var parts []string
+		for _, p := range providers {
+			if q := strings.TrimSpace(perEngine[p]); q != "" {
+				parts = append(parts, fmt.Sprintf("%s: %s", p, q))
+			}
+		}
+		if len(parts) > 0 {
+			return strings.Join(parts, " | ")
+		}
+	}
+	if sq.HasStructuredFields() {
+		b, _ := json.Marshal(sq)
+		return string(b)
+	}
+	return ""
 }
 
 func (s *SearchService) CheckUserDailyLimit(user *model.User) error {
@@ -113,7 +160,7 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 		}
 	}
 
-	if strings.TrimSpace(req.Query) == "" && !req.Structured.HasStructuredFields() && strings.TrimSpace(req.Structured.RawQuery) == "" {
+	if strings.TrimSpace(req.Query) == "" && !req.Structured.HasStructuredFields() && strings.TrimSpace(req.Structured.RawQuery) == "" && !hasAnyProviderQuery(req.ProviderQueries) {
 		return nil, errors.New("请输入查询语法或至少填写一个筛选条件")
 	}
 	if req.Structured.RawQuery == "" {
@@ -129,14 +176,15 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 	}
 
 	var (
-		wg          sync.WaitGroup
-		mu          sync.Mutex
-		results     = make([]*provider.ProviderSearchResult, 0, len(targetProviders))
-		summaries   = make([]provider.ProviderSearchResult, 0, len(targetProviders))
-		warnings    []string
-		allCached   = true
-		anySuccess  = false
-		totalAcross int64
+		wg               sync.WaitGroup
+		mu               sync.Mutex
+		results          = make([]*provider.ProviderSearchResult, 0, len(targetProviders))
+		summaries        = make([]provider.ProviderSearchResult, 0, len(targetProviders))
+		warnings         []string
+		allCached        = true
+		anySuccess       = false
+		totalAcross      int64
+		maxProviderTotal int64
 	)
 
 	for _, pName := range targetProviders {
@@ -151,10 +199,7 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 				return
 			}
 
-			queryStr := strings.TrimSpace(req.Query)
-			if req.Structured.HasStructuredFields() {
-				queryStr = p.TranslateStructured(req.Structured)
-			}
+			queryStr := resolveEngineQuery(p, req.Query, req.Structured, req.ProviderQueries)
 			if queryStr == "" {
 				mu.Lock()
 				warnings = append(warnings, fmt.Sprintf("%s 查询语句为空", p.DisplayName()))
@@ -218,6 +263,9 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 			}
 			anySuccess = true
 			totalAcross += res.Total
+			if res.Total > maxProviderTotal {
+				maxProviderTotal = res.Total
+			}
 			results = append(results, res)
 			summaries = append(summaries, provider.ProviderSearchResult{
 				Provider:   res.Provider,
@@ -231,11 +279,7 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 	wg.Wait()
 
 	durationMs := time.Since(started).Milliseconds()
-	displayQuery := strings.TrimSpace(req.Query)
-	if displayQuery == "" {
-		b, _ := json.Marshal(req.Structured)
-		displayQuery = string(b)
-	}
+	displayQuery := formatDisplayQuery(targetProviders, req.Query, req.Structured, req.ProviderQueries)
 
 	if !anySuccess {
 		errMsg := strings.Join(warnings, "; ")
@@ -259,17 +303,18 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 	s.saveHistory(user, mode, targetProviders, displayQuery, req.Page, req.PageSize, totalAcross, len(assets), allCached, durationMs, "success", "")
 
 	return &SearchResponse{
-		Mode:            mode,
-		Providers:       targetProviders,
-		Total:           totalAcross,
-		Page:            req.Page,
-		PageSize:        req.PageSize,
-		FromCache:       allCached,
-		DurationMs:      durationMs,
-		Assets:          assets,
-		Facets:          facets,
-		ProviderSummary: summaries,
-		Warnings:        warnings,
+		Mode:             mode,
+		Providers:        targetProviders,
+		Total:            totalAcross,
+		MaxProviderTotal: maxProviderTotal,
+		Page:             req.Page,
+		PageSize:         req.PageSize,
+		FromCache:        allCached,
+		DurationMs:       durationMs,
+		Assets:           assets,
+		Facets:           facets,
+		ProviderSummary:  summaries,
+		Warnings:         warnings,
 	}, nil
 }
 

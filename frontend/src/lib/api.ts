@@ -160,10 +160,15 @@ export const api = {
   // Async Export Tasks
   listExportTasks: () => request<ExportTask[]>('/export-tasks'),
   createExportTask: (payload: {
-    provider: string
-    query: string
-    format: 'xlsx' | 'csv' | 'json'
-    target_count: number
+    provider?: string
+    providers?: string[]
+    query?: string
+    provider_queries?: Record<string, string>
+    structured?: StructuredQuery
+    sub_type?: string
+    format: 'xlsx' | 'csv' | 'json' | 'ip_port' | 'urls'
+    target_count?: number
+    export_all?: boolean
   }) =>
     request<ExportTask>('/export-tasks', {
       method: 'POST',

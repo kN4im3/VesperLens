@@ -185,10 +185,15 @@ export function HistoryPage() {
                         {formatDateTime(t.created_at)}
                       </TableCell>
                       <TableCell className="max-w-md">
-                        <div className="flex items-center gap-1.5">
-                          <Badge variant={t.provider === 'quake' ? 'quake' : t.provider === 'fofa' ? 'fofa' : 'zoomeye'}>
-                            {t.provider}
-                          </Badge>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {t.provider.split(',').filter(Boolean).map((p) => (
+                            <Badge
+                              key={p}
+                              variant={p === 'quake' ? 'quake' : p === 'fofa' ? 'fofa' : 'zoomeye'}
+                            >
+                              {p}
+                            </Badge>
+                          ))}
                           <span className="truncate font-mono text-xs" title={t.query}>{t.query}</span>
                         </div>
                       </TableCell>

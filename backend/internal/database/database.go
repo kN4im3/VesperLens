@@ -126,7 +126,7 @@ func seedDefaults(db *gorm.DB, cfg *config.Config) error {
 		"max_page_size":      "100",
 		"viewer_max_size":    "20",
 		"enable_query_cache": "true",
-		"max_export_rows":    "1000",
+		"max_export_rows":    "2000",
 	}
 	for k, v := range defaultSettings {
 		var s model.SystemSetting

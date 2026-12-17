@@ -44,54 +44,136 @@ func NewExportTaskService(ctx context.Context, db *gorm.DB, cfg *config.Config, 
 }
 
 type CreateExportTaskInput struct {
-	Provider    string `json:"provider" binding:"required"` // quake, zoomeye, fofa
-	Query       string `json:"query" binding:"required"`
-	Format      string `json:"format"`       // xlsx, csv, json
-	TargetCount int    `json:"target_count"` // e.g. 200, 500, 1000
+	Provider        string                   `json:"provider"` // quake, zoomeye, fofa (or comma-separated)
+	Providers       []string                 `json:"providers,omitempty"`
+	Query           string                   `json:"query"`
+	ProviderQueries map[string]string        `json:"provider_queries,omitempty"`
+	Structured      provider.StructuredQuery `json:"structured,omitempty"`
+	SubType         string                   `json:"sub_type,omitempty"`
+	Format          string                   `json:"format"`       // xlsx, csv, json, ip_port, urls
+	TargetCount     int                      `json:"target_count"` // per engine limit; e.g. 200, 500, 2000
+	ExportAll       bool                     `json:"export_all,omitempty"`
+}
+
+type exportJobSpec struct {
+	Providers    []string
+	Queries      map[string]string
+	SubType      string
+	Format       string
+	TargetCount  int
+	DisplayQuery string
+}
+
+func normalizeExportFormat(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "csv":
+		return "csv"
+	case "json":
+		return "json"
+	case "ip_port", "txt":
+		return "ip_port"
+	case "urls":
+		return "urls"
+	default:
+		return "xlsx"
+	}
+}
+
+func (s *ExportTaskService) prepareExportPlan(in CreateExportTaskInput, maxExport int) (exportJobSpec, error) {
+	if maxExport <= 0 {
+		maxExport = 2000
+	}
+
+	rawProviders := in.Providers
+	if len(rawProviders) == 0 && strings.TrimSpace(in.Provider) != "" {
+		rawProviders = strings.Split(in.Provider, ",")
+	}
+
+	seen := map[string]bool{}
+	var activeProviders []string
+	queries := make(map[string]string)
+
+	for _, rp := range rawProviders {
+		pName := strings.ToLower(strings.TrimSpace(rp))
+		if pName == "" || seen[pName] {
+			continue
+		}
+		p, ok := s.registry.Get(pName)
+		if !ok {
+			if len(rawProviders) == 1 {
+				return exportJobSpec{}, fmt.Errorf("不支持的导出引擎: %s", pName)
+			}
+			continue
+		}
+		seen[pName] = true
+		q := resolveEngineQuery(p, in.Query, in.Structured, in.ProviderQueries)
+		if q != "" {
+			activeProviders = append(activeProviders, pName)
+			queries[pName] = q
+		}
+	}
+
+	if len(seen) == 0 {
+		return exportJobSpec{}, errors.New("请至少选择一个有效的导出引擎")
+	}
+	if len(activeProviders) == 0 {
+		return exportJobSpec{}, errors.New("查询语句不能为空")
+	}
+
+	target := in.TargetCount
+	if in.ExportAll || target > maxExport {
+		target = maxExport
+	} else if target <= 0 {
+		target = 200
+		if target > maxExport {
+			target = maxExport
+		}
+	}
+
+	subType := strings.TrimSpace(in.SubType)
+	if subType == "" {
+		subType = "all"
+	}
+
+	format := normalizeExportFormat(in.Format)
+	displayQuery := formatDisplayQuery(activeProviders, in.Query, in.Structured, in.ProviderQueries)
+
+	return exportJobSpec{
+		Providers:    activeProviders,
+		Queries:      queries,
+		SubType:      subType,
+		Format:       format,
+		TargetCount:  target,
+		DisplayQuery: displayQuery,
+	}, nil
 }
 
 func (s *ExportTaskService) CreateTask(user *model.User, in CreateExportTaskInput) (*model.ExportTask, error) {
-	pName := strings.ToLower(strings.TrimSpace(in.Provider))
-	if _, ok := s.registry.Get(pName); !ok {
-		return nil, fmt.Errorf("不支持的导出引擎: %s", pName)
-	}
-	if strings.TrimSpace(in.Query) == "" {
-		return nil, errors.New("查询语句不能为空")
-	}
-
-	maxExport := s.providerSvc.GetSettingInt("max_export_rows", 1000)
-	target := in.TargetCount
-	if target <= 0 {
-		target = 100
-	}
-	if target > maxExport {
-		target = maxExport
-	}
-
-	format := strings.ToLower(strings.TrimSpace(in.Format))
-	if format != "csv" && format != "json" {
-		format = "xlsx"
+	maxExport := s.providerSvc.GetSettingInt("max_export_rows", 2000)
+	spec, err := s.prepareExportPlan(in, maxExport)
+	if err != nil {
+		return nil, err
 	}
 
 	task := &model.ExportTask{
 		UserID:        user.ID,
 		Username:      user.Username,
-		Provider:      pName,
-		Query:         strings.TrimSpace(in.Query),
-		Format:        format,
-		TargetCount:   target,
-		EstimatedCost: target,
+		Provider:      strings.Join(spec.Providers, ","),
+		Query:         spec.DisplayQuery,
+		Format:        spec.Format,
+		TargetCount:   spec.TargetCount,
+		EstimatedCost: spec.TargetCount * len(spec.Providers),
 		Status:        "pending",
 	}
 	if err := s.db.Create(task).Error; err != nil {
 		return nil, err
 	}
 
-	go s.runTask(task.ID)
+	go s.runTask(task.ID, spec)
 	return task, nil
 }
 
-func (s *ExportTaskService) runTask(taskID uint) {
+func (s *ExportTaskService) runTask(taskID uint, spec exportJobSpec) {
 	var task model.ExportTask
 	if err := s.db.First(&task, taskID).Error; err != nil {
 		return
@@ -107,54 +189,94 @@ func (s *ExportTaskService) runTask(taskID uint) {
 
 	_ = s.db.Model(&task).Update("status", "running").Error
 
-	p, ok := s.registry.Get(task.Provider)
-	if !ok {
-		s.failTask(&task, "未知测绘引擎")
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(s.baseCtx, 5*time.Minute)
+	ctx, cancel := context.WithTimeout(s.baseCtx, 8*time.Minute)
 	defer cancel()
 
 	pageSize := 100
-	if task.TargetCount < pageSize {
-		pageSize = task.TargetCount
+	if spec.TargetCount < pageSize {
+		pageSize = spec.TargetCount
+	}
+
+	var provResults []*provider.ProviderSearchResult
+	var warnings []string
+	totalRawFetched := 0
+
+	for _, pName := range spec.Providers {
+		if ctx.Err() != nil {
+			warnings = append(warnings, "导出任务已超时或取消")
+			break
+		}
+		p, ok := s.registry.Get(pName)
+		if !ok {
+			warnings = append(warnings, fmt.Sprintf("未知测绘引擎: %s", pName))
+			continue
+		}
+		queryStr := spec.Queries[pName]
+		var engineAssets []provider.Asset
+
+		for page := 1; len(engineAssets) < spec.TargetCount; page++ {
+			remaining := spec.TargetCount - len(engineAssets)
+			size := pageSize
+			if remaining < size {
+				size = remaining
+			}
+			res, err := s.providerSvc.SearchWithFailover(ctx, p, provider.SearchParams{
+				Query:       queryStr,
+				Page:        page,
+				PageSize:    size,
+				IgnoreCache: false,
+				SubType:     spec.SubType,
+				Latest:      true,
+			})
+			if err != nil {
+				warnings = append(warnings, fmt.Sprintf("%s: %v", p.DisplayName(), err))
+				break
+			}
+			if len(res.Assets) == 0 {
+				break
+			}
+			engineAssets = append(engineAssets, res.Assets...)
+			totalRawFetched += len(res.Assets)
+			_ = s.db.Model(&task).Update("fetched_count", totalRawFetched).Error
+
+			if int64(len(engineAssets)) >= res.Total || len(res.Assets) < size || len(engineAssets) >= spec.TargetCount {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				warnings = append(warnings, fmt.Sprintf("%s: 任务中断", p.DisplayName()))
+			case <-time.After(400 * time.Millisecond):
+			}
+			if ctx.Err() != nil {
+				break
+			}
+		}
+
+		if len(engineAssets) > 0 {
+			provResults = append(provResults, &provider.ProviderSearchResult{
+				Provider: pName,
+				Assets:   engineAssets,
+			})
+		}
 	}
 
 	var collected []provider.Asset
-	for page := 1; len(collected) < task.TargetCount; page++ {
-		remaining := task.TargetCount - len(collected)
-		size := pageSize
-		if remaining < size {
-			size = remaining
+	if len(provResults) == 1 {
+		collected = provResults[0].Assets
+	} else if len(provResults) > 1 {
+		collected = provider.MergeAndDeduplicate(provResults)
+	}
+
+	if len(collected) == 0 {
+		msg := "未拉取到任何资产数据"
+		if len(warnings) > 0 {
+			msg = strings.Join(warnings, "；")
 		}
-		res, err := s.providerSvc.SearchWithFailover(ctx, p, provider.SearchParams{
-			Query:       task.Query,
-			Page:        page,
-			PageSize:    size,
-			IgnoreCache: false,
-			SubType:     "all",
-			Latest:      true,
-		})
-		if err != nil {
-			if len(collected) == 0 {
-				s.failTask(&task, err.Error())
-				return
-			}
-			// Partial export succeeded; finalize what we got with warning note
-			task.ErrorMsg = "部分页拉取中断: " + err.Error()
-			break
-		}
-		if len(res.Assets) == 0 {
-			break
-		}
-		collected = append(collected, res.Assets...)
-		_ = s.db.Model(&task).Update("fetched_count", len(collected)).Error
-		if int64(len(collected)) >= res.Total || len(res.Assets) < size {
-			break
-		}
-		// Gentle pacing between pages to respect third-party rate limits
-		time.Sleep(400 * time.Millisecond)
+		s.failTask(&task, msg)
+		return
+	}
+	if len(warnings) > 0 {
+		task.ErrorMsg = "部分引擎拉取提示: " + strings.Join(warnings, "；")
 	}
 
 	data, _, fileName, err := ExportAssets(collected, task.Format)

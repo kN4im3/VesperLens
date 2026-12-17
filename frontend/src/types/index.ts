@@ -104,6 +104,7 @@ export interface SearchRequest {
   mode: 'single' | 'aggregate'
   providers: string[]
   query: string
+  provider_queries?: Record<string, string>
   structured?: StructuredQuery
   page: number
   page_size: number
@@ -124,6 +125,7 @@ export interface SearchResponse {
   mode: string
   providers: string[]
   total: number
+  max_provider_total?: number
   page: number
   page_size: number
   from_cache: boolean
