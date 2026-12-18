@@ -131,6 +131,43 @@ function appendFacetClause(provider: string, baseQuery: string, clause: string):
   return `(${trimmed})${joiner}${clause}`
 }
 
+function parseProviderOverrideQuery(raw: string): Record<string, string> | null {
+  const segments: string[] = []
+  let inQuotes = false
+  let escaped = false
+  let start = 0
+
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]
+    if (escaped) {
+      escaped = false
+      continue
+    }
+    if (ch === '\\') {
+      escaped = true
+      continue
+    }
+    if (ch === '"') {
+      inQuotes = !inQuotes
+      continue
+    }
+    if (!inQuotes && raw.startsWith(' | ', i)) {
+      segments.push(raw.slice(start, i))
+      start = i + 3
+      i += 2
+    }
+  }
+  segments.push(raw.slice(start))
+
+  const perEngine: Record<string, string> = {}
+  for (const seg of segments) {
+    const m = seg.match(/^(quake|zoomeye|fofa):\s+(.+)$/i)
+    if (!m) return null
+    perEngine[m[1].toLowerCase() as ProviderId] = m[2].trim()
+  }
+  return Object.keys(perEngine).length > 0 ? perEngine : null
+}
+
 function buildPageNumbers(current: number, totalPages: number): Array<number | 'dots'> {
   if (totalPages <= 7) {
     return Array.from({ length: totalPages }, (_, i) => i + 1)
@@ -383,18 +420,8 @@ export function SearchPage() {
       sub_type: subType,
       quake_latest: true,
     }
-    const segments = st.query.split(' | ')
-    const perEngine: Record<string, string> = {}
-    let allPrefixed = segments.length > 0
-    for (const seg of segments) {
-      const m = seg.match(/^(quake|zoomeye|fofa):\s+(.+)$/i)
-      if (!m) {
-        allPrefixed = false
-        break
-      }
-      perEngine[m[1].toLowerCase() as ProviderId] = m[2].trim()
-    }
-    if (allPrefixed && Object.keys(perEngine).length > 0) {
+    const perEngine = parseProviderOverrideQuery(st.query)
+    if (perEngine) {
       legacyReq.provider_queries = perEngine
     } else {
       legacyReq.query = st.query

@@ -340,6 +340,7 @@ func (s *SearchService) FetchPoolSlice(ctx context.Context, opts PoolFetchOption
 	}
 
 	// Sequential pool mode (offset <= existingPoolLen)
+	poolLoadedFromCache := pool != nil
 	if pool == nil {
 		pool = &cachedPoolPayload{
 			Provider:  opts.ProviderName,
@@ -437,8 +438,8 @@ doneLoop:
 		if opts.ForceRefresh && upstreamSucceeded {
 			s.invalidateQueryCaches(opts.ProviderName, opts.Query)
 		}
-		if fetchedThisCall > 0 || (opts.ForceRefresh && upstreamSucceeded) {
-			if initialCachedLen == 0 || opts.ForceRefresh || pool.CachedAt.IsZero() {
+		if upstreamSucceeded {
+			if !poolLoadedFromCache || opts.ForceRefresh || pool.CachedAt.IsZero() {
 				pool.CachedAt = time.Now()
 			}
 			s.savePool(poolKey, opts.ProviderName, opts.Query, pool, cacheTTL)
@@ -467,7 +468,7 @@ doneLoop:
 		}
 	}
 
-	fromCache := fetchedThisCall == 0 && initialCachedLen > 0
+	fromCache := !upstreamSucceeded && poolLoadedFromCache
 	var cachedAtPtr *time.Time
 	if !pool.CachedAt.IsZero() {
 		ts := pool.CachedAt
