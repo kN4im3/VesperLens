@@ -442,12 +442,16 @@ export const api = {
     ),
   exportEnterpriseAssets: (
     enterpriseId: number,
-    format: 'xlsx' | 'csv' | 'json' | 'ip_port' | 'urls'
-  ) =>
-    downloadFile(
-      `/enterprises/${enterpriseId}/assets/export?format=${format}`,
+    format: 'xlsx' | 'csv' | 'json' | 'ip_port' | 'urls',
+    q = ''
+  ) => {
+    const qs = new URLSearchParams({ format })
+    if (q) qs.set('q', q)
+    return downloadFile(
+      `/enterprises/${enterpriseId}/assets/export?${qs.toString()}`,
       `enterprise-${enterpriseId}-assets.${format === 'ip_port' || format === 'urls' ? 'txt' : format}`
-    ),
+    )
+  },
 
   // ICP Filing
   listICPRecords: (params?: { q?: string; enterprise_id?: number; source?: string }) => {

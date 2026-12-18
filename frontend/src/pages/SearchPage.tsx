@@ -102,6 +102,35 @@ function cleanStructured(sq: StructuredQuery): StructuredQuery {
   return out
 }
 
+function buildFacetClause(
+  provider: string,
+  field: 'country' | 'port' | 'service' | 'component',
+  val: string
+): string {
+  const esc = val.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+  if (field === 'port') {
+    return provider === 'quake' ? `port:${esc}` : provider === 'fofa' ? `port="${esc}"` : `port=${esc}`
+  }
+  if (field === 'country') {
+    return provider === 'quake' ? `country_cn:"${esc}"` : `country="${esc}"`
+  }
+  if (field === 'service') {
+    return provider === 'quake'
+      ? `service:"${esc}"`
+      : provider === 'fofa'
+      ? `protocol="${esc}"`
+      : `service="${esc}"`
+  }
+  return provider === 'quake' ? `app:"${esc}"` : `app="${esc}"`
+}
+
+function appendFacetClause(provider: string, baseQuery: string, clause: string): string {
+  const trimmed = baseQuery.trim()
+  if (!trimmed) return clause
+  const joiner = provider === 'quake' ? ' AND ' : ' && '
+  return `(${trimmed})${joiner}${clause}`
+}
+
 function buildPageNumbers(current: number, totalPages: number): Array<number | 'dots'> {
   if (totalPages <= 7) {
     return Array.from({ length: totalPages }, (_, i) => i + 1)
@@ -379,6 +408,47 @@ export function SearchPage() {
   }, [location.state])
 
   const handleSelectFacet = (field: 'country' | 'port' | 'service' | 'component', val: string) => {
+    const hasLegacyReq =
+      !hasStructuredValues(structuredForm) &&
+      lastSearchReq &&
+      (Boolean(lastSearchReq.query?.trim()) ||
+        Boolean(lastSearchReq.provider_queries && Object.keys(lastSearchReq.provider_queries).length > 0))
+
+    if (hasLegacyReq && lastSearchReq) {
+      let nextReq: SearchRequest
+      if (
+        lastSearchReq.providers.length === 1 &&
+        lastSearchReq.query?.trim() &&
+        (!lastSearchReq.provider_queries || Object.keys(lastSearchReq.provider_queries).length === 0)
+      ) {
+        const only = lastSearchReq.providers[0]
+        nextReq = {
+          ...lastSearchReq,
+          query: appendFacetClause(only, lastSearchReq.query, buildFacetClause(only, field, val)),
+          page: 1,
+          force_live: false,
+        }
+      } else {
+        const nextPerEngine: Record<string, string> = {}
+        for (const p of lastSearchReq.providers) {
+          const baseQ = lastSearchReq.provider_queries?.[p] ?? lastSearchReq.query ?? ''
+          nextPerEngine[p] = appendFacetClause(p, baseQ, buildFacetClause(p, field, val))
+        }
+        nextReq = {
+          ...lastSearchReq,
+          query: '',
+          provider_queries: nextPerEngine,
+          page: 1,
+          force_live: false,
+        }
+      }
+      setSelectedMap(new Map())
+      setPage(1)
+      setLastSearchReq(nextReq)
+      searchMutation.mutate(nextReq)
+      return
+    }
+
     const nextSq = { ...structuredForm }
     if (field === 'port') nextSq.port = val
     else if (field === 'country') nextSq.country = val

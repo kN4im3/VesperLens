@@ -270,28 +270,46 @@ func (s *EnterpriseService) CreateEnterprise(user *model.User, in EnterpriseInpu
 
 func (s *EnterpriseService) UpdateEnterprise(id uint, in EnterpriseInput) (*model.Enterprise, error) {
 	var ent model.Enterprise
-	if err := s.db.First(&ent, id).Error; err != nil {
-		return nil, errors.New("企业不存在")
-	}
-	if n := strings.TrimSpace(in.Name); n != "" && n != ent.Name {
-		var dup model.Enterprise
-		if err := s.db.Where("name = ? AND id <> ?", n, id).First(&dup).Error; err == nil {
-			return nil, fmt.Errorf("企业「%s」已存在", n)
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.First(&ent, id).Error; err != nil {
+			return errors.New("企业不存在")
 		}
-		ent.Name = n
-	}
-	ent.CreditCode = strings.TrimSpace(in.CreditCode)
-	ent.LegalPerson = strings.TrimSpace(in.LegalPerson)
-	ent.RegCapital = strings.TrimSpace(in.RegCapital)
-	if st := strings.TrimSpace(in.Status); st != "" {
-		ent.Status = st
-	}
-	ent.Industry = strings.TrimSpace(in.Industry)
-	ent.Region = strings.TrimSpace(in.Region)
-	ent.Website = strings.TrimSpace(in.Website)
-	ent.Tags = strings.TrimSpace(in.Tags)
-	ent.Notes = strings.TrimSpace(in.Notes)
-	if err := s.db.Save(&ent).Error; err != nil {
+		oldName := ent.Name
+		if n := strings.TrimSpace(in.Name); n != "" && n != ent.Name {
+			var dup model.Enterprise
+			if err := tx.Where("name = ? AND id <> ?", n, id).First(&dup).Error; err == nil {
+				return fmt.Errorf("企业「%s」已存在", n)
+			}
+			ent.Name = n
+		}
+		ent.CreditCode = strings.TrimSpace(in.CreditCode)
+		ent.LegalPerson = strings.TrimSpace(in.LegalPerson)
+		ent.RegCapital = strings.TrimSpace(in.RegCapital)
+		if st := strings.TrimSpace(in.Status); st != "" {
+			ent.Status = st
+		}
+		ent.Industry = strings.TrimSpace(in.Industry)
+		ent.Region = strings.TrimSpace(in.Region)
+		ent.Website = strings.TrimSpace(in.Website)
+		ent.Tags = strings.TrimSpace(in.Tags)
+		ent.Notes = strings.TrimSpace(in.Notes)
+		if err := tx.Save(&ent).Error; err != nil {
+			return err
+		}
+		if ent.Name != oldName {
+			if err := tx.Model(&model.ICPRecord{}).
+				Where("enterprise_id = ?", ent.ID).
+				Update("company_name", ent.Name).Error; err != nil {
+				return err
+			}
+			if err := tx.Model(&model.ICPRecord{}).
+				Where("enterprise_id IS NULL AND company_name = ?", ent.Name).
+				Update("enterprise_id", ent.ID).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	return &ent, nil
@@ -596,19 +614,24 @@ func (s *EnterpriseService) ListAllICPRecordsForExport(q string, enterpriseID ui
 
 	const batchSize = 1000
 	out := make([]model.ICPRecord, 0, int(total))
-	for offset := 0; offset < int(total); offset += batchSize {
+	var lastID uint
+	for {
+		tx := s.buildICPFilterQuery(q, enterpriseID, source)
+		if lastID > 0 {
+			tx = tx.Where("id < ?", lastID)
+		}
 		var chunk []model.ICPRecord
-		if err := s.buildICPFilterQuery(q, enterpriseID, source).
-			Order("updated_at desc, id desc").
-			Offset(offset).
-			Limit(batchSize).
-			Find(&chunk).Error; err != nil {
+		if err := tx.Order("id desc").Limit(batchSize).Find(&chunk).Error; err != nil {
 			return nil, err
 		}
 		if len(chunk) == 0 {
 			break
 		}
 		out = append(out, chunk...)
+		lastID = chunk[len(chunk)-1].ID
+		if len(chunk) < batchSize {
+			break
+		}
 	}
 	return out, nil
 }
@@ -661,11 +684,25 @@ func (s *EnterpriseService) upsertICPRecord(user *model.User, in ICPRecordInput)
 	var existing model.ICPRecord
 	err := s.db.Where("domain = ? AND service_license = ?", domain, svcLic).First(&existing).Error
 	if err == nil {
-		if entID != nil && existing.EnterpriseID == nil {
-			existing.EnterpriseID = entID
+		if in.EnterpriseID != nil {
+			existing.EnterpriseID = in.EnterpriseID
+			if companyName == "" {
+				var ent model.Enterprise
+				if err := s.db.First(&ent, *in.EnterpriseID).Error; err == nil {
+					companyName = ent.Name
+				}
+			}
 		}
 		if companyName != "" {
-			existing.CompanyName = companyName
+			if companyName != existing.CompanyName {
+				existing.CompanyName = companyName
+				if in.EnterpriseID == nil {
+					// Reconcile EnterpriseID to the new owner (or nil if unmatched) so old enterprise links do not persist.
+					existing.EnterpriseID = entID
+				}
+			} else if existing.EnterpriseID == nil && entID != nil {
+				existing.EnterpriseID = entID
+			}
 		}
 		if mainLic != "" {
 			existing.MainLicense = mainLic
@@ -1456,10 +1493,13 @@ func (s *EnterpriseService) ListEnterpriseAssets(enterpriseID uint, q string) ([
 	return list, tx.Find(&list).Error
 }
 
-func (s *EnterpriseService) ExportEnterpriseAssets(enterpriseID uint, format string) ([]byte, string, string, error) {
-	rows, err := s.ListEnterpriseAssets(enterpriseID, "")
+func (s *EnterpriseService) ExportEnterpriseAssets(enterpriseID uint, q string, format string) ([]byte, string, string, error) {
+	rows, err := s.ListEnterpriseAssets(enterpriseID, q)
 	if err != nil {
 		return nil, "", "", err
+	}
+	if len(rows) == 0 {
+		return nil, "", "", errors.New("暂无可导出的企业聚合资产")
 	}
 	assets := make([]provider.Asset, 0, len(rows))
 	for _, r := range rows {

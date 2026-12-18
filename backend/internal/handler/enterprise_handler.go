@@ -327,9 +327,9 @@ func (h *EnterpriseHandler) ExportAssets(c *gin.Context) {
 		return
 	}
 	format := strings.TrimSpace(c.DefaultQuery("format", "xlsx"))
-	data, contentType, filename, err := h.entSvc.ExportEnterpriseAssets(uint(id), format)
+	data, contentType, filename, err := h.entSvc.ExportEnterpriseAssets(uint(id), c.Query("q"), format)
 	if err != nil {
-		Fail(c, http.StatusInternalServerError, "导出企业资产失败: "+err.Error())
+		Fail(c, http.StatusBadRequest, err.Error())
 		return
 	}
 	user := middleware.CurrentUser(c)

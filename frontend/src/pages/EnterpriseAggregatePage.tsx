@@ -354,7 +354,11 @@ export function EnterpriseAggregatePage() {
                 variant="outline"
                 size="sm"
                 className="h-7 text-xs"
-                onClick={() => api.exportEnterpriseAssets(enterpriseId, 'xlsx')}
+                onClick={() =>
+                  api
+                    .exportEnterpriseAssets(enterpriseId, 'xlsx', assetFilter)
+                    .catch((e) => toast.error(e instanceof Error ? e.message : '导出失败'))
+                }
               >
                 <Download className="h-3 w-3" /> Excel
               </Button>
@@ -362,7 +366,11 @@ export function EnterpriseAggregatePage() {
                 variant="outline"
                 size="sm"
                 className="h-7 text-xs"
-                onClick={() => api.exportEnterpriseAssets(enterpriseId, 'csv')}
+                onClick={() =>
+                  api
+                    .exportEnterpriseAssets(enterpriseId, 'csv', assetFilter)
+                    .catch((e) => toast.error(e instanceof Error ? e.message : '导出失败'))
+                }
               >
                 CSV
               </Button>
@@ -370,7 +378,11 @@ export function EnterpriseAggregatePage() {
                 variant="outline"
                 size="sm"
                 className="h-7 text-xs"
-                onClick={() => api.exportEnterpriseAssets(enterpriseId, 'ip_port')}
+                onClick={() =>
+                  api
+                    .exportEnterpriseAssets(enterpriseId, 'ip_port', assetFilter)
+                    .catch((e) => toast.error(e instanceof Error ? e.message : '导出失败'))
+                }
               >
                 IP:Port
               </Button>
@@ -378,7 +390,11 @@ export function EnterpriseAggregatePage() {
                 variant="outline"
                 size="sm"
                 className="h-7 text-xs"
-                onClick={() => api.exportEnterpriseAssets(enterpriseId, 'urls')}
+                onClick={() =>
+                  api
+                    .exportEnterpriseAssets(enterpriseId, 'urls', assetFilter)
+                    .catch((e) => toast.error(e instanceof Error ? e.message : '导出失败'))
+                }
               >
                 URLs
               </Button>
