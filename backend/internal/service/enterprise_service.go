@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"cyberlens/internal/model"
 	"cyberlens/internal/provider"
 
+	"golang.org/x/net/idna"
 	"gorm.io/gorm"
 )
 
@@ -796,56 +798,141 @@ func (s *EnterpriseService) DeleteICPRecord(id uint) error {
 	return nil
 }
 
-type ICPLookupResponse struct {
-	Keyword   string            `json:"keyword"`
-	Mode      string            `json:"mode"`
-	Inserted  int               `json:"inserted"`
-	Updated   int               `json:"updated"`
-	Total     int               `json:"total"`
-	Records   []model.ICPRecord `json:"records"`
-	Warnings  []string          `json:"warnings,omitempty"`
+type ICPLookupEngineReport struct {
+	Provider  string `json:"provider"`
+	QueryUsed string `json:"query_used"`
+	RawHits   int    `json:"raw_hits"`
+	Extracted int    `json:"extracted"`
+	FromCache bool   `json:"from_cache"`
+	Error     string `json:"error,omitempty"`
 }
 
-var domainLikeRe = regexp.MustCompile(`^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`)
+type ICPLookupResponse struct {
+	Keyword       string                  `json:"keyword"`
+	Mode          string                  `json:"mode"`
+	Inserted      int                     `json:"inserted"`
+	Updated       int                     `json:"updated"`
+	Total         int                     `json:"total"`
+	Records       []model.ICPRecord       `json:"records"`
+	EngineReports []ICPLookupEngineReport `json:"engine_reports,omitempty"`
+	Warnings      []string                `json:"warnings,omitempty"`
+}
+
+var (
+	domainLabelRe    = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+	asciiTLDRe       = regexp.MustCompile(`^[a-z]{2,63}$`)
+	punycodeTLDRe    = regexp.MustCompile(`^xn--[a-z0-9]{2,59}$`)
+	telecomLicenseRe = regexp.MustCompile(`^[\p{Han}][A-Za-z][12](?:\.[A-Za-z][12])?-\d{6,12}$`)
+	icpSuffixRe      = regexp.MustCompile(`-\d+$`)
+	icpTextExtractRe = regexp.MustCompile(`[\p{Han}]ICP[备证]\d{6,12}号(?:-\d+)?`)
+)
+
+func isICPLicense(kw string) bool {
+	trimmed := strings.TrimSpace(kw)
+	if trimmed == "" {
+		return false
+	}
+	upper := strings.ToUpper(trimmed)
+	return strings.Contains(upper, "ICP备") || strings.Contains(upper, "ICP证") || telecomLicenseRe.MatchString(trimmed)
+}
+
+func stripICPSuffix(lic string) string {
+	trimmed := strings.TrimSpace(lic)
+	upper := strings.ToUpper(trimmed)
+	if strings.Contains(upper, "ICP备") || strings.Contains(upper, "ICP证") {
+		return icpSuffixRe.ReplaceAllString(trimmed, "")
+	}
+	return trimmed
+}
+
+func isValidDomainName(d string) bool {
+	if d == "" || strings.HasPrefix(d, "[") || strings.ContainsAny(d, " \t\r\n/\\:@") {
+		return false
+	}
+	if _, err := netip.ParseAddr(d); err == nil {
+		return false
+	}
+	ascii, err := idna.Lookup.ToASCII(d)
+	if err != nil || ascii == "" || len(ascii) > 253 || !strings.Contains(ascii, ".") {
+		return false
+	}
+	if _, err := netip.ParseAddr(ascii); err == nil {
+		return false
+	}
+	ascii = strings.ToLower(ascii)
+	labels := strings.Split(ascii, ".")
+	if len(labels) < 2 {
+		return false
+	}
+	for _, lbl := range labels {
+		if !domainLabelRe.MatchString(lbl) {
+			return false
+		}
+	}
+	tld := labels[len(labels)-1]
+	return asciiTLDRe.MatchString(tld) || punycodeTLDRe.MatchString(tld)
+}
+
+func applyMatchedLicenseFallback(keyword, mainLic, svcLic string) (string, string) {
+	if isICPLicense(keyword) && mainLic == "" && svcLic == "" {
+		return stripICPSuffix(keyword), ""
+	}
+	return mainLic, svcLic
+}
 
 func buildICPLookupQuery(engine, keyword string) string {
-	safe := strings.ReplaceAll(strings.TrimSpace(keyword), `"`, `\"`)
-	isLicense := strings.Contains(safe, "ICP备") || strings.Contains(safe, "ICP证")
-	isDomain := domainLikeRe.MatchString(safe)
+	trimmed := strings.TrimSpace(keyword)
+	if trimmed == "" {
+		return ""
+	}
+	safe := strings.ReplaceAll(trimmed, `"`, `\"`)
+	isLicense := isICPLicense(trimmed)
+	baseLic := strings.ReplaceAll(stripICPSuffix(trimmed), `"`, `\"`)
+	cleanDom := normalizeDomainClean(trimmed)
+	isDomain := isValidDomainName(cleanDom)
 
 	switch engine {
 	case "quake":
 		if isLicense {
-			return fmt.Sprintf(`service.http.icp.licence:"%s"`, safe)
+			if baseLic != "" && baseLic != safe {
+				return fmt.Sprintf(`icp:"%s" OR icp:"%s"`, safe, baseLic)
+			}
+			return fmt.Sprintf(`icp:"%s"`, safe)
 		}
 		if isDomain {
-			return fmt.Sprintf(`domain:"%s"`, safe)
+			return fmt.Sprintf(`domain:"%s"`, cleanDom)
 		}
-		return fmt.Sprintf(`service.http.icp.main_licence.unit:"%s" OR org:"%s"`, safe, safe)
+		return fmt.Sprintf(`icp_keywords:"%s"`, safe)
 	case "fofa":
 		if isLicense {
+			if baseLic != "" && baseLic != safe {
+				return fmt.Sprintf(`icp="%s" || icp="%s"`, safe, baseLic)
+			}
 			return fmt.Sprintf(`icp="%s"`, safe)
 		}
 		if isDomain {
-			return fmt.Sprintf(`domain="%s"`, safe)
+			return fmt.Sprintf(`domain="%s"`, cleanDom)
 		}
-		return fmt.Sprintf(`org="%s" || cert="%s"`, safe, safe)
+		return fmt.Sprintf(`body="%s" || cert="%s"`, safe, safe)
 	case "zoomeye":
 		if isLicense {
-			return fmt.Sprintf(`icp="%s"`, safe)
+			if baseLic != "" && baseLic != safe {
+				return fmt.Sprintf(`icp="%s" || icp="%s" || http.body="%s"`, safe, baseLic, baseLic)
+			}
+			return fmt.Sprintf(`icp="%s" || http.body="%s"`, safe, safe)
 		}
 		if isDomain {
-			return fmt.Sprintf(`domain="%s"`, safe)
+			return fmt.Sprintf(`domain="%s"`, cleanDom)
 		}
-		return fmt.Sprintf(`org="%s"`, safe)
+		return fmt.Sprintf(`http.body="%s" || title="%s"`, safe, safe)
 	default:
 		return ""
 	}
 }
 
-func extractICPFieldsFromMap(icpObj map[string]any) (companyName, mainLicense, serviceLicense, companyType string) {
+func extractICPFieldsFromMap(icpObj map[string]any) (companyName, mainLicense, serviceLicense, companyType, icpDomain string) {
 	if icpObj == nil {
-		return "", "", "", ""
+		return "", "", "", "", ""
 	}
 	if mainLic, ok := icpObj["main_licence"].(map[string]any); ok {
 		companyName = firstStringField(mainLic, "unit", "unitName", "company_name")
@@ -856,46 +943,70 @@ func extractICPFieldsFromMap(icpObj map[string]any) (companyName, mainLicense, s
 		companyName = firstStringField(icpObj, "unit", "unitName", "company_name", "organizer")
 	}
 	if mainLicense == "" {
-		mainLicense = firstStringField(icpObj, "mainLicence", "main_license")
+		mainLicense = firstStringField(icpObj, "mainLicence", "main_license", "main_licence")
 	}
-	serviceLicense = firstStringField(icpObj, "licence", "license", "serviceLicence", "service_license", "icp")
+	serviceLicense = firstStringField(icpObj, "licence", "license", "serviceLicence", "service_license", "content_licence", "icp")
 	if companyType == "" {
 		companyType = firstStringField(icpObj, "nature", "natureName", "company_type")
 	}
+	icpDomain = firstStringField(icpObj, "domain", "domainName")
 	return
+}
+
+func extractICPFromHTTPObj(httpObj map[string]any) (companyName, mainLicense, serviceLicense, companyType, icpDomain string, ok bool) {
+	if httpObj == nil {
+		return "", "", "", "", "", false
+	}
+	if icpObj, isMap := httpObj["icp"].(map[string]any); isMap {
+		companyName, mainLicense, serviceLicense, companyType, icpDomain = extractICPFieldsFromMap(icpObj)
+		return companyName, mainLicense, serviceLicense, companyType, icpDomain, true
+	}
+	if icpStr, isStr := httpObj["icp"].(string); isStr && strings.TrimSpace(icpStr) != "" {
+		serviceLicense = strings.TrimSpace(icpStr)
+		mainLicense = firstStringField(httpObj, "main_licence", "mainLicence", "main_license")
+		companyType = firstStringField(httpObj, "icp_nature", "nature", "natureName")
+		companyName = firstStringField(httpObj, "icp_company", "unit", "unitName")
+		return companyName, mainLicense, serviceLicense, companyType, "", true
+	}
+	return "", "", "", "", "", false
 }
 
 // extractAssetICPMetadata reads authentic ICP filing-owner metadata from provider RawData
 // and intentionally ignores a.Org (which represents network/ASN hosting organization).
-func extractAssetICPMetadata(a provider.Asset) (companyName, mainLicense, serviceLicense, companyType string) {
+func extractAssetICPMetadata(a provider.Asset) (companyName, mainLicense, serviceLicense, companyType, icpDomain string) {
 	if a.RawData != nil {
 		if svc, ok := a.RawData["service"].(map[string]any); ok {
 			if httpObj, ok := svc["http"].(map[string]any); ok {
-				if icpObj, ok := httpObj["icp"].(map[string]any); ok {
-					companyName, mainLicense, serviceLicense, companyType = extractICPFieldsFromMap(icpObj)
-				}
+				companyName, mainLicense, serviceLicense, companyType, icpDomain, _ = extractICPFromHTTPObj(httpObj)
 			}
 		}
-		if companyName == "" && mainLicense == "" && serviceLicense == "" {
+		if companyName == "" && mainLicense == "" && serviceLicense == "" && icpDomain == "" {
 			if httpObj, ok := a.RawData["http"].(map[string]any); ok {
-				if icpObj, ok := httpObj["icp"].(map[string]any); ok {
-					companyName, mainLicense, serviceLicense, companyType = extractICPFieldsFromMap(icpObj)
-				}
+				companyName, mainLicense, serviceLicense, companyType, icpDomain, _ = extractICPFromHTTPObj(httpObj)
 			}
 		}
-		if companyName == "" && mainLicense == "" && serviceLicense == "" {
+		if companyName == "" && mainLicense == "" && serviceLicense == "" && icpDomain == "" {
 			if icpObj, ok := a.RawData["icp"].(map[string]any); ok {
-				companyName, mainLicense, serviceLicense, companyType = extractICPFieldsFromMap(icpObj)
+				companyName, mainLicense, serviceLicense, companyType, icpDomain = extractICPFieldsFromMap(icpObj)
+			} else if icpStr, ok := a.RawData["icp"].(string); ok && strings.TrimSpace(icpStr) != "" {
+				serviceLicense = strings.TrimSpace(icpStr)
 			}
 		}
 	}
 	if serviceLicense == "" {
 		serviceLicense = strings.TrimSpace(a.ICP)
 	}
+	if serviceLicense == "" && mainLicense == "" {
+		if matched := icpTextExtractRe.FindString(a.Banner); matched != "" {
+			serviceLicense = matched
+		} else if matched := icpTextExtractRe.FindString(a.Title); matched != "" {
+			serviceLicense = matched
+		}
+	}
 	return
 }
 
-func (s *EnterpriseService) LookupICP(ctx context.Context, user *model.User, keyword, mode string, providers []string) (*ICPLookupResponse, error) {
+func (s *EnterpriseService) LookupICP(ctx context.Context, user *model.User, keyword, mode string, providers []string, forceLive bool) (*ICPLookupResponse, error) {
 	started := time.Now()
 	kw := strings.TrimSpace(keyword)
 	if kw == "" {
@@ -924,6 +1035,7 @@ func (s *EnterpriseService) LookupICP(ctx context.Context, user *model.User, key
 	var activeProvs []string
 	var succeededCyberspace int
 	var anyLiveICPFetch bool
+	engineReports := make([]ICPLookupEngineReport, 0)
 
 	if mode == "cyberspace" || mode == "all" {
 		activeProvs = s.searchSvc.resolveProviders(providers)
@@ -932,15 +1044,20 @@ func (s *EnterpriseService) LookupICP(ctx context.Context, user *model.User, key
 				return nil, errors.New("暂无已启用的测绘引擎，请先配置 API Key 或改用外部 ICP 接口")
 			}
 		} else {
+			engineReports = make([]ICPLookupEngineReport, len(activeProvs))
 			var wg sync.WaitGroup
 			var mu sync.Mutex
-			for _, pName := range activeProvs {
+			for i, pName := range activeProvs {
 				q := buildICPLookupQuery(pName, kw)
+				engineReports[i] = ICPLookupEngineReport{
+					Provider:  pName,
+					QueryUsed: q,
+				}
 				if q == "" {
 					continue
 				}
 				wg.Add(1)
-				go func(eng, query string) {
+				go func(idx int, eng, query string) {
 					defer wg.Done()
 					res, err := s.searchSvc.FetchPoolSlice(ctx, PoolFetchOptions{
 						ProviderName:        eng,
@@ -949,6 +1066,7 @@ func (s *EnterpriseService) LookupICP(ctx context.Context, user *model.User, key
 						Latest:              true,
 						Offset:              0,
 						Limit:               50,
+						ForceRefresh:        forceLive,
 						User:                user,
 						SourceType:          "enterprise",
 						CheckDailyLimit:     true,
@@ -957,23 +1075,25 @@ func (s *EnterpriseService) LookupICP(ctx context.Context, user *model.User, key
 					})
 					if err != nil {
 						mu.Lock()
+						engineReports[idx].Error = err.Error()
 						warnings = append(warnings, fmt.Sprintf("%s: %v", eng, err))
 						mu.Unlock()
 						return
 					}
 					var found []ICPRecordInput
 					for _, a := range res.Result.Assets {
-						dom := normalizeDomainClean(a.Domain)
-						if dom == "" {
-							dom = normalizeDomainClean(a.Host)
-						}
-						if dom == "" && a.URL != "" {
-							dom = normalizeDomainClean(a.URL)
+						comp, mainLic, svcLic, compType, icpDom := extractAssetICPMetadata(a)
+						dom := ""
+						for _, cand := range []string{icpDom, a.Domain, a.Host, a.URL} {
+							if c := normalizeDomainClean(cand); isValidDomainName(c) {
+								dom = c
+								break
+							}
 						}
 						if dom == "" {
 							continue
 						}
-						comp, mainLic, svcLic, compType := extractAssetICPMetadata(a)
+						mainLic, svcLic = applyMatchedLicenseFallback(kw, mainLic, svcLic)
 						found = append(found, ICPRecordInput{
 							CompanyName:    comp,
 							Domain:         dom,
@@ -986,15 +1106,19 @@ func (s *EnterpriseService) LookupICP(ctx context.Context, user *model.User, key
 					}
 					mu.Lock()
 					succeededCyberspace++
+					engineReports[idx].RawHits = len(res.Result.Assets)
+					engineReports[idx].Extracted = len(found)
+					engineReports[idx].FromCache = res.FromCache
+					if res.PartialError != "" {
+						engineReports[idx].Error = res.PartialError
+						warnings = append(warnings, fmt.Sprintf("%s: %s", eng, res.PartialError))
+					}
 					if res.FetchedNew > 0 {
 						anyLiveICPFetch = true
 					}
-					if res.PartialError != "" {
-						warnings = append(warnings, fmt.Sprintf("%s: %s", eng, res.PartialError))
-					}
 					collected = append(collected, found...)
 					mu.Unlock()
-				}(pName, q)
+				}(i, pName, q)
 			}
 			wg.Wait()
 			if mode == "cyberspace" && succeededCyberspace == 0 && len(warnings) > 0 {
@@ -1010,7 +1134,7 @@ func (s *EnterpriseService) LookupICP(ctx context.Context, user *model.User, key
 
 	for _, item := range collected {
 		dom := normalizeDomainClean(item.Domain)
-		if dom == "" {
+		if !isValidDomainName(dom) {
 			continue
 		}
 		dedupKey := dom + "|" + strings.TrimSpace(item.ServiceLicense)
@@ -1035,13 +1159,14 @@ func (s *EnterpriseService) LookupICP(ctx context.Context, user *model.User, key
 	}
 
 	return &ICPLookupResponse{
-		Keyword:  kw,
-		Mode:     mode,
-		Inserted: inserted,
-		Updated:  updated,
-		Total:    len(out),
-		Records:  out,
-		Warnings: warnings,
+		Keyword:       kw,
+		Mode:          mode,
+		Inserted:      inserted,
+		Updated:       updated,
+		Total:         len(out),
+		Records:       out,
+		EngineReports: engineReports,
+		Warnings:      warnings,
 	}, nil
 }
 
@@ -1279,7 +1404,7 @@ func buildAggregateChunkQuery(engine string, domains []string, icps []string, or
 		safe := strings.ReplaceAll(icp, `"`, `\"`)
 		switch engine {
 		case "quake":
-			clauses = append(clauses, fmt.Sprintf(`service.http.icp.licence:"%s"`, safe))
+			clauses = append(clauses, fmt.Sprintf(`icp:"%s"`, safe))
 		default:
 			clauses = append(clauses, fmt.Sprintf(`icp="%s"`, safe))
 		}
@@ -1288,7 +1413,7 @@ func buildAggregateChunkQuery(engine string, domains []string, icps []string, or
 		safe := strings.ReplaceAll(o, `"`, `\"`)
 		switch engine {
 		case "quake":
-			clauses = append(clauses, fmt.Sprintf(`org:"%s"`, safe))
+			clauses = append(clauses, fmt.Sprintf(`(icp_keywords:"%s" OR org:"%s")`, safe, safe))
 		default:
 			clauses = append(clauses, fmt.Sprintf(`org="%s"`, safe))
 		}

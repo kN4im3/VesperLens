@@ -251,6 +251,7 @@ type icpLookupReq struct {
 	Keyword   string   `json:"keyword" binding:"required"`
 	Mode      string   `json:"mode"`
 	Providers []string `json:"providers"`
+	ForceLive bool     `json:"force_live"`
 }
 
 func (h *EnterpriseHandler) LookupICP(c *gin.Context) {
@@ -260,7 +261,7 @@ func (h *EnterpriseHandler) LookupICP(c *gin.Context) {
 		return
 	}
 	user := middleware.CurrentUser(c)
-	res, err := h.entSvc.LookupICP(c.Request.Context(), user, req.Keyword, req.Mode, req.Providers)
+	res, err := h.entSvc.LookupICP(c.Request.Context(), user, req.Keyword, req.Mode, req.Providers, req.ForceLive)
 	if err != nil {
 		Fail(c, http.StatusBadRequest, err.Error())
 		return

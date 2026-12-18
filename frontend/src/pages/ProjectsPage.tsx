@@ -288,7 +288,7 @@ export function ProjectsPage() {
                   {!assets || assets.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={5} className="py-12 text-center text-xs text-muted-foreground">
-                        该项目暂无匹配资产，可在「测绘工作台」勾选资产点击「入库到项目」
+                        该项目暂无匹配资产，可在「资产测绘」勾选资产点击「入库到项目」
                       </TableCell>
                     </TableRow>
                   ) : (

@@ -254,7 +254,7 @@ func TestExtractAssetICPMetadataIgnoresNetworkOrg(t *testing.T) {
 		ICP:    "京ICP备202500001号-1",
 		Org:    "Alibaba Cloud Computing Ltd.",
 	}
-	comp, mainLic, svcLic, compType := extractAssetICPMetadata(fofaAsset)
+	comp, mainLic, svcLic, compType, _ := extractAssetICPMetadata(fofaAsset)
 	if comp != "" {
 		t.Fatalf("expected empty CompanyName for FOFA hosting org, got %q", comp)
 	}
@@ -282,7 +282,7 @@ func TestExtractAssetICPMetadataIgnoresNetworkOrg(t *testing.T) {
 			},
 		},
 	}
-	comp, mainLic, svcLic, compType = extractAssetICPMetadata(quakeAsset)
+	comp, mainLic, svcLic, compType, _ = extractAssetICPMetadata(quakeAsset)
 	if comp != "真实备案企业有限公司" || mainLic != "京ICP备202500002号" || svcLic != "京ICP备202500002号-2" || compType != "企业" {
 		t.Fatalf("unexpected Quake ICP metadata: comp=%q main=%q svc=%q type=%q", comp, mainLic, svcLic, compType)
 	}

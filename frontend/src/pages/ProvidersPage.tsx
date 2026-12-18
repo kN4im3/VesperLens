@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, XCircle, PlugZap, Save, ShieldAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
+import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/store/authStore'
 import type { ProviderConfig, QuotaInfo } from '@/types'
 import { Button } from '@/components/ui/button'
@@ -53,6 +54,7 @@ export function ProvidersPage() {
             onUpdated={() => {
               qc.invalidateQueries({ queryKey: ['providers'] })
               qc.invalidateQueries({ queryKey: ['provider-quotas'] })
+              qc.invalidateQueries({ queryKey: ['dashboard-stats'] })
             }}
           />
         ))}
@@ -76,6 +78,12 @@ function ProviderCard({
   const [apiKey, setApiKey] = useState('')
   const [timeoutSec, setTimeoutSec] = useState(provider.timeout_sec)
   const [enabled, setEnabled] = useState(provider.enabled)
+
+  useEffect(() => {
+    setBaseURL(provider.base_url)
+    setTimeoutSec(provider.timeout_sec)
+    setEnabled(provider.enabled)
+  }, [provider.base_url, provider.timeout_sec, provider.enabled])
 
   const saveMutation = useMutation({
     mutationFn: () =>
@@ -107,7 +115,7 @@ function ProviderCard({
   })
 
   return (
-    <Card>
+    <Card className={cn(!enabled && 'border-amber-500/45')}>
       <CardHeader className="pb-3">
         <div className="flex items-start justify-between gap-2">
           <div>
@@ -124,6 +132,7 @@ function ProviderCard({
               >
                 {provider.name === 'quake' ? 'API v3' : provider.name === 'fofa' ? 'API v1' : 'API v2'}
               </Badge>
+              {!enabled && <Badge variant="warning">已关闭</Badge>}
               {provider.key_count > 1 && (
                 <Badge variant="success">{provider.key_count} Key 轮询池</Badge>
               )}
@@ -132,8 +141,14 @@ function ProviderCard({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <Label htmlFor={`enable-${provider.name}`} className="text-xs whitespace-nowrap text-muted-foreground">
-              {enabled ? '已启用' : '已停用'}
+            <Label
+              htmlFor={`enable-${provider.name}`}
+              className={cn(
+                'text-xs whitespace-nowrap',
+                enabled ? 'text-muted-foreground' : 'font-medium text-amber-600 dark:text-amber-300'
+              )}
+            >
+              {enabled ? '已启用' : '已关闭'}
             </Label>
             <Switch
               id={`enable-${provider.name}`}
@@ -147,10 +162,22 @@ function ProviderCard({
 
       <CardContent className="space-y-4">
         {/* Quota Status Box */}
-        <div className="rounded-lg bg-muted/40 p-3.5 text-xs">
+        <div
+          className={cn(
+            'rounded-lg p-3.5 text-xs',
+            !enabled
+              ? 'border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+              : 'bg-muted/40'
+          )}
+        >
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-1.5 font-medium">
-              {quota?.connected ? (
+              {!enabled ? (
+                <>
+                  <XCircle className="h-4 w-4 text-amber-400" />
+                  <span>当前引擎已关闭，资产测绘、ICP 反查与企业聚合中将自动跳过该引擎</span>
+                </>
+              ) : quota?.connected ? (
                 <>
                   <CheckCircle2 className="h-4 w-4 text-emerald-400" />
                   <span className="text-emerald-400">API 连通正常</span>
