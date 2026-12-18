@@ -1,0 +1,1301 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"cyberlens/internal/model"
+	"cyberlens/internal/provider"
+
+	"gorm.io/gorm"
+)
+
+type EnterpriseService struct {
+	db          *gorm.DB
+	registry    *provider.Registry
+	providerSvc *ProviderService
+	searchSvc   *SearchService
+}
+
+func NewEnterpriseService(db *gorm.DB, reg *provider.Registry, providerSvc *ProviderService, searchSvc *SearchService) *EnterpriseService {
+	return &EnterpriseService{
+		db:          db,
+		registry:    reg,
+		providerSvc: providerSvc,
+		searchSvc:   searchSvc,
+	}
+}
+
+type EnterpriseInput struct {
+	Name        string `json:"name"`
+	CreditCode  string `json:"credit_code"`
+	LegalPerson string `json:"legal_person"`
+	RegCapital  string `json:"reg_capital"`
+	Status      string `json:"status"`
+	Industry    string `json:"industry"`
+	Region      string `json:"region"`
+	Website     string `json:"website"`
+	Tags        string `json:"tags"`
+	Notes       string `json:"notes"`
+	Source      string `json:"source"`
+}
+
+type EnterpriseDetail struct {
+	Enterprise model.Enterprise          `json:"enterprise"`
+	Relations  []EnterpriseRelationBrief `json:"relations"`
+	ICPRecords []model.ICPRecord         `json:"icp_records"`
+	AssetCount int64                     `json:"asset_count"`
+}
+
+type EnterpriseRelationBrief struct {
+	ID           uint    `json:"id"`
+	ParentID     uint    `json:"parent_id"`
+	ParentName   string  `json:"parent_name"`
+	ChildID      uint    `json:"child_id"`
+	ChildName    string  `json:"child_name"`
+	RelationType string  `json:"relation_type"`
+	HoldingRatio float64 `json:"holding_ratio"`
+	InvestAmount string  `json:"invest_amount"`
+	Notes        string  `json:"notes"`
+}
+
+type EquityGraphNode struct {
+	ID         uint   `json:"id"`
+	Name       string `json:"name"`
+	CreditCode string `json:"credit_code"`
+	Status     string `json:"status"`
+	Region     string `json:"region"`
+	Depth      int    `json:"depth"`
+	ICPCount   int64  `json:"icp_count"`
+	AssetCount int64  `json:"asset_count"`
+}
+
+type EquityGraphEdge struct {
+	ID           uint    `json:"id"`
+	ParentID     uint    `json:"parent_id"`
+	ChildID      uint    `json:"child_id"`
+	RelationType string  `json:"relation_type"`
+	HoldingRatio float64 `json:"holding_ratio"`
+	InvestAmount string  `json:"invest_amount"`
+}
+
+type EquityGraphResponse struct {
+	RootID uint              `json:"root_id"`
+	Nodes  []EquityGraphNode `json:"nodes"`
+	Edges  []EquityGraphEdge `json:"edges"`
+}
+
+func (s *EnterpriseService) ListEnterprises(q string) ([]model.Enterprise, error) {
+	tx := s.db.Model(&model.Enterprise{}).Order("updated_at desc, id desc")
+	if kw := strings.TrimSpace(q); kw != "" {
+		like := "%" + kw + "%"
+		tx = tx.Where("name ILIKE ? OR credit_code ILIKE ? OR legal_person ILIKE ? OR region ILIKE ? OR tags ILIKE ?", like, like, like, like, like)
+	}
+	var list []model.Enterprise
+	if err := tx.Find(&list).Error; err != nil {
+		return nil, err
+	}
+	if len(list) == 0 {
+		return list, nil
+	}
+
+	ids := make([]uint, 0, len(list))
+	for _, e := range list {
+		ids = append(ids, e.ID)
+	}
+
+	type cntRow struct {
+		Key   uint
+		Count int64
+	}
+	subMap := make(map[uint]int64, len(ids))
+	icpMap := make(map[uint]int64, len(ids))
+	assetMap := make(map[uint]int64, len(ids))
+
+	var subRows, icpRows, assetRows []cntRow
+	_ = s.db.Model(&model.EnterpriseRelation{}).
+		Select("parent_id AS key, COUNT(*) AS count").
+		Where("parent_id IN ?", ids).
+		Group("parent_id").
+		Scan(&subRows).Error
+	for _, r := range subRows {
+		subMap[r.Key] = r.Count
+	}
+
+	_ = s.db.Model(&model.ICPRecord{}).
+		Select("enterprise_id AS key, COUNT(*) AS count").
+		Where("enterprise_id IN ?", ids).
+		Group("enterprise_id").
+		Scan(&icpRows).Error
+	for _, r := range icpRows {
+		icpMap[r.Key] = r.Count
+	}
+
+	_ = s.db.Model(&model.EnterpriseAsset{}).
+		Select("enterprise_id AS key, COUNT(*) AS count").
+		Where("enterprise_id IN ?", ids).
+		Group("enterprise_id").
+		Scan(&assetRows).Error
+	for _, r := range assetRows {
+		assetMap[r.Key] = r.Count
+	}
+
+	for i := range list {
+		id := list[i].ID
+		list[i].SubsidiaryCount = subMap[id]
+		list[i].ICPCount = icpMap[id]
+		list[i].AssetCount = assetMap[id]
+	}
+	return list, nil
+}
+
+func (s *EnterpriseService) GetEnterprise(id uint) (*EnterpriseDetail, error) {
+	var ent model.Enterprise
+	if err := s.db.First(&ent, id).Error; err != nil {
+		return nil, errors.New("企业不存在")
+	}
+
+	var rels []model.EnterpriseRelation
+	_ = s.db.Where("parent_id = ? OR child_id = ?", id, id).Order("holding_ratio desc, id asc").Find(&rels).Error
+
+	entIDs := map[uint]bool{id: true}
+	for _, r := range rels {
+		entIDs[r.ParentID] = true
+		entIDs[r.ChildID] = true
+	}
+	allIDs := make([]uint, 0, len(entIDs))
+	for k := range entIDs {
+		allIDs = append(allIDs, k)
+	}
+	var relatedEnts []model.Enterprise
+	_ = s.db.Where("id IN ?", allIDs).Find(&relatedEnts).Error
+	nameMap := make(map[uint]string, len(relatedEnts))
+	for _, e := range relatedEnts {
+		nameMap[e.ID] = e.Name
+	}
+
+	briefs := make([]EnterpriseRelationBrief, 0, len(rels))
+	for _, r := range rels {
+		briefs = append(briefs, EnterpriseRelationBrief{
+			ID:           r.ID,
+			ParentID:     r.ParentID,
+			ParentName:   nameMap[r.ParentID],
+			ChildID:      r.ChildID,
+			ChildName:    nameMap[r.ChildID],
+			RelationType: r.RelationType,
+			HoldingRatio: r.HoldingRatio,
+			InvestAmount: r.InvestAmount,
+			Notes:        r.Notes,
+		})
+	}
+
+	var icps []model.ICPRecord
+	_ = s.db.Where("enterprise_id = ? OR company_name = ?", id, ent.Name).Order("updated_at desc").Find(&icps).Error
+
+	var assetCnt int64
+	_ = s.db.Model(&model.EnterpriseAsset{}).Where("enterprise_id = ?", id).Count(&assetCnt).Error
+
+	ent.ICPCount = int64(len(icps))
+	ent.AssetCount = assetCnt
+	for _, r := range rels {
+		if r.ParentID == id {
+			ent.SubsidiaryCount++
+		}
+	}
+
+	return &EnterpriseDetail{
+		Enterprise: ent,
+		Relations:  briefs,
+		ICPRecords: icps,
+		AssetCount: assetCnt,
+	}, nil
+}
+
+func (s *EnterpriseService) CreateEnterprise(user *model.User, in EnterpriseInput) (*model.Enterprise, error) {
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		return nil, errors.New("企业名称不能为空")
+	}
+	var existing model.Enterprise
+	if err := s.db.Where("name = ?", name).First(&existing).Error; err == nil {
+		return nil, fmt.Errorf("企业「%s」已存在", name)
+	}
+	status := strings.TrimSpace(in.Status)
+	if status == "" {
+		status = "存续"
+	}
+	source := strings.TrimSpace(in.Source)
+	if source == "" {
+		source = "manual"
+	}
+	actor := ""
+	if user != nil {
+		actor = user.Username
+	}
+	ent := &model.Enterprise{
+		Name:        name,
+		CreditCode:  strings.TrimSpace(in.CreditCode),
+		LegalPerson: strings.TrimSpace(in.LegalPerson),
+		RegCapital:  strings.TrimSpace(in.RegCapital),
+		Status:      status,
+		Industry:    strings.TrimSpace(in.Industry),
+		Region:      strings.TrimSpace(in.Region),
+		Website:     strings.TrimSpace(in.Website),
+		Tags:        strings.TrimSpace(in.Tags),
+		Notes:       strings.TrimSpace(in.Notes),
+		Source:      source,
+		CreatedBy:   actor,
+	}
+	if err := s.db.Create(ent).Error; err != nil {
+		return nil, err
+	}
+	// Link orphaned ICP records matching this enterprise name
+	_ = s.db.Model(&model.ICPRecord{}).
+		Where("enterprise_id IS NULL AND company_name = ?", ent.Name).
+		Update("enterprise_id", ent.ID).Error
+	return ent, nil
+}
+
+func (s *EnterpriseService) UpdateEnterprise(id uint, in EnterpriseInput) (*model.Enterprise, error) {
+	var ent model.Enterprise
+	if err := s.db.First(&ent, id).Error; err != nil {
+		return nil, errors.New("企业不存在")
+	}
+	if n := strings.TrimSpace(in.Name); n != "" && n != ent.Name {
+		var dup model.Enterprise
+		if err := s.db.Where("name = ? AND id <> ?", n, id).First(&dup).Error; err == nil {
+			return nil, fmt.Errorf("企业「%s」已存在", n)
+		}
+		ent.Name = n
+	}
+	ent.CreditCode = strings.TrimSpace(in.CreditCode)
+	ent.LegalPerson = strings.TrimSpace(in.LegalPerson)
+	ent.RegCapital = strings.TrimSpace(in.RegCapital)
+	if st := strings.TrimSpace(in.Status); st != "" {
+		ent.Status = st
+	}
+	ent.Industry = strings.TrimSpace(in.Industry)
+	ent.Region = strings.TrimSpace(in.Region)
+	ent.Website = strings.TrimSpace(in.Website)
+	ent.Tags = strings.TrimSpace(in.Tags)
+	ent.Notes = strings.TrimSpace(in.Notes)
+	if err := s.db.Save(&ent).Error; err != nil {
+		return nil, err
+	}
+	return &ent, nil
+}
+
+func (s *EnterpriseService) DeleteEnterprise(id uint) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		var ent model.Enterprise
+		if err := tx.First(&ent, id).Error; err != nil {
+			return errors.New("企业不存在")
+		}
+		if err := tx.Where("parent_id = ? OR child_id = ?", id, id).Delete(&model.EnterpriseRelation{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("enterprise_id = ?", id).Delete(&model.EnterpriseAsset{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&model.ICPRecord{}).Where("enterprise_id = ?", id).Update("enterprise_id", nil).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&ent).Error
+	})
+}
+
+func (s *EnterpriseService) wouldCreateCycle(parentID, childID uint) bool {
+	if parentID == childID {
+		return true
+	}
+	// Check if parentID is reachable starting from childID
+	var all []model.EnterpriseRelation
+	_ = s.db.Select("parent_id, child_id").Find(&all).Error
+	adj := make(map[uint][]uint)
+	for _, r := range all {
+		adj[r.ParentID] = append(adj[r.ParentID], r.ChildID)
+	}
+	visited := map[uint]bool{childID: true}
+	queue := []uint{childID}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		for _, nxt := range adj[cur] {
+			if nxt == parentID {
+				return true
+			}
+			if !visited[nxt] {
+				visited[nxt] = true
+				queue = append(queue, nxt)
+			}
+		}
+	}
+	return false
+}
+
+func (s *EnterpriseService) CreateRelation(parentID, childID uint, relType string, holdingRatio float64, investAmount, notes, source string) (*model.EnterpriseRelation, error) {
+	if parentID == 0 || childID == 0 {
+		return nil, errors.New("请选择有效的母公司和子公司")
+	}
+	if parentID == childID {
+		return nil, errors.New("不能将企业自身设为子公司")
+	}
+	var p, c model.Enterprise
+	if err := s.db.First(&p, parentID).Error; err != nil {
+		return nil, errors.New("母公司不存在")
+	}
+	if err := s.db.First(&c, childID).Error; err != nil {
+		return nil, errors.New("子公司不存在")
+	}
+	if s.wouldCreateCycle(parentID, childID) {
+		return nil, errors.New("该股权关联会形成环形持股闭环，请检查上下游方向")
+	}
+
+	relType = strings.ToLower(strings.TrimSpace(relType))
+	if relType != "investment" && relType != "branch" && relType != "affiliate" {
+		relType = "investment"
+	}
+	if holdingRatio < 0 {
+		holdingRatio = 0
+	}
+	if holdingRatio > 100 {
+		holdingRatio = 100
+	}
+	if source == "" {
+		source = "manual"
+	}
+
+	var existing model.EnterpriseRelation
+	if err := s.db.Where("parent_id = ? AND child_id = ?", parentID, childID).First(&existing).Error; err == nil {
+		existing.RelationType = relType
+		existing.HoldingRatio = holdingRatio
+		existing.InvestAmount = strings.TrimSpace(investAmount)
+		existing.Notes = strings.TrimSpace(notes)
+		if err := s.db.Save(&existing).Error; err != nil {
+			return nil, err
+		}
+		return &existing, nil
+	}
+
+	rel := &model.EnterpriseRelation{
+		ParentID:     parentID,
+		ChildID:      childID,
+		RelationType: relType,
+		HoldingRatio: holdingRatio,
+		InvestAmount: strings.TrimSpace(investAmount),
+		Depth:        1,
+		Source:       source,
+		Notes:        strings.TrimSpace(notes),
+	}
+	if err := s.db.Create(rel).Error; err != nil {
+		return nil, err
+	}
+	return rel, nil
+}
+
+func (s *EnterpriseService) DeleteRelation(relID uint) error {
+	res := s.db.Delete(&model.EnterpriseRelation{}, relID)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return errors.New("关联记录不存在")
+	}
+	return nil
+}
+
+func (s *EnterpriseService) GetEquityGraph(rootID uint, maxDepth int, minRatio float64) (*EquityGraphResponse, error) {
+	if maxDepth <= 0 {
+		maxDepth = 3
+	}
+	if maxDepth > 5 {
+		maxDepth = 5
+	}
+
+	var root model.Enterprise
+	if err := s.db.First(&root, rootID).Error; err != nil {
+		return nil, errors.New("目标企业不存在")
+	}
+
+	var allRels []model.EnterpriseRelation
+	_ = s.db.Order("holding_ratio desc, id asc").Find(&allRels).Error
+	byParent := make(map[uint][]model.EnterpriseRelation)
+	for _, r := range allRels {
+		byParent[r.ParentID] = append(byParent[r.ParentID], r)
+	}
+
+	depthMap := map[uint]int{root.ID: 0}
+	queue := []uint{root.ID}
+	var edges []EquityGraphEdge
+	edgeSeen := map[uint]bool{}
+
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		curDepth := depthMap[cur]
+		if curDepth >= maxDepth {
+			continue
+		}
+		for _, r := range byParent[cur] {
+			if minRatio > 0 && r.HoldingRatio < minRatio {
+				continue
+			}
+			if !edgeSeen[r.ID] {
+				edgeSeen[r.ID] = true
+				edges = append(edges, EquityGraphEdge{
+					ID:           r.ID,
+					ParentID:     r.ParentID,
+					ChildID:      r.ChildID,
+					RelationType: r.RelationType,
+					HoldingRatio: r.HoldingRatio,
+					InvestAmount: r.InvestAmount,
+				})
+			}
+			if _, seen := depthMap[r.ChildID]; !seen {
+				depthMap[r.ChildID] = curDepth + 1
+				queue = append(queue, r.ChildID)
+			}
+		}
+	}
+
+	nodeIDs := make([]uint, 0, len(depthMap))
+	for id := range depthMap {
+		nodeIDs = append(nodeIDs, id)
+	}
+	var ents []model.Enterprise
+	_ = s.db.Where("id IN ?", nodeIDs).Find(&ents).Error
+
+	type cntRow struct {
+		Key   uint
+		Count int64
+	}
+	icpMap := make(map[uint]int64)
+	assetMap := make(map[uint]int64)
+	var icpRows, assetRows []cntRow
+	_ = s.db.Model(&model.ICPRecord{}).Select("enterprise_id AS key, COUNT(*) AS count").Where("enterprise_id IN ?", nodeIDs).Group("enterprise_id").Scan(&icpRows).Error
+	for _, r := range icpRows {
+		icpMap[r.Key] = r.Count
+	}
+	_ = s.db.Model(&model.EnterpriseAsset{}).Select("enterprise_id AS key, COUNT(*) AS count").Where("enterprise_id IN ?", nodeIDs).Group("enterprise_id").Scan(&assetRows).Error
+	for _, r := range assetRows {
+		assetMap[r.Key] = r.Count
+	}
+
+	nodes := make([]EquityGraphNode, 0, len(ents))
+	for _, e := range ents {
+		nodes = append(nodes, EquityGraphNode{
+			ID:         e.ID,
+			Name:       e.Name,
+			CreditCode: e.CreditCode,
+			Status:     e.Status,
+			Region:     e.Region,
+			Depth:      depthMap[e.ID],
+			ICPCount:   icpMap[e.ID],
+			AssetCount: assetMap[e.ID],
+		})
+	}
+
+	return &EquityGraphResponse{
+		RootID: root.ID,
+		Nodes:  nodes,
+		Edges:  edges,
+	}, nil
+}
+
+// --- ICP Filing Management & Dual-Channel Lookup ---
+
+type ICPRecordInput struct {
+	EnterpriseID   *uint  `json:"enterprise_id"`
+	CompanyName    string `json:"company_name"`
+	Domain         string `json:"domain"`
+	MainLicense    string `json:"main_license"`
+	ServiceLicense string `json:"service_license"`
+	SiteName       string `json:"site_name"`
+	CompanyType    string `json:"company_type"`
+	AuditTime      string `json:"audit_time"`
+	Source         string `json:"source"`
+}
+
+func (s *EnterpriseService) ListICPRecords(q string, enterpriseID uint, source string, limit int) ([]model.ICPRecord, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+	tx := s.db.Model(&model.ICPRecord{}).Order("updated_at desc, id desc").Limit(limit)
+	if enterpriseID > 0 {
+		tx = tx.Where("enterprise_id = ?", enterpriseID)
+	}
+	if src := strings.TrimSpace(source); src != "" && src != "all" {
+		tx = tx.Where("source = ?", src)
+	}
+	if kw := strings.TrimSpace(q); kw != "" {
+		like := "%" + kw + "%"
+		tx = tx.Where("domain ILIKE ? OR company_name ILIKE ? OR main_license ILIKE ? OR service_license ILIKE ? OR site_name ILIKE ?", like, like, like, like, like)
+	}
+	var list []model.ICPRecord
+	return list, tx.Find(&list).Error
+}
+
+func normalizeDomainClean(raw string) string {
+	d := strings.ToLower(strings.TrimSpace(raw))
+	d = strings.TrimPrefix(d, "http://")
+	d = strings.TrimPrefix(d, "https://")
+	if idx := strings.Index(d, "/"); idx >= 0 {
+		d = d[:idx]
+	}
+	if idx := strings.Index(d, ":"); idx >= 0 {
+		d = d[:idx]
+	}
+	return strings.Trim(d, ". ")
+}
+
+func (s *EnterpriseService) upsertICPRecord(user *model.User, in ICPRecordInput) (*model.ICPRecord, bool, error) {
+	domain := normalizeDomainClean(in.Domain)
+	if domain == "" {
+		return nil, false, errors.New("备案域名不能为空")
+	}
+	companyName := strings.TrimSpace(in.CompanyName)
+	entID := in.EnterpriseID
+	if entID == nil && companyName != "" {
+		var ent model.Enterprise
+		if err := s.db.Where("name = ?", companyName).First(&ent).Error; err == nil {
+			idCopy := ent.ID
+			entID = &idCopy
+		}
+	}
+	src := strings.TrimSpace(in.Source)
+	if src == "" {
+		src = "manual"
+	}
+	actor := ""
+	if user != nil {
+		actor = user.Username
+	}
+	svcLic := strings.TrimSpace(in.ServiceLicense)
+	mainLic := strings.TrimSpace(in.MainLicense)
+	if mainLic == "" && svcLic != "" {
+		if idx := strings.LastIndex(svcLic, "-"); idx > 0 {
+			mainLic = svcLic[:idx]
+		} else {
+			mainLic = svcLic
+		}
+	}
+
+	var existing model.ICPRecord
+	err := s.db.Where("domain = ? AND service_license = ?", domain, svcLic).First(&existing).Error
+	if err == nil {
+		if entID != nil && existing.EnterpriseID == nil {
+			existing.EnterpriseID = entID
+		}
+		if companyName != "" {
+			existing.CompanyName = companyName
+		}
+		if mainLic != "" {
+			existing.MainLicense = mainLic
+		}
+		if strings.TrimSpace(in.SiteName) != "" {
+			existing.SiteName = strings.TrimSpace(in.SiteName)
+		}
+		if strings.TrimSpace(in.CompanyType) != "" {
+			existing.CompanyType = strings.TrimSpace(in.CompanyType)
+		}
+		if strings.TrimSpace(in.AuditTime) != "" {
+			existing.AuditTime = strings.TrimSpace(in.AuditTime)
+		}
+		if err := s.db.Save(&existing).Error; err != nil {
+			return nil, false, err
+		}
+		return &existing, false, nil
+	}
+
+	rec := &model.ICPRecord{
+		EnterpriseID:   entID,
+		CompanyName:    companyName,
+		Domain:         domain,
+		MainLicense:    mainLic,
+		ServiceLicense: svcLic,
+		SiteName:       strings.TrimSpace(in.SiteName),
+		CompanyType:    strings.TrimSpace(in.CompanyType),
+		AuditTime:      strings.TrimSpace(in.AuditTime),
+		Source:         src,
+		CreatedBy:      actor,
+	}
+	if err := s.db.Create(rec).Error; err != nil {
+		return nil, false, err
+	}
+	return rec, true, nil
+}
+
+func (s *EnterpriseService) CreateICPRecord(user *model.User, in ICPRecordInput) (*model.ICPRecord, error) {
+	rec, _, err := s.upsertICPRecord(user, in)
+	return rec, err
+}
+
+func (s *EnterpriseService) DeleteICPRecord(id uint) error {
+	res := s.db.Delete(&model.ICPRecord{}, id)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return errors.New("ICP 备案记录不存在")
+	}
+	return nil
+}
+
+type ICPLookupResponse struct {
+	Keyword   string            `json:"keyword"`
+	Mode      string            `json:"mode"`
+	Inserted  int               `json:"inserted"`
+	Updated   int               `json:"updated"`
+	Total     int               `json:"total"`
+	Records   []model.ICPRecord `json:"records"`
+	Warnings  []string          `json:"warnings,omitempty"`
+}
+
+var domainLikeRe = regexp.MustCompile(`^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`)
+
+func buildICPLookupQuery(engine, keyword string) string {
+	safe := strings.ReplaceAll(strings.TrimSpace(keyword), `"`, `\"`)
+	isLicense := strings.Contains(safe, "ICP备") || strings.Contains(safe, "ICP证")
+	isDomain := domainLikeRe.MatchString(safe)
+
+	switch engine {
+	case "quake":
+		if isLicense {
+			return fmt.Sprintf(`service.http.icp.licence:"%s"`, safe)
+		}
+		if isDomain {
+			return fmt.Sprintf(`domain:"%s"`, safe)
+		}
+		return fmt.Sprintf(`service.http.icp.main_licence.unit:"%s" OR org:"%s"`, safe, safe)
+	case "fofa":
+		if isLicense {
+			return fmt.Sprintf(`icp="%s"`, safe)
+		}
+		if isDomain {
+			return fmt.Sprintf(`domain="%s"`, safe)
+		}
+		return fmt.Sprintf(`org="%s" || cert="%s"`, safe, safe)
+	case "zoomeye":
+		if isLicense {
+			return fmt.Sprintf(`icp="%s"`, safe)
+		}
+		if isDomain {
+			return fmt.Sprintf(`domain="%s"`, safe)
+		}
+		return fmt.Sprintf(`org="%s"`, safe)
+	default:
+		return ""
+	}
+}
+
+func (s *EnterpriseService) LookupICP(ctx context.Context, user *model.User, keyword, mode string, providers []string) (*ICPLookupResponse, error) {
+	kw := strings.TrimSpace(keyword)
+	if kw == "" {
+		return nil, errors.New("请输入企业名称、域名或 ICP 备案号")
+	}
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	if mode == "" {
+		mode = "cyberspace"
+	}
+
+	var collected []ICPRecordInput
+	var warnings []string
+
+	if mode == "api" || mode == "all" {
+		apiRecords, err := s.lookupExternalICPAPI(ctx, kw)
+		if err != nil {
+			if mode == "api" {
+				return nil, err
+			}
+			warnings = append(warnings, "外部 ICP 接口: "+err.Error())
+		} else {
+			collected = append(collected, apiRecords...)
+		}
+	}
+
+	if mode == "cyberspace" || mode == "all" {
+		activeProvs := s.searchSvc.resolveProviders(providers)
+		if len(activeProvs) == 0 {
+			if mode == "cyberspace" && len(collected) == 0 {
+				return nil, errors.New("暂无已启用的测绘引擎，请先配置 API Key 或改用外部 ICP 接口")
+			}
+		} else {
+			var wg sync.WaitGroup
+			var mu sync.Mutex
+			for _, pName := range activeProvs {
+				q := buildICPLookupQuery(pName, kw)
+				if q == "" {
+					continue
+				}
+				wg.Add(1)
+				go func(eng, query string) {
+					defer wg.Done()
+					res, err := s.searchSvc.FetchPoolSlice(ctx, PoolFetchOptions{
+						ProviderName:        eng,
+						Query:               query,
+						SubType:             "all",
+						Latest:              true,
+						Offset:              0,
+						Limit:               50,
+						User:                user,
+						SourceType:          "enterprise",
+						CheckDailyLimit:     false,
+						MaxUpstreamPageSize: 50,
+						MaxFetchCap:         50,
+					})
+					if err != nil {
+						mu.Lock()
+						warnings = append(warnings, fmt.Sprintf("%s: %v", eng, err))
+						mu.Unlock()
+						return
+					}
+					var found []ICPRecordInput
+					for _, a := range res.Result.Assets {
+						dom := normalizeDomainClean(a.Domain)
+						if dom == "" {
+							dom = normalizeDomainClean(a.Host)
+						}
+						if dom == "" && a.URL != "" {
+							dom = normalizeDomainClean(a.URL)
+						}
+						if dom == "" {
+							continue
+						}
+						comp := strings.TrimSpace(a.Org)
+						if comp == "" && !domainLikeRe.MatchString(kw) && !strings.Contains(kw, "ICP") {
+							comp = kw
+						}
+						found = append(found, ICPRecordInput{
+							CompanyName:    comp,
+							Domain:         dom,
+							ServiceLicense: strings.TrimSpace(a.ICP),
+							SiteName:       strings.TrimSpace(a.Title),
+							Source:         "cyberspace",
+						})
+					}
+					mu.Lock()
+					collected = append(collected, found...)
+					mu.Unlock()
+				}(pName, q)
+			}
+			wg.Wait()
+		}
+	}
+
+	inserted := 0
+	updated := 0
+	seenKey := map[string]bool{}
+	var out []model.ICPRecord
+
+	for _, item := range collected {
+		dom := normalizeDomainClean(item.Domain)
+		if dom == "" {
+			continue
+		}
+		dedupKey := dom + "|" + strings.TrimSpace(item.ServiceLicense)
+		if seenKey[dedupKey] {
+			continue
+		}
+		seenKey[dedupKey] = true
+		rec, isNew, err := s.upsertICPRecord(user, item)
+		if err != nil {
+			continue
+		}
+		if isNew {
+			inserted++
+		} else {
+			updated++
+		}
+		out = append(out, *rec)
+	}
+
+	return &ICPLookupResponse{
+		Keyword:  kw,
+		Mode:     mode,
+		Inserted: inserted,
+		Updated:  updated,
+		Total:    len(out),
+		Records:  out,
+		Warnings: warnings,
+	}, nil
+}
+
+func (s *EnterpriseService) lookupExternalICPAPI(ctx context.Context, keyword string) ([]ICPRecordInput, error) {
+	urlTpl, headerName, token, proxyURL := s.providerSvc.GetICPAPIConfig()
+	if urlTpl == "" {
+		return nil, errors.New("未配置外部 ICP 查询接口，请前往「系统设置」填写 icp_api_url")
+	}
+
+	escaped := url.QueryEscape(keyword)
+	targetURL := urlTpl
+	if strings.Contains(targetURL, "{keyword}") {
+		targetURL = strings.ReplaceAll(targetURL, "{keyword}", escaped)
+	} else {
+		sep := "?"
+		if strings.Contains(targetURL, "?") {
+			sep = "&"
+		}
+		targetURL = targetURL + sep + "keyword=" + escaped
+	}
+
+	allowPrivate := AllowPrivateWebhooks()
+	if _, err := ValidateExternalURL(targetURL, allowPrivate); err != nil {
+		return nil, fmt.Errorf("外部 ICP 接口地址不合法: %w", err)
+	}
+
+	client, err := NewSafeHTTPClient(15*time.Second, false, allowPrivate, proxyURL)
+	if err != nil {
+		return nil, err
+	}
+	defer client.CloseIdleConnections()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	if token != "" {
+		req.Header.Set(headerName, token)
+	}
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("请求外部 ICP 接口失败: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 5<<20))
+	if err != nil {
+		return nil, fmt.Errorf("读取外部 ICP 接口响应失败: %w", err)
+	}
+	if resp.StatusCode >= 400 {
+		msg := strings.TrimSpace(string(body))
+		if len(msg) > 200 {
+			msg = msg[:200] + "..."
+		}
+		return nil, fmt.Errorf("外部 ICP 接口返回 HTTP %d: %s", resp.StatusCode, msg)
+	}
+
+	return parseExternalICPResponse(body)
+}
+
+func firstStringField(m map[string]any, keys ...string) string {
+	for _, k := range keys {
+		if v, ok := m[k]; ok && v != nil {
+			s := strings.TrimSpace(fmt.Sprintf("%v", v))
+			if s != "" && s != "<nil>" {
+				return s
+			}
+		}
+	}
+	return ""
+}
+
+func extractMapSlice(raw any) []map[string]any {
+	arr, ok := raw.([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]map[string]any, 0, len(arr))
+	for _, item := range arr {
+		if m, ok := item.(map[string]any); ok {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func parseExternalICPResponse(body []byte) ([]ICPRecordInput, error) {
+	var root any
+	if err := json.Unmarshal(body, &root); err != nil {
+		return nil, fmt.Errorf("解析外部 ICP 响应 JSON 失败: %w", err)
+	}
+
+	var rows []map[string]any
+	switch v := root.(type) {
+	case []any:
+		rows = extractMapSlice(v)
+	case map[string]any:
+		for _, k := range []string{"list", "records", "items", "result"} {
+			if s := extractMapSlice(v[k]); len(s) > 0 {
+				rows = s
+				break
+			}
+		}
+		if len(rows) == 0 {
+			for _, containerKey := range []string{"data", "params", "result"} {
+				if sub, ok := v[containerKey].(map[string]any); ok {
+					for _, k := range []string{"list", "records", "items", "data"} {
+						if s := extractMapSlice(sub[k]); len(s) > 0 {
+							rows = s
+							break
+						}
+					}
+					if len(rows) > 0 {
+						break
+					}
+				} else if s := extractMapSlice(v[containerKey]); len(s) > 0 {
+					rows = s
+					break
+				}
+			}
+		}
+		if len(rows) == 0 && (v["domain"] != nil || v["Domain"] != nil || v["unitName"] != nil) {
+			rows = []map[string]any{v}
+		}
+	}
+
+	out := make([]ICPRecordInput, 0, len(rows))
+	for _, r := range rows {
+		dom := firstStringField(r, "domain", "Domain", "domainName", "域名")
+		if dom == "" {
+			continue
+		}
+		out = append(out, ICPRecordInput{
+			CompanyName:    firstStringField(r, "unitName", "company_name", "companyName", "organizer", "主办单位名称", "主办单位"),
+			Domain:         dom,
+			MainLicense:    firstStringField(r, "mainLicence", "main_license", "mainLicense", "主体备案号"),
+			ServiceLicense: firstStringField(r, "serviceLicence", "service_license", "serviceLicense", "icp", "ICP", "备案号", "网站备案/许可证号"),
+			SiteName:       firstStringField(r, "siteName", "site_name", "webName", "网站名称"),
+			CompanyType:    firstStringField(r, "natureName", "company_type", "companyType", "单位性质"),
+			AuditTime:      firstStringField(r, "updateRecordTime", "audit_time", "auditTime", "审核日期"),
+			Source:         "icp_api",
+		})
+	}
+	return out, nil
+}
+
+// --- Enterprise Asset Aggregation ---
+
+type AggregateEnterpriseOptions struct {
+	MaxDepth     int      `json:"max_depth"`
+	MinRatio     float64  `json:"min_ratio"`
+	Providers    []string `json:"providers"`
+	IncludeOrg   bool     `json:"include_org"`
+	IncludeICP   bool     `json:"include_icp"`
+	ForceLive    bool     `json:"force_live"`
+	PerChunkSize int      `json:"per_chunk_size"`
+}
+
+type EnterpriseAggregateResponse struct {
+	EnterpriseID   uint                      `json:"enterprise_id"`
+	EnterpriseName string                    `json:"enterprise_name"`
+	CompanyCount   int                       `json:"company_count"`
+	DomainCount    int                       `json:"domain_count"`
+	ICPCount       int                       `json:"icp_count"`
+	TotalAssets    int                       `json:"total_assets"`
+	CachedHits     int                       `json:"cached_hits"`
+	Warnings       []string                  `json:"warnings,omitempty"`
+	Assets         []model.EnterpriseAsset   `json:"assets"`
+	Facets         provider.Facets           `json:"facets"`
+}
+
+func buildAggregateChunkQuery(engine string, domains []string, icps []string, orgs []string) string {
+	var clauses []string
+	for _, d := range domains {
+		safe := strings.ReplaceAll(d, `"`, `\"`)
+		if engine == "quake" {
+			clauses = append(clauses, fmt.Sprintf(`domain:"%s"`, safe))
+		} else {
+			clauses = append(clauses, fmt.Sprintf(`domain="%s"`, safe))
+		}
+	}
+	for _, icp := range icps {
+		safe := strings.ReplaceAll(icp, `"`, `\"`)
+		switch engine {
+		case "quake":
+			clauses = append(clauses, fmt.Sprintf(`service.http.icp.licence:"%s"`, safe))
+		default:
+			clauses = append(clauses, fmt.Sprintf(`icp="%s"`, safe))
+		}
+	}
+	for _, o := range orgs {
+		safe := strings.ReplaceAll(o, `"`, `\"`)
+		switch engine {
+		case "quake":
+			clauses = append(clauses, fmt.Sprintf(`org:"%s"`, safe))
+		default:
+			clauses = append(clauses, fmt.Sprintf(`org="%s"`, safe))
+		}
+	}
+	if len(clauses) == 0 {
+		return ""
+	}
+	joiner := " || "
+	if engine == "quake" {
+		joiner = " OR "
+	}
+	return strings.Join(clauses, joiner)
+}
+
+func (s *EnterpriseService) AggregateAssets(ctx context.Context, user *model.User, enterpriseID uint, opts AggregateEnterpriseOptions) (*EnterpriseAggregateResponse, error) {
+	graph, err := s.GetEquityGraph(enterpriseID, opts.MaxDepth, opts.MinRatio)
+	if err != nil {
+		return nil, err
+	}
+	activeProvs := s.searchSvc.resolveProviders(opts.Providers)
+	if len(activeProvs) == 0 {
+		return nil, errors.New("请至少选择一个已启用的测绘引擎")
+	}
+	if opts.PerChunkSize <= 0 || opts.PerChunkSize > 100 {
+		opts.PerChunkSize = 50
+	}
+
+	rootName := ""
+	nodeIDs := make([]uint, 0, len(graph.Nodes))
+	nodeNames := make(map[uint]string, len(graph.Nodes))
+	for _, n := range graph.Nodes {
+		nodeIDs = append(nodeIDs, n.ID)
+		nodeNames[n.ID] = n.Name
+		if n.ID == enterpriseID {
+			rootName = n.Name
+		}
+	}
+
+	var ents []model.Enterprise
+	_ = s.db.Where("id IN ?", nodeIDs).Find(&ents).Error
+	var icps []model.ICPRecord
+	_ = s.db.Where("enterprise_id IN ?", nodeIDs).Find(&icps).Error
+
+	type targetSpec struct {
+		kind  string // domain, icp, org
+		value string
+		via   string
+	}
+	seenTarget := map[string]bool{}
+	var targets []targetSpec
+	domainSet := map[string]bool{}
+	icpSet := map[string]bool{}
+
+	for _, r := range icps {
+		comp := r.CompanyName
+		if comp == "" && r.EnterpriseID != nil {
+			comp = nodeNames[*r.EnterpriseID]
+		}
+		if d := normalizeDomainClean(r.Domain); d != "" && !seenTarget["domain:"+d] {
+			seenTarget["domain:"+d] = true
+			domainSet[d] = true
+			targets = append(targets, targetSpec{kind: "domain", value: d, via: fmt.Sprintf("%s · 备案域名(%s)", comp, d)})
+		}
+		if opts.IncludeICP && strings.TrimSpace(r.MainLicense) != "" && !seenTarget["icp:"+r.MainLicense] {
+			seenTarget["icp:"+r.MainLicense] = true
+			icpSet[r.MainLicense] = true
+			targets = append(targets, targetSpec{kind: "icp", value: r.MainLicense, via: fmt.Sprintf("%s · 备案号(%s)", comp, r.MainLicense)})
+		}
+	}
+	for _, e := range ents {
+		if d := normalizeDomainClean(e.Website); d != "" && !seenTarget["domain:"+d] {
+			seenTarget["domain:"+d] = true
+			domainSet[d] = true
+			targets = append(targets, targetSpec{kind: "domain", value: d, via: fmt.Sprintf("%s · 官网域名(%s)", e.Name, d)})
+		}
+		if opts.IncludeOrg && strings.TrimSpace(e.Name) != "" && !seenTarget["org:"+e.Name] {
+			seenTarget["org:"+e.Name] = true
+			targets = append(targets, targetSpec{kind: "org", value: e.Name, via: fmt.Sprintf("%s · 企业名称", e.Name)})
+		}
+	}
+
+	if len(targets) == 0 {
+		return nil, errors.New("当前企业及子公司暂无可用域名、ICP 备案号或企业名称线索，请先补充或反查 ICP 备案")
+	}
+	if len(targets) > 100 {
+		targets = targets[:100]
+	}
+
+	const chunkSize = 8
+	var chunks [][]targetSpec
+	for i := 0; i < len(targets); i += chunkSize {
+		end := i + chunkSize
+		if end > len(targets) {
+			end = len(targets)
+		}
+		chunks = append(chunks, targets[i:end])
+	}
+
+	var (
+		wg         sync.WaitGroup
+		mu         sync.Mutex
+		sem        = make(chan struct{}, 3)
+		results    []*provider.ProviderSearchResult
+		warnings   []string
+		cachedHits int
+	)
+
+	for _, pName := range activeProvs {
+		for _, ch := range chunks {
+			var doms, licList, orgList []string
+			for _, t := range ch {
+				switch t.kind {
+				case "domain":
+					doms = append(doms, t.value)
+				case "icp":
+					licList = append(licList, t.value)
+				case "org":
+					orgList = append(orgList, t.value)
+				}
+			}
+			qStr := buildAggregateChunkQuery(pName, doms, licList, orgList)
+			if qStr == "" {
+				continue
+			}
+			wg.Add(1)
+			go func(eng, query string) {
+				defer wg.Done()
+				sem <- struct{}{}
+				defer func() { <-sem }()
+
+				poolRes, err := s.searchSvc.FetchPoolSlice(ctx, PoolFetchOptions{
+					ProviderName:        eng,
+					Query:               query,
+					SubType:             "all",
+					Latest:              true,
+					Offset:              0,
+					Limit:               opts.PerChunkSize,
+					ForceRefresh:        opts.ForceLive,
+					User:                user,
+					SourceType:          "enterprise",
+					CheckDailyLimit:     false,
+					MaxUpstreamPageSize: opts.PerChunkSize,
+					MaxFetchCap:         opts.PerChunkSize,
+				})
+				mu.Lock()
+				defer mu.Unlock()
+				if err != nil {
+					warnings = append(warnings, fmt.Sprintf("[%s] %v", eng, err))
+					return
+				}
+				if poolRes.FromCache {
+					cachedHits++
+				}
+				results = append(results, poolRes.Result)
+			}(pName, qStr)
+		}
+	}
+	wg.Wait()
+
+	merged := provider.MergeAndDeduplicate(results)
+	facets := provider.ComputeFacets(merged)
+
+	matchVia := func(a provider.Asset) string {
+		d := normalizeDomainClean(a.Domain)
+		for _, t := range targets {
+			switch t.kind {
+			case "domain":
+				if d != "" && (d == t.value || strings.HasSuffix(d, "."+t.value)) {
+					return t.via
+				}
+			case "icp":
+				if a.ICP != "" && strings.Contains(a.ICP, t.value) {
+					return t.via
+				}
+			case "org":
+				if a.Org != "" && strings.Contains(a.Org, t.value) {
+					return t.via
+				}
+			}
+		}
+		return rootName
+	}
+
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("enterprise_id = ?", enterpriseID).Delete(&model.EnterpriseAsset{}).Error; err != nil {
+			return err
+		}
+		for _, a := range merged {
+			key := fmt.Sprintf("%s:%d:%s", a.IP, a.Port, strings.ToLower(a.Domain))
+			rawJSON, _ := json.Marshal(a)
+			row := model.EnterpriseAsset{
+				EnterpriseID: enterpriseID,
+				AssetKey:     key,
+				MatchedVia:   matchVia(a),
+				IP:           a.IP,
+				Port:         a.Port,
+				Domain:       a.Domain,
+				URL:          a.URL,
+				Title:        a.Title,
+				Service:      a.Service,
+				Product:      a.Product,
+				ICP:          a.ICP,
+				Org:          a.Org,
+				Country:      a.Country,
+				City:         a.City,
+				Sources:      strings.Join(a.Sources, ","),
+				AssetJSON:    string(rawJSON),
+			}
+			var existing model.EnterpriseAsset
+			if err := tx.Where("enterprise_id = ? AND asset_key = ?", enterpriseID, key).First(&existing).Error; err == nil {
+				continue
+			}
+			if err := tx.Create(&row).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+
+	savedAssets, _ := s.ListEnterpriseAssets(enterpriseID, "")
+
+	return &EnterpriseAggregateResponse{
+		EnterpriseID:   enterpriseID,
+		EnterpriseName: rootName,
+		CompanyCount:   len(graph.Nodes),
+		DomainCount:    len(domainSet),
+		ICPCount:       len(icpSet),
+		TotalAssets:    len(savedAssets),
+		CachedHits:     cachedHits,
+		Warnings:       warnings,
+		Assets:         savedAssets,
+		Facets:         facets,
+	}, nil
+}
+
+func (s *EnterpriseService) ListEnterpriseAssets(enterpriseID uint, q string) ([]model.EnterpriseAsset, error) {
+	tx := s.db.Where("enterprise_id = ?", enterpriseID).Order("id desc")
+	if kw := strings.TrimSpace(q); kw != "" {
+		like := "%" + kw + "%"
+		tx = tx.Where("ip ILIKE ? OR domain ILIKE ? OR title ILIKE ? OR product ILIKE ? OR matched_via ILIKE ? OR icp ILIKE ?", like, like, like, like, like, like)
+	}
+	var list []model.EnterpriseAsset
+	return list, tx.Find(&list).Error
+}
+
+func (s *EnterpriseService) ExportEnterpriseAssets(enterpriseID uint, format string) ([]byte, string, string, error) {
+	rows, err := s.ListEnterpriseAssets(enterpriseID, "")
+	if err != nil {
+		return nil, "", "", err
+	}
+	assets := make([]provider.Asset, 0, len(rows))
+	for _, r := range rows {
+		var a provider.Asset
+		if r.AssetJSON != "" && json.Unmarshal([]byte(r.AssetJSON), &a) == nil {
+			assets = append(assets, a)
+			continue
+		}
+		assets = append(assets, provider.Asset{
+			IP:      r.IP,
+			Port:    r.Port,
+			Domain:  r.Domain,
+			URL:     r.URL,
+			Title:   r.Title,
+			Service: r.Service,
+			Product: r.Product,
+			ICP:     r.ICP,
+			Org:     r.Org,
+			Country: r.Country,
+			City:    r.City,
+			Sources: strings.Split(r.Sources, ","),
+		})
+	}
+	return ExportAssets(assets, format)
+}

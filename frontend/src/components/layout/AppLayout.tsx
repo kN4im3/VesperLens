@@ -29,6 +29,9 @@ import {
   Menu,
   X,
   Coins,
+  Building2,
+  Globe,
+  Network,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
@@ -52,10 +55,14 @@ const ROUTE_BREADCRUMBS: Record<string, { group?: string; label: string }> = {
   '/': { group: '核心测绘', label: '测绘工作台' },
   '/dashboard': { group: '核心测绘', label: '概览大盘' },
   '/batch': { group: '核心测绘', label: '批量测绘' },
+  '/enterprises': { group: '企业情报', label: '企业清单与股权' },
+  '/icp': { group: '企业情报', label: 'ICP 备案' },
+  '/enterprise-agg': { group: '企业情报', label: '企业聚合' },
   '/projects': { group: '资产运营', label: '资产台账' },
   '/monitors': { group: '资产运营', label: '监控告警' },
   '/toolbox': { group: '效率工具', label: '测绘工具箱' },
   '/history': { group: '效率工具', label: '导出与历史' },
+  '/credits': { group: '效率工具', label: '积分明细' },
   '/providers': { group: '平台管理', label: '测绘引擎' },
   '/users': { group: '平台管理', label: '用户与权限' },
   '/settings': { group: '平台管理', label: '系统设置' },
@@ -81,6 +88,14 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    title: '企业情报',
+    items: [
+      { to: '/enterprises', label: '企业清单', icon: Building2, roles: ['admin', 'analyst', 'viewer'] },
+      { to: '/icp', label: 'ICP 备案', icon: Globe, roles: ['admin', 'analyst', 'viewer'] },
+      { to: '/enterprise-agg', label: '企业聚合', icon: Network, roles: ['admin', 'analyst', 'viewer'] },
+    ],
+  },
+  {
     title: '资产运营',
     items: [
       { to: '/projects', label: '资产台账', icon: FolderKanban, roles: ['admin', 'analyst', 'viewer'] },
@@ -92,6 +107,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/toolbox', label: '测绘工具箱', icon: Wrench, roles: ['admin', 'analyst', 'viewer'] },
       { to: '/history', label: '导出与历史', icon: History, roles: ['admin', 'analyst', 'viewer'] },
+      { to: '/credits', label: '积分明细', icon: Coins, roles: ['admin', 'analyst', 'viewer'] },
     ],
   },
   {

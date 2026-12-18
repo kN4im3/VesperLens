@@ -112,13 +112,32 @@ func (s *SearchService) BatchSearch(ctx context.Context, user *model.User, req B
 				sem <- struct{}{}
 				defer func() { <-sem }()
 
-				res, err := s.providerSvc.SearchWithFailover(ctx, prov, provider.SearchParams{
+				res, keyLabel, err := s.providerSvc.SearchWithFailoverMeta(ctx, prov, provider.SearchParams{
 					Query:    q,
 					Page:     1,
 					PageSize: pageSize,
 					SubType:  "all",
 					Latest:   true,
 				})
+				if err == nil && s.creditSvc != nil {
+					var uid uint
+					var uname string
+					if user != nil {
+						uid = user.ID
+						uname = user.Username
+					}
+					s.creditSvc.Record(model.CreditLog{
+						UserID:           uid,
+						Username:         uname,
+						SourceType:       "batch",
+						Provider:         prov.Name(),
+						Query:            q,
+						FetchedRows:      len(res.Assets),
+						EstimatedCredits: len(res.Assets),
+						KeyLabel:         keyLabel,
+						FromCache:        false,
+					})
+				}
 				mu.Lock()
 				defer mu.Unlock()
 				if err != nil {

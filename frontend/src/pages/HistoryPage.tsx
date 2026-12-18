@@ -203,7 +203,12 @@ export function HistoryPage() {
                         </Badge>
                       </TableCell>
                       <TableCell className="font-mono text-xs">
-                        {t.fetched_count} / {t.target_count}
+                        <div>{t.fetched_count} / {t.target_count}</div>
+                        {((t.cached_count ?? 0) > 0 || (t.actual_cost ?? 0) > 0) && (
+                          <div className="text-[11px] text-muted-foreground">
+                            缓存复用 {t.cached_count ?? 0} · 新增计费 {t.actual_cost ?? 0}
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell>
                         <Badge

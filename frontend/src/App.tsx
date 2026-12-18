@@ -13,6 +13,10 @@ import { ProjectsPage } from '@/pages/ProjectsPage'
 import { MonitorsPage } from '@/pages/MonitorsPage'
 import { ToolboxPage } from '@/pages/ToolboxPage'
 import { HistoryPage } from '@/pages/HistoryPage'
+import { CreditsPage } from '@/pages/CreditsPage'
+import { EnterprisesPage } from '@/pages/EnterprisesPage'
+import { ICPPage } from '@/pages/ICPPage'
+import { EnterpriseAggregatePage } from '@/pages/EnterpriseAggregatePage'
 import { ProvidersPage } from '@/pages/ProvidersPage'
 import { UsersPage } from '@/pages/UsersPage'
 import { SettingsPage } from '@/pages/SettingsPage'
@@ -88,6 +92,10 @@ export default function App() {
             <Route path="monitors" element={<MonitorsPage />} />
             <Route path="toolbox" element={<ToolboxPage />} />
             <Route path="history" element={<HistoryPage />} />
+            <Route path="credits" element={<CreditsPage />} />
+            <Route path="enterprises" element={<EnterprisesPage />} />
+            <Route path="icp" element={<ICPPage />} />
+            <Route path="enterprise-agg" element={<EnterpriseAggregatePage />} />
             <Route path="providers" element={<ProvidersPage />} />
             <Route
               path="users"

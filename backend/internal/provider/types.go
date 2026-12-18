@@ -80,13 +80,17 @@ type SearchParams struct {
 }
 
 type ProviderSearchResult struct {
-	Provider   string  `json:"provider"`
-	QueryUsed  string  `json:"query_used"`
-	Total      int64   `json:"total"`
-	Assets     []Asset `json:"assets"`
-	Facets     Facets  `json:"facets"`
-	DurationMs int64   `json:"duration_ms"`
-	Error      string  `json:"error,omitempty"`
+	Provider    string     `json:"provider"`
+	QueryUsed   string     `json:"query_used"`
+	Total       int64      `json:"total"`
+	Assets      []Asset    `json:"assets"`
+	Facets      Facets     `json:"facets"`
+	DurationMs  int64      `json:"duration_ms"`
+	Error       string     `json:"error,omitempty"`
+	FromCache   bool       `json:"from_cache,omitempty"`
+	CachedAt    *time.Time `json:"cached_at,omitempty"`
+	CachedCount int        `json:"cached_count,omitempty"`
+	FetchedNew  int        `json:"fetched_new,omitempty"`
 }
 
 type QuotaInfo struct {

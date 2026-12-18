@@ -31,9 +31,11 @@ func NewRouter(ctx context.Context, cfg *config.Config, db *gorm.DB) *gin.Engine
 	registry := provider.NewRegistry()
 	authSvc := service.NewAuthService(db, cfg)
 	providerSvc := service.NewProviderService(db, cfg, registry)
-	searchSvc := service.NewSearchService(db, registry, providerSvc)
-	exportTaskSvc := service.NewExportTaskService(ctx, db, cfg, registry, providerSvc)
-	monitorSvc := service.NewMonitorService(db, registry, providerSvc)
+	creditSvc := service.NewCreditService(db)
+	searchSvc := service.NewSearchService(db, registry, providerSvc, creditSvc)
+	exportTaskSvc := service.NewExportTaskService(ctx, db, cfg, registry, providerSvc, searchSvc)
+	monitorSvc := service.NewMonitorService(db, registry, providerSvc, creditSvc)
+	enterpriseSvc := service.NewEnterpriseService(db, registry, providerSvc, searchSvc)
 
 	// Start background asset change monitor scheduler & expired cache cleanup bound to server lifecycle context
 	monitorSvc.StartScheduler(ctx)
@@ -48,6 +50,8 @@ func NewRouter(ctx context.Context, cfg *config.Config, db *gorm.DB) *gin.Engine
 	monitorH := NewMonitorHandler(db, monitorSvc, authSvc, registry)
 	channelH := NewChannelHandler(db, monitorSvc, authSvc)
 	toolboxH := NewToolboxHandler(db, providerSvc)
+	creditH := NewCreditHandler(creditSvc)
+	enterpriseH := NewEnterpriseHandler(enterpriseSvc, authSvc)
 
 	v1 := r.Group("/api/v1")
 	{
@@ -116,12 +120,35 @@ func NewRouter(ctx context.Context, cfg *config.Config, db *gorm.DB) *gin.Engine
 		authed.DELETE("/monitors/:id", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), monitorH.Delete)
 		authed.POST("/monitors/:id/run", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), monitorH.RunNow)
 
-		// Query history & saved syntax bookmarks
+		// Query history & saved syntax bookmarks & credit ledger
 		authed.GET("/history", searchH.ListHistory)
 		authed.DELETE("/history/:id", searchH.DeleteHistory)
 		authed.GET("/saved-queries", searchH.ListSavedQueries)
 		authed.POST("/saved-queries", searchH.CreateSavedQuery)
 		authed.DELETE("/saved-queries/:id", searchH.DeleteSavedQuery)
+		authed.GET("/credits/summary", creditH.Summary)
+		authed.GET("/credits/logs", creditH.ListLogs)
+
+		// Enterprise intelligence, equity relations, ICP filing & asset aggregation
+		authed.GET("/enterprises", enterpriseH.List)
+		authed.GET("/enterprises/import-template", enterpriseH.DownloadTemplate)
+		authed.POST("/enterprises", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), enterpriseH.Create)
+		authed.POST("/enterprises/import", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), enterpriseH.Import)
+		authed.GET("/enterprises/:id", enterpriseH.Get)
+		authed.PUT("/enterprises/:id", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), enterpriseH.Update)
+		authed.DELETE("/enterprises/:id", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), enterpriseH.Delete)
+		authed.GET("/enterprises/:id/graph", enterpriseH.Graph)
+		authed.POST("/enterprises/:id/relations", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), enterpriseH.CreateRelation)
+		authed.DELETE("/enterprises/relations/:relId", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), enterpriseH.DeleteRelation)
+		authed.POST("/enterprises/:id/aggregate", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), enterpriseH.Aggregate)
+		authed.GET("/enterprises/:id/assets", enterpriseH.ListAssets)
+		authed.GET("/enterprises/:id/assets/export", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), enterpriseH.ExportAssets)
+
+		authed.GET("/icp", enterpriseH.ListICP)
+		authed.POST("/icp", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), enterpriseH.CreateICP)
+		authed.DELETE("/icp/:id", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), enterpriseH.DeleteICP)
+		authed.POST("/icp/lookup", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), enterpriseH.LookupICP)
+		authed.GET("/icp/export", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), enterpriseH.ExportICP)
 
 		// Admin-only routes
 		admin := authed.Group("")

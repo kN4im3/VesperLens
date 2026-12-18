@@ -327,24 +327,30 @@ func (s *ProviderService) BuildRuntimePool(name string) ([]provider.RuntimeConfi
 
 // SearchWithFailover tries keys in the provider's round-robin key pool (prioritizing healthy keys) until one succeeds.
 func (s *ProviderService) SearchWithFailover(ctx context.Context, p provider.Provider, params provider.SearchParams) (*provider.ProviderSearchResult, error) {
+	res, _, err := s.SearchWithFailoverMeta(ctx, p, params)
+	return res, err
+}
+
+// SearchWithFailoverMeta behaves like SearchWithFailover and also returns the masked label of the succeeding API key.
+func (s *ProviderService) SearchWithFailoverMeta(ctx context.Context, p provider.Provider, params provider.SearchParams) (*provider.ProviderSearchResult, string, error) {
 	pool, pc, err := s.BuildRuntimePool(p.Name())
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if !pc.Enabled {
-		return nil, fmt.Errorf("%s 尚未启用", p.DisplayName())
+		return nil, "", fmt.Errorf("%s 尚未启用", p.DisplayName())
 	}
 	var lastErr error
 	for _, rc := range pool {
 		res, err := p.Search(ctx, rc, params)
 		if err == nil {
 			s.markKeyHealthy(p.Name(), rc.APIKey)
-			return res, nil
+			return res, crypto.MaskSecret(rc.APIKey), nil
 		}
 		s.recordKeyError(p.Name(), rc.APIKey, err)
 		lastErr = err
 	}
-	return nil, lastErr
+	return nil, "", lastErr
 }
 
 func (s *ProviderService) GetAllQuotas(ctx context.Context) ([]*provider.QuotaInfo, error) {
@@ -441,16 +447,45 @@ func (s *ProviderService) GetSettingInt(key string, fallback int) int {
 	return fallback
 }
 
+var icpTokenAAD = []byte("cyberlens/setting/icp_api_token")
+
 func (s *ProviderService) GetAllSettings() (map[string]string, error) {
 	var list []model.SystemSetting
 	if err := s.db.Find(&list).Error; err != nil {
 		return nil, err
 	}
 	out := make(map[string]string, len(list))
+	tokenSet := false
 	for _, item := range list {
+		if item.Key == "icp_api_token_enc" {
+			tokenSet = strings.TrimSpace(item.Value) != ""
+			continue
+		}
 		out[item.Key] = item.Value
 	}
+	if tokenSet {
+		out["icp_api_token_set"] = "true"
+	} else {
+		out["icp_api_token_set"] = "false"
+	}
 	return out, nil
+}
+
+// GetICPAPIConfig returns the configured external ICP API URL template, header name, decrypted token, and global proxy URL.
+func (s *ProviderService) GetICPAPIConfig() (urlTemplate, headerName, token, proxyURL string) {
+	urlTemplate = strings.TrimSpace(s.GetSetting("icp_api_url", ""))
+	headerName = strings.TrimSpace(s.GetSetting("icp_api_header", "Authorization"))
+	if headerName == "" {
+		headerName = "Authorization"
+	}
+	enc := strings.TrimSpace(s.GetSetting("icp_api_token_enc", ""))
+	if enc != "" {
+		if plain, err := crypto.DecryptWithAAD(s.cfg.EncryptionKey, enc, icpTokenAAD); err == nil {
+			token = plain
+		}
+	}
+	proxyURL = strings.TrimSpace(s.GetSetting("proxy_url", ""))
+	return
 }
 
 func (s *ProviderService) SaveSettings(values map[string]string) error {
@@ -461,12 +496,41 @@ func (s *ProviderService) SaveSettings(values map[string]string) error {
 		"viewer_max_size":    true,
 		"enable_query_cache": true,
 		"max_export_rows":    true,
+		"icp_api_url":        true,
+		"icp_api_header":     true,
+		"icp_api_token":      true,
 	}
 	for k, v := range values {
 		if !allowedKeys[k] {
 			continue
 		}
-		if err := s.db.Save(&model.SystemSetting{Key: k, Value: strings.TrimSpace(v)}).Error; err != nil {
+		trimmed := strings.TrimSpace(v)
+		if k == "icp_api_token" {
+			switch trimmed {
+			case "":
+				continue
+			case "__CLEAR__":
+				if err := s.db.Save(&model.SystemSetting{Key: "icp_api_token_enc", Value: ""}).Error; err != nil {
+					return err
+				}
+				if err := s.db.Save(&model.SystemSetting{Key: "icp_api_token_masked", Value: ""}).Error; err != nil {
+					return err
+				}
+			default:
+				enc, err := crypto.EncryptWithAAD(s.cfg.EncryptionKey, trimmed, icpTokenAAD)
+				if err != nil {
+					return fmt.Errorf("加密 ICP 接口 Token 失败: %w", err)
+				}
+				if err := s.db.Save(&model.SystemSetting{Key: "icp_api_token_enc", Value: enc}).Error; err != nil {
+					return err
+				}
+				if err := s.db.Save(&model.SystemSetting{Key: "icp_api_token_masked", Value: crypto.MaskSecret(trimmed)}).Error; err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		if err := s.db.Save(&model.SystemSetting{Key: k, Value: trimmed}).Error; err != nil {
 			return err
 		}
 	}

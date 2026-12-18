@@ -1,0 +1,365 @@
+package service
+
+import (
+	"bytes"
+	"encoding/csv"
+	"errors"
+	"fmt"
+	"io"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"cyberlens/internal/model"
+
+	"github.com/xuri/excelize/v2"
+)
+
+type EnterpriseImportResult struct {
+	EnterprisesCreated int      `json:"enterprises_created"`
+	RelationsCreated   int      `json:"relations_created"`
+	ICPCreated         int      `json:"icp_created"`
+	Skipped            int      `json:"skipped"`
+	SheetsProcessed    []string `json:"sheets_processed"`
+}
+
+func parseHoldingRatio(raw string) float64 {
+	s := strings.TrimSpace(raw)
+	s = strings.TrimSuffix(s, "%")
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0
+	}
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return 0
+	}
+	if v > 0 && v <= 1 && strings.Contains(raw, ".") && !strings.Contains(raw, "%") {
+		// Values like 0.51 without % sign represent 51%
+		v = v * 100
+	}
+	if v < 0 {
+		return 0
+	}
+	if v > 100 {
+		return 100
+	}
+	return v
+}
+
+func parseSpreadsheetRows(filename string, data []byte) (map[string][][]string, error) {
+	ext := strings.ToLower(filepath.Ext(filename))
+	sheets := make(map[string][][]string)
+
+	if ext == ".csv" {
+		cleaned := bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF})
+		r := csv.NewReader(bytes.NewReader(cleaned))
+		r.FieldsPerRecord = -1
+		var rows [][]string
+		for {
+			rec, err := r.Read()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				return nil, fmt.Errorf("解析 CSV 失败: %w", err)
+			}
+			rows = append(rows, rec)
+			if len(rows) > 10000 {
+				return nil, errors.New("单次导入最多支持 10,000 行记录")
+			}
+		}
+		sheets["CSV"] = rows
+		return sheets, nil
+	}
+
+	f, err := excelize.OpenReader(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("解析 Excel 文件失败: %w", err)
+	}
+	defer f.Close()
+
+	totalRows := 0
+	for _, name := range f.GetSheetList() {
+		rows, err := f.GetRows(name)
+		if err != nil || len(rows) == 0 {
+			continue
+		}
+		totalRows += len(rows)
+		if totalRows > 10000 {
+			return nil, errors.New("单次导入最多支持 10,000 行记录")
+		}
+		sheets[name] = rows
+	}
+	return sheets, nil
+}
+
+func buildHeaderIndex(header []string) map[string]int {
+	idx := make(map[string]int, len(header))
+	for i, h := range header {
+		norm := strings.ToLower(strings.TrimSpace(h))
+		if norm != "" {
+			idx[norm] = i
+		}
+	}
+	return idx
+}
+
+func cellByAliases(row []string, hdr map[string]int, aliases ...string) string {
+	for _, a := range aliases {
+		if i, ok := hdr[strings.ToLower(a)]; ok && i >= 0 && i < len(row) {
+			if v := strings.TrimSpace(row[i]); v != "" {
+				return v
+			}
+		}
+	}
+	return ""
+}
+
+func hasHeaderAlias(hdr map[string]int, aliases ...string) bool {
+	for _, a := range aliases {
+		if _, ok := hdr[strings.ToLower(a)]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *EnterpriseService) ensureEnterpriseByName(user *model.User, name, creditCode, status, source string) (*model.Enterprise, bool, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, false, errors.New("企业名称为空")
+	}
+	var ent model.Enterprise
+	if err := s.db.Where("name = ?", name).First(&ent).Error; err == nil {
+		return &ent, false, nil
+	}
+	created, err := s.CreateEnterprise(user, EnterpriseInput{
+		Name:       name,
+		CreditCode: creditCode,
+		Status:     status,
+		Source:     source,
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	return created, true, nil
+}
+
+func (s *EnterpriseService) ImportSpreadsheet(user *model.User, filename string, data []byte) (*EnterpriseImportResult, error) {
+	sheets, err := parseSpreadsheetRows(filename, data)
+	if err != nil {
+		return nil, err
+	}
+	if len(sheets) == 0 {
+		return nil, errors.New("上传文件中未读取到有效工作表数据")
+	}
+
+	res := &EnterpriseImportResult{}
+
+	for sheetName, rows := range sheets {
+		if len(rows) < 2 {
+			continue
+		}
+		hdr := buildHeaderIndex(rows[0])
+		lowerSheet := strings.ToLower(sheetName)
+
+		isRelationSheet := hasHeaderAlias(hdr, "母公司", "parent_name", "parent", "关联企业", "被投资企业", "投资企业", "子公司", "child_name", "控股企业") ||
+			strings.Contains(lowerSheet, "关系") || strings.Contains(lowerSheet, "投资") || strings.Contains(lowerSheet, "控股") || strings.Contains(lowerSheet, "分支")
+		isICPSheet := hasHeaderAlias(hdr, "域名", "domain", "备案号", "网站备案/许可证号", "service_license", "main_license") ||
+			strings.Contains(lowerSheet, "icp") || strings.Contains(lowerSheet, "备案")
+		isEnterpriseSheet := hasHeaderAlias(hdr, "企业名称", "公司名称", "name", "统一社会信用代码", "credit_code", "法定代表人") ||
+			strings.Contains(lowerSheet, "企业")
+
+		if !isRelationSheet && !isICPSheet && !isEnterpriseSheet {
+			continue
+		}
+		res.SheetsProcessed = append(res.SheetsProcessed, sheetName)
+
+		for _, row := range rows[1:] {
+			if isRelationSheet && hasHeaderAlias(hdr, "子公司", "child_name", "被投资企业", "关联企业", "投资企业", "控股企业") {
+				parentName := cellByAliases(row, hdr, "母公司", "parent_name", "parent", "主体企业", "关联来源")
+				childName := cellByAliases(row, hdr, "子公司", "child_name", "child", "被投资企业", "控股企业", "关联企业", "企业名称")
+				if parentName == "" || childName == "" {
+					res.Skipped++
+					continue
+				}
+				pEnt, pNew, err := s.ensureEnterpriseByName(user, parentName, "", "", "import")
+				if err != nil {
+					res.Skipped++
+					continue
+				}
+				if pNew {
+					res.EnterprisesCreated++
+				}
+				cEnt, cNew, err := s.ensureEnterpriseByName(user, childName, cellByAliases(row, hdr, "信用代码", "credit_code", "统一社会信用代码"), "", "import")
+				if err != nil {
+					res.Skipped++
+					continue
+				}
+				if cNew {
+					res.EnterprisesCreated++
+				}
+				ratio := parseHoldingRatio(cellByAliases(row, hdr, "持股比例", "holding_ratio", "投资比例", "占比", "出资比例"))
+				relType := cellByAliases(row, hdr, "关系类型", "relation_type")
+				if relType == "" && strings.Contains(lowerSheet, "分支") {
+					relType = "branch"
+				}
+				if _, err := s.CreateRelation(pEnt.ID, cEnt.ID, relType, ratio, cellByAliases(row, hdr, "认缴出资", "invest_amount", "出资金额"), cellByAliases(row, hdr, "备注", "notes"), "import"); err == nil {
+					res.RelationsCreated++
+				} else {
+					res.Skipped++
+				}
+				continue
+			}
+
+			if isICPSheet {
+				dom := cellByAliases(row, hdr, "域名", "domain", "网址", "domainname")
+				if dom == "" {
+					res.Skipped++
+					continue
+				}
+				compName := cellByAliases(row, hdr, "主办单位", "主办单位名称", "企业名称", "公司名称", "company_name", "unitname", "关联企业")
+				if compName != "" {
+					if _, cNew, err := s.ensureEnterpriseByName(user, compName, "", "", "import"); err == nil && cNew {
+						res.EnterprisesCreated++
+					}
+				}
+				_, isNew, err := s.upsertICPRecord(user, ICPRecordInput{
+					CompanyName:    compName,
+					Domain:         dom,
+					MainLicense:    cellByAliases(row, hdr, "主体备案号", "main_license", "mainlicence"),
+					ServiceLicense: cellByAliases(row, hdr, "备案号", "网站备案/许可证号", "service_license", "servicelicence", "icp"),
+					SiteName:       cellByAliases(row, hdr, "网站名称", "site_name", "sitename"),
+					CompanyType:    cellByAliases(row, hdr, "单位性质", "company_type", "naturename"),
+					AuditTime:      cellByAliases(row, hdr, "审核日期", "audit_time", "updaterecordtime"),
+					Source:         "import",
+				})
+				if err != nil {
+					res.Skipped++
+					continue
+				}
+				if isNew {
+					res.ICPCreated++
+				}
+				continue
+			}
+
+			if isEnterpriseSheet {
+				name := cellByAliases(row, hdr, "企业名称", "公司名称", "name")
+				if name == "" {
+					res.Skipped++
+					continue
+				}
+				_, err := s.CreateEnterprise(user, EnterpriseInput{
+					Name:        name,
+					CreditCode:  cellByAliases(row, hdr, "统一社会信用代码", "信用代码", "credit_code"),
+					LegalPerson: cellByAliases(row, hdr, "法定代表人", "法人", "legal_person"),
+					RegCapital:  cellByAliases(row, hdr, "注册资本", "reg_capital"),
+					Status:      cellByAliases(row, hdr, "经营状态", "状态", "status"),
+					Industry:    cellByAliases(row, hdr, "所属行业", "行业", "industry"),
+					Region:      cellByAliases(row, hdr, "所属地区", "地区", "省份", "region"),
+					Website:     cellByAliases(row, hdr, "官网", "网址", "website"),
+					Tags:        cellByAliases(row, hdr, "标签", "tags"),
+					Notes:       cellByAliases(row, hdr, "备注", "notes"),
+					Source:      "import",
+				})
+				if err != nil {
+					res.Skipped++
+				} else {
+					res.EnterprisesCreated++
+				}
+			}
+		}
+	}
+
+	return res, nil
+}
+
+func (s *EnterpriseService) BuildImportTemplateXLSX() ([]byte, error) {
+	f := excelize.NewFile()
+	defer f.Close()
+
+	// Sheet 1: 企业清单
+	s1 := "企业清单"
+	_ = f.SetSheetName("Sheet1", s1)
+	_ = f.SetSheetRow(s1, "A1", &[]string{"企业名称", "统一社会信用代码", "法定代表人", "注册资本", "经营状态", "所属行业", "所属地区", "官网", "标签", "备注"})
+	_ = f.SetSheetRow(s1, "A2", &[]string{"示例集团有限公司", "91110000000000001A", "张三", "10000万元", "存续", "软件与信息技术", "北京市", "example.com", "核心集团", "示例主企业"})
+	_ = f.SetSheetRow(s1, "A3", &[]string{"示例云计算科技有限公司", "91310000000000002B", "李四", "5000万元", "存续", "云计算", "上海市", "cloud.example.com", "子公司", "示例子公司"})
+
+	// Sheet 2: 股权关系
+	s2 := "股权关系"
+	_, _ = f.NewSheet(s2)
+	_ = f.SetSheetRow(s2, "A1", &[]string{"母公司", "子公司", "关系类型", "持股比例", "认缴出资", "备注"})
+	_ = f.SetSheetRow(s2, "A2", &[]string{"示例集团有限公司", "示例云计算科技有限公司", "investment", "100%", "5000万元", "全资控股"})
+
+	// Sheet 3: ICP备案
+	s3 := "ICP备案"
+	_, _ = f.NewSheet(s3)
+	_ = f.SetSheetRow(s3, "A1", &[]string{"主办单位", "域名", "主体备案号", "网站备案/许可证号", "网站名称", "单位性质", "审核日期"})
+	_ = f.SetSheetRow(s3, "A2", &[]string{"示例集团有限公司", "example.com", "京ICP备2024000001号", "京ICP备2024000001号-1", "示例集团官网", "企业", "2024-06-01"})
+
+	buf, err := f.WriteToBuffer()
+	if err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func (s *EnterpriseService) ExportICPRecords(records []model.ICPRecord, format string) ([]byte, string, string, error) {
+	ts := time.Now().Format("20060102-150405")
+	if strings.EqualFold(format, "csv") {
+		var buf bytes.Buffer
+		buf.Write([]byte{0xEF, 0xBB, 0xBF})
+		w := csv.NewWriter(&buf)
+		_ = w.Write([]string{"主办单位", "域名", "主体备案号", "网站备案/许可证号", "网站名称", "单位性质", "审核日期", "来源"})
+		for _, r := range records {
+			_ = w.Write([]string{
+				SanitizeSpreadsheetCell(r.CompanyName),
+				SanitizeSpreadsheetCell(r.Domain),
+				SanitizeSpreadsheetCell(r.MainLicense),
+				SanitizeSpreadsheetCell(r.ServiceLicense),
+				SanitizeSpreadsheetCell(r.SiteName),
+				SanitizeSpreadsheetCell(r.CompanyType),
+				SanitizeSpreadsheetCell(r.AuditTime),
+				SanitizeSpreadsheetCell(r.Source),
+			})
+		}
+		w.Flush()
+		return buf.Bytes(), "text/csv; charset=utf-8", fmt.Sprintf("cyberlens-icp-%s.csv", ts), w.Error()
+	}
+
+	f := excelize.NewFile()
+	defer f.Close()
+	sheet := "ICP备案清单"
+	_ = f.SetSheetName("Sheet1", sheet)
+	headers := []string{"主办单位", "域名", "主体备案号", "网站备案/许可证号", "网站名称", "单位性质", "审核日期", "来源"}
+	for idx, h := range headers {
+		col, _ := excelize.ColumnNumberToName(idx + 1)
+		_ = f.SetCellValue(sheet, col+"1", h)
+		_ = f.SetColWidth(sheet, col, col, 22)
+	}
+	for rowIdx, r := range records {
+		rowNum := rowIdx + 2
+		vals := []string{
+			SanitizeSpreadsheetCell(r.CompanyName),
+			SanitizeSpreadsheetCell(r.Domain),
+			SanitizeSpreadsheetCell(r.MainLicense),
+			SanitizeSpreadsheetCell(r.ServiceLicense),
+			SanitizeSpreadsheetCell(r.SiteName),
+			SanitizeSpreadsheetCell(r.CompanyType),
+			SanitizeSpreadsheetCell(r.AuditTime),
+			SanitizeSpreadsheetCell(r.Source),
+		}
+		for cIdx, v := range vals {
+			cell, _ := excelize.CoordinatesToCellName(cIdx+1, rowNum)
+			_ = f.SetCellValue(sheet, cell, v)
+		}
+	}
+	buf, err := f.WriteToBuffer()
+	if err != nil {
+		return nil, "", "", err
+	}
+	return buf.Bytes(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fmt.Sprintf("cyberlens-icp-%s.xlsx", ts), nil
+}

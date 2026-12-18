@@ -22,11 +22,12 @@ type ExportTaskService struct {
 	cfg         *config.Config
 	registry    *provider.Registry
 	providerSvc *ProviderService
+	searchSvc   *SearchService
 	exportDir   string
 	sem         chan struct{}
 }
 
-func NewExportTaskService(ctx context.Context, db *gorm.DB, cfg *config.Config, reg *provider.Registry, providerSvc *ProviderService) *ExportTaskService {
+func NewExportTaskService(ctx context.Context, db *gorm.DB, cfg *config.Config, reg *provider.Registry, providerSvc *ProviderService, searchSvc *SearchService) *ExportTaskService {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -38,6 +39,7 @@ func NewExportTaskService(ctx context.Context, db *gorm.DB, cfg *config.Config, 
 		cfg:         cfg,
 		registry:    reg,
 		providerSvc: providerSvc,
+		searchSvc:   searchSvc,
 		exportDir:   exportDir,
 		sem:         make(chan struct{}, 3),
 	}
@@ -53,6 +55,8 @@ type CreateExportTaskInput struct {
 	Format          string                   `json:"format"`       // xlsx, csv, json, ip_port, urls
 	TargetCount     int                      `json:"target_count"` // per engine limit; e.g. 200, 500, 2000
 	ExportAll       bool                     `json:"export_all,omitempty"`
+	CacheOnly       bool                     `json:"cache_only,omitempty"`
+	ForceLive       bool                     `json:"force_live,omitempty"`
 }
 
 type exportJobSpec struct {
@@ -62,6 +66,8 @@ type exportJobSpec struct {
 	Format       string
 	TargetCount  int
 	DisplayQuery string
+	CacheOnly    bool
+	ForceLive    bool
 }
 
 func normalizeExportFormat(raw string) string {
@@ -145,6 +151,8 @@ func (s *ExportTaskService) prepareExportPlan(in CreateExportTaskInput, maxExpor
 		Format:       format,
 		TargetCount:  target,
 		DisplayQuery: displayQuery,
+		CacheOnly:    in.CacheOnly,
+		ForceLive:    in.ForceLive,
 	}, nil
 }
 
@@ -200,18 +208,60 @@ func (s *ExportTaskService) runTask(taskID uint, spec exportJobSpec) {
 	var provResults []*provider.ProviderSearchResult
 	var warnings []string
 	totalRawFetched := 0
+	totalCachedReused := 0
+	totalNewlyFetched := 0
+	taskUser := &model.User{ID: task.UserID, Username: task.Username}
 
 	for _, pName := range spec.Providers {
 		if ctx.Err() != nil {
 			warnings = append(warnings, "导出任务已超时或取消")
 			break
 		}
+		queryStr := spec.Queries[pName]
+		if s.searchSvc != nil {
+			poolRes, err := s.searchSvc.FetchPoolSlice(ctx, PoolFetchOptions{
+				ProviderName:        pName,
+				Query:               queryStr,
+				SubType:             spec.SubType,
+				Latest:              true,
+				Offset:              0,
+				Limit:               spec.TargetCount,
+				ForceRefresh:        spec.ForceLive,
+				OnlyCached:          spec.CacheOnly,
+				User:                taskUser,
+				SourceType:          "export",
+				CheckDailyLimit:     false,
+				MaxUpstreamPageSize: 100,
+				MaxFetchCap:         spec.TargetCount,
+				PageDelay:           350 * time.Millisecond,
+			})
+			if err != nil {
+				warnings = append(warnings, fmt.Sprintf("%s: %v", pName, err))
+				continue
+			}
+			totalCachedReused += poolRes.CachedUsed
+			totalNewlyFetched += poolRes.FetchedNew
+			if len(poolRes.Result.Assets) > 0 {
+				totalRawFetched += len(poolRes.Result.Assets)
+				_ = s.db.Model(&task).Updates(map[string]any{
+					"fetched_count": totalRawFetched,
+					"cached_count":  totalCachedReused,
+					"actual_cost":   totalNewlyFetched,
+				}).Error
+				provResults = append(provResults, &provider.ProviderSearchResult{
+					Provider: pName,
+					Assets:   poolRes.Result.Assets,
+				})
+			}
+			continue
+		}
+
+		// Fallback if searchSvc is nil (e.g. isolated unit tests)
 		p, ok := s.registry.Get(pName)
 		if !ok {
 			warnings = append(warnings, fmt.Sprintf("未知测绘引擎: %s", pName))
 			continue
 		}
-		queryStr := spec.Queries[pName]
 		var engineAssets []provider.Asset
 
 		for page := 1; len(engineAssets) < spec.TargetCount; page++ {
@@ -224,7 +274,7 @@ func (s *ExportTaskService) runTask(taskID uint, spec exportJobSpec) {
 				Query:       queryStr,
 				Page:        page,
 				PageSize:    size,
-				IgnoreCache: false,
+				IgnoreCache: spec.ForceLive,
 				SubType:     spec.SubType,
 				Latest:      true,
 			})
@@ -237,7 +287,11 @@ func (s *ExportTaskService) runTask(taskID uint, spec exportJobSpec) {
 			}
 			engineAssets = append(engineAssets, res.Assets...)
 			totalRawFetched += len(res.Assets)
-			_ = s.db.Model(&task).Update("fetched_count", totalRawFetched).Error
+			totalNewlyFetched += len(res.Assets)
+			_ = s.db.Model(&task).Updates(map[string]any{
+				"fetched_count": totalRawFetched,
+				"actual_cost":   totalNewlyFetched,
+			}).Error
 
 			if int64(len(engineAssets)) >= res.Total || len(res.Assets) < size || len(engineAssets) >= spec.TargetCount {
 				break
@@ -269,7 +323,9 @@ func (s *ExportTaskService) runTask(taskID uint, spec exportJobSpec) {
 
 	if len(collected) == 0 {
 		msg := "未拉取到任何资产数据"
-		if len(warnings) > 0 {
+		if spec.CacheOnly {
+			msg = "本地尚无该查询的缓存数据，请先执行查询或取消「仅导出已缓存」"
+		} else if len(warnings) > 0 {
 			msg = strings.Join(warnings, "；")
 		}
 		s.failTask(&task, msg)
@@ -295,6 +351,8 @@ func (s *ExportTaskService) runTask(taskID uint, spec exportJobSpec) {
 	now := time.Now()
 	task.Status = "completed"
 	task.FetchedCount = len(collected)
+	task.CachedCount = totalCachedReused
+	task.ActualCost = totalNewlyFetched
 	task.FilePath = fullPath
 	task.FileName = fileName
 	task.FinishedAt = &now

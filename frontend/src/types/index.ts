@@ -119,6 +119,10 @@ export interface ProviderSummary {
   total: number
   duration_ms: number
   error?: string
+  from_cache?: boolean
+  cached_at?: string | null
+  cached_count?: number
+  fetched_new?: number
 }
 
 export interface SearchResponse {
@@ -129,6 +133,8 @@ export interface SearchResponse {
   page: number
   page_size: number
   from_cache: boolean
+  cached_at?: string | null
+  cached_count?: number
   duration_ms: number
   assets: Asset[]
   facets: Facets
@@ -205,7 +211,9 @@ export interface ExportTask {
   format: string
   target_count: number
   fetched_count: number
+  cached_count?: number
   estimated_cost: number
+  actual_cost?: number
   status: 'pending' | 'running' | 'completed' | 'failed'
   file_name: string
   error_msg?: string
@@ -356,4 +364,171 @@ export interface AuditLog {
   detail: string
   ip: string
   created_at: string
+}
+
+export interface CreditLog {
+  id: number
+  user_id: number
+  username: string
+  source_type: 'search' | 'batch' | 'export' | 'monitor' | 'enterprise' | string
+  provider: string
+  query: string
+  fetched_rows: number
+  cached_rows: number
+  estimated_credits: number
+  key_label: string
+  from_cache: boolean
+  created_at: string
+}
+
+export interface CreditSummary {
+  today_credits: number
+  month_credits: number
+  total_credits: number
+  today_saved_credits: number
+  total_saved_credits: number
+  by_provider: { provider: string; credits: number; saved_credits: number; requests: number }[]
+  by_source: { source_type: string; credits: number; saved_credits: number; requests: number }[]
+  daily_trend: { date: string; credits: number; saved_credits: number }[]
+}
+
+export interface CreditLogsPage {
+  items: CreditLog[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface Enterprise {
+  id: number
+  name: string
+  credit_code: string
+  legal_person: string
+  reg_capital: string
+  status: string
+  industry: string
+  region: string
+  website: string
+  tags: string
+  notes: string
+  source: string
+  created_by: string
+  subsidiary_count: number
+  icp_count: number
+  asset_count: number
+  created_at: string
+  updated_at: string
+}
+
+export interface EnterpriseRelationBrief {
+  id: number
+  parent_id: number
+  parent_name: string
+  child_id: number
+  child_name: string
+  relation_type: 'investment' | 'branch' | 'affiliate' | string
+  holding_ratio: number
+  invest_amount: string
+  notes: string
+}
+
+export interface ICPRecord {
+  id: number
+  enterprise_id?: number | null
+  company_name: string
+  domain: string
+  main_license: string
+  service_license: string
+  site_name: string
+  company_type: string
+  audit_time: string
+  source: string
+  created_by: string
+  created_at: string
+  updated_at: string
+}
+
+export interface EnterpriseDetail {
+  enterprise: Enterprise
+  relations: EnterpriseRelationBrief[]
+  icp_records: ICPRecord[]
+  asset_count: number
+}
+
+export interface EquityGraphNode {
+  id: number
+  name: string
+  credit_code: string
+  status: string
+  region: string
+  depth: number
+  icp_count: number
+  asset_count: number
+}
+
+export interface EquityGraphEdge {
+  id: number
+  parent_id: number
+  child_id: number
+  relation_type: string
+  holding_ratio: number
+  invest_amount: string
+}
+
+export interface EquityGraphResponse {
+  root_id: number
+  nodes: EquityGraphNode[]
+  edges: EquityGraphEdge[]
+}
+
+export interface ICPLookupResponse {
+  keyword: string
+  mode: string
+  inserted: number
+  updated: number
+  total: number
+  records: ICPRecord[]
+  warnings?: string[]
+}
+
+export interface EnterpriseAsset {
+  id: number
+  enterprise_id: number
+  asset_key: string
+  matched_via: string
+  ip: string
+  port: number
+  domain: string
+  url: string
+  title: string
+  service: string
+  product: string
+  icp: string
+  org: string
+  country: string
+  city: string
+  sources: string
+  created_at: string
+  updated_at: string
+}
+
+export interface EnterpriseAggregateResponse {
+  enterprise_id: number
+  enterprise_name: string
+  company_count: number
+  domain_count: number
+  icp_count: number
+  total_assets: number
+  cached_hits: number
+  warnings?: string[]
+  assets: EnterpriseAsset[]
+  facets: Facets
+}
+
+export interface EnterpriseImportResult {
+  enterprises_created: number
+  relations_created: number
+  icp_created: number
+  skipped: number
+  sheets_processed: string[]
 }

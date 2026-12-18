@@ -3,9 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/csv"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,13 +24,16 @@ type SearchService struct {
 	db          *gorm.DB
 	registry    *provider.Registry
 	providerSvc *ProviderService
+	creditSvc   *CreditService
+	poolLocks   sync.Map
 }
 
-func NewSearchService(db *gorm.DB, reg *provider.Registry, providerSvc *ProviderService) *SearchService {
+func NewSearchService(db *gorm.DB, reg *provider.Registry, providerSvc *ProviderService, creditSvc *CreditService) *SearchService {
 	return &SearchService{
 		db:          db,
 		registry:    reg,
 		providerSvc: providerSvc,
+		creditSvc:   creditSvc,
 	}
 }
 
@@ -57,6 +58,8 @@ type SearchResponse struct {
 	Page             int                             `json:"page"`
 	PageSize         int                             `json:"page_size"`
 	FromCache        bool                            `json:"from_cache"`
+	CachedAt         *time.Time                      `json:"cached_at,omitempty"`
+	CachedCount      int                             `json:"cached_count"`
 	DurationMs       int64                           `json:"duration_ms"`
 	Assets           []provider.Asset                `json:"assets"`
 	Facets           provider.Facets                 `json:"facets"`
@@ -167,12 +170,19 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 		req.Structured.RawQuery = strings.TrimSpace(req.Query)
 	}
 
-	cacheEnabled := s.providerSvc.GetSetting("enable_query_cache", "true") == "true"
-	cacheTTL := time.Duration(s.providerSvc.GetSettingInt("cache_ttl_minutes", 30)) * time.Minute
-
 	latest := true
 	if req.QuakeLatest != nil {
 		latest = *req.QuakeLatest
+	}
+
+	upstreamMax := maxPageSize
+	if upstreamMax > 100 {
+		upstreamMax = 100
+	}
+	offset := (req.Page - 1) * req.PageSize
+	fetchCap := req.PageSize
+	if fetchCap < 100 {
+		fetchCap = 100
 	}
 
 	var (
@@ -185,6 +195,8 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 		anySuccess       = false
 		totalAcross      int64
 		maxProviderTotal int64
+		totalCachedCount int
+		earliestCachedAt *time.Time
 	)
 
 	for _, pName := range targetProviders {
@@ -207,60 +219,43 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 				return
 			}
 
-			cacheKey := buildCacheKey(name, queryStr, req.Page, req.PageSize, req.SubType, latest)
-			var res *provider.ProviderSearchResult
-			hitCache := false
-
-			if cacheEnabled && !req.ForceLive {
-				if cached, ok := s.getCache(cacheKey); ok {
-					res = cached
-					hitCache = true
-				}
-			}
-
-			if res == nil {
-				// Enforce per-user daily live query quota
-				if err := s.CheckUserDailyLimit(user); err != nil {
-					mu.Lock()
-					warnings = append(warnings, err.Error())
-					summaries = append(summaries, provider.ProviderSearchResult{
-						Provider:  name,
-						QueryUsed: queryStr,
-						Error:     err.Error(),
-					})
-					mu.Unlock()
-					return
-				}
-
-				searchRes, err := s.providerSvc.SearchWithFailover(ctx, p, provider.SearchParams{
-					Query:       queryStr,
-					Page:        req.Page,
-					PageSize:    req.PageSize,
-					IgnoreCache: req.ForceLive,
-					SubType:     req.SubType,
-					Latest:      latest,
+			poolRes, err := s.FetchPoolSlice(ctx, PoolFetchOptions{
+				ProviderName:        name,
+				Query:               queryStr,
+				SubType:             req.SubType,
+				Latest:              latest,
+				Offset:              offset,
+				Limit:               req.PageSize,
+				ForceRefresh:        req.ForceLive,
+				User:                user,
+				SourceType:          "search",
+				CheckDailyLimit:     true,
+				MaxUpstreamPageSize: upstreamMax,
+				MaxFetchCap:         fetchCap,
+			})
+			if err != nil {
+				mu.Lock()
+				warnings = append(warnings, fmt.Sprintf("%s: %v", p.DisplayName(), err))
+				summaries = append(summaries, provider.ProviderSearchResult{
+					Provider:  name,
+					QueryUsed: queryStr,
+					Error:     err.Error(),
 				})
-				if err != nil {
-					mu.Lock()
-					warnings = append(warnings, fmt.Sprintf("%s: %v", p.DisplayName(), err))
-					summaries = append(summaries, provider.ProviderSearchResult{
-						Provider:  name,
-						QueryUsed: queryStr,
-						Error:     err.Error(),
-					})
-					mu.Unlock()
-					return
-				}
-				res = searchRes
-				if cacheEnabled {
-					s.setCache(cacheKey, name, queryStr, res, cacheTTL)
-				}
+				mu.Unlock()
+				return
 			}
+
+			res := poolRes.Result
 
 			mu.Lock()
-			if !hitCache {
+			if !poolRes.FromCache {
 				allCached = false
 			}
+			if poolRes.CachedAt != nil && (earliestCachedAt == nil || poolRes.CachedAt.Before(*earliestCachedAt)) {
+				ts := *poolRes.CachedAt
+				earliestCachedAt = &ts
+			}
+			totalCachedCount += poolRes.CachedCount
 			anySuccess = true
 			totalAcross += res.Total
 			if res.Total > maxProviderTotal {
@@ -268,10 +263,14 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 			}
 			results = append(results, res)
 			summaries = append(summaries, provider.ProviderSearchResult{
-				Provider:   res.Provider,
-				QueryUsed:  res.QueryUsed,
-				Total:      res.Total,
-				DurationMs: res.DurationMs,
+				Provider:    res.Provider,
+				QueryUsed:   res.QueryUsed,
+				Total:       res.Total,
+				DurationMs:  res.DurationMs,
+				FromCache:   poolRes.FromCache,
+				CachedAt:    poolRes.CachedAt,
+				CachedCount: poolRes.CachedCount,
+				FetchedNew:  poolRes.FetchedNew,
 			})
 			mu.Unlock()
 		}(pName)
@@ -310,6 +309,8 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 		Page:             req.Page,
 		PageSize:         req.PageSize,
 		FromCache:        allCached,
+		CachedAt:         earliestCachedAt,
+		CachedCount:      totalCachedCount,
 		DurationMs:       durationMs,
 		Assets:           assets,
 		Facets:           facets,
@@ -339,13 +340,10 @@ func (s *SearchService) resolveProviders(requested []string) []string {
 	return out
 }
 
-func buildCacheKey(providerName, query string, page, pageSize int, subType string, latest bool) string {
-	raw := fmt.Sprintf("%s|%s|%d|%d|%s|%t", providerName, query, page, pageSize, subType, latest)
-	sum := sha256.Sum256([]byte(raw))
-	return hex.EncodeToString(sum[:])
-}
-
 func (s *SearchService) getCache(key string) (*provider.ProviderSearchResult, bool) {
+	if s.db == nil {
+		return nil, false
+	}
 	var entry model.QueryCache
 	if err := s.db.Where("cache_key = ? AND expires_at > ?", key, time.Now()).First(&entry).Error; err != nil {
 		return nil, false
@@ -354,23 +352,44 @@ func (s *SearchService) getCache(key string) (*provider.ProviderSearchResult, bo
 	if err := json.Unmarshal([]byte(entry.ResponseJSON), &res); err != nil {
 		return nil, false
 	}
+	if res.CachedAt == nil {
+		ts := entry.CachedAt
+		if ts.IsZero() {
+			ts = entry.CreatedAt
+		}
+		res.CachedAt = &ts
+	}
 	return &res, true
 }
 
 func (s *SearchService) setCache(key, providerName, query string, res *provider.ProviderSearchResult, ttl time.Duration) {
+	if s.db == nil || res == nil {
+		return
+	}
 	b, err := json.Marshal(res)
 	if err != nil {
 		return
+	}
+	now := time.Now()
+	cachedAt := now
+	if res.CachedAt != nil && !res.CachedAt.IsZero() {
+		cachedAt = *res.CachedAt
 	}
 	entry := model.QueryCache{
 		CacheKey:     key,
 		Provider:     providerName,
 		Query:        query,
+		Total:        res.Total,
+		FetchedCount: len(res.Assets),
+		CachedAt:     cachedAt,
 		ResponseJSON: string(b),
-		ExpiresAt:    time.Now().Add(ttl),
+		ExpiresAt:    now.Add(ttl),
 	}
 	var existing model.QueryCache
 	if err := s.db.Where("cache_key = ?", key).First(&existing).Error; err == nil {
+		existing.Total = entry.Total
+		existing.FetchedCount = entry.FetchedCount
+		existing.CachedAt = entry.CachedAt
 		existing.ResponseJSON = entry.ResponseJSON
 		existing.ExpiresAt = entry.ExpiresAt
 		_ = s.db.Save(&existing).Error

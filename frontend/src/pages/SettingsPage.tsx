@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Save, Trash2, ShieldCheck } from 'lucide-react'
+import { Save, Trash2, ShieldCheck, Globe } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
@@ -29,10 +29,13 @@ export function SettingsPage() {
   const [form, setForm] = useState<Record<string, string>>({
     proxy_url: '',
     enable_query_cache: 'true',
-    cache_ttl_minutes: '30',
+    cache_ttl_minutes: '1440',
     max_page_size: '100',
     viewer_max_size: '20',
-    max_export_rows: '1000',
+    max_export_rows: '2000',
+    icp_api_url: '',
+    icp_api_header: 'Authorization',
+    icp_api_token: '',
   })
 
   const { data: settings } = useQuery({
@@ -49,7 +52,11 @@ export function SettingsPage() {
 
   useEffect(() => {
     if (settings) {
-      setForm((prev) => ({ ...prev, ...settings }))
+      setForm((prev) => ({
+        ...prev,
+        ...settings,
+        icp_api_token: '',
+      }))
     }
   }, [settings])
 
@@ -114,15 +121,37 @@ export function SettingsPage() {
 
               <div className="grid gap-4 md:grid-cols-4">
                 <div className="space-y-1.5">
-                  <Label className="text-xs">缓存过期时间（分钟）</Label>
+                  <Label className="text-xs">缓存过期时间（分钟，默认 1440 = 24h）</Label>
                   <Input
                     type="number"
                     min={1}
-                    max={1440}
-                    value={form.cache_ttl_minutes || '30'}
+                    max={10080}
+                    value={form.cache_ttl_minutes || '1440'}
                     onChange={(e) => setForm({ ...form, cache_ttl_minutes: e.target.value })}
                     className="font-mono text-xs"
                   />
+                  <div className="flex flex-wrap gap-1 pt-0.5">
+                    {[
+                      { label: '1h', val: '60' },
+                      { label: '6h', val: '360' },
+                      { label: '12h', val: '720' },
+                      { label: '24h', val: '1440' },
+                      { label: '72h', val: '4320' },
+                    ].map((opt) => (
+                      <button
+                        key={opt.val}
+                        type="button"
+                        onClick={() => setForm({ ...form, cache_ttl_minutes: opt.val })}
+                        className={`rounded border px-1.5 py-0.5 font-mono text-[10px] cursor-pointer ${
+                          form.cache_ttl_minutes === opt.val
+                            ? 'border-primary bg-primary/10 text-primary'
+                            : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 <div className="space-y-1.5">
                   <Label className="text-xs">单次最大拉取条数</Label>
@@ -170,6 +199,69 @@ export function SettingsPage() {
                 </Button>
                 <Button size="sm" disabled={saveMutation.isPending} onClick={() => saveMutation.mutate()}>
                   <Save className="h-3.5 w-3.5" /> 保存系统设置
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Globe className="h-4 w-4 text-primary" /> 外部 ICP / 企业查询接口配置（可选）
+              </CardTitle>
+              <CardDescription>
+                支持对接自建或商业 ICP 备案查询 HTTP JSON 接口（URL 中可用 {'{keyword}'} 作为查询占位符）。不配置时默认使用测绘引擎联动反查与表格导入。
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid gap-4 md:grid-cols-3">
+                <div className="space-y-1.5 md:col-span-2">
+                  <Label className="text-xs">外部 ICP 接口 URL 模板</Label>
+                  <Input
+                    value={form.icp_api_url || ''}
+                    onChange={(e) => setForm({ ...form, icp_api_url: e.target.value })}
+                    placeholder="如 https://api.example.com/icp?keyword={keyword}"
+                    className="font-mono text-xs"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs">鉴权请求头名称</Label>
+                  <Input
+                    value={form.icp_api_header || 'Authorization'}
+                    onChange={(e) => setForm({ ...form, icp_api_header: e.target.value })}
+                    placeholder="Authorization / X-API-Key"
+                    className="font-mono text-xs"
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="min-w-[260px] flex-1 space-y-1.5">
+                  <Label className="text-xs">
+                    接口 Token / AppCode（留空保持不变{settings?.icp_api_token_set === 'true' ? `，当前已配置：${settings.icp_api_token_masked || '***'}` : ''}）
+                  </Label>
+                  <Input
+                    type="password"
+                    value={form.icp_api_token || ''}
+                    onChange={(e) => setForm({ ...form, icp_api_token: e.target.value })}
+                    placeholder="输入新 Token（加密存储）"
+                    className="font-mono text-xs"
+                  />
+                </div>
+                {settings?.icp_api_token_set === 'true' && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => api.updateSettings({ icp_api_token: '__CLEAR__' }).then(() => {
+                      toast.success('已清除 ICP 接口 Token')
+                      qc.invalidateQueries({ queryKey: ['settings'] })
+                    })}
+                  >
+                    清除 Token
+                  </Button>
+                )}
+                <Button size="sm" disabled={saveMutation.isPending} onClick={() => saveMutation.mutate()}>
+                  <Save className="h-3.5 w-3.5" /> 保存接口配置
                 </Button>
               </div>
             </CardContent>

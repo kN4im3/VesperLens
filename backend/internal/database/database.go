@@ -48,6 +48,11 @@ func Init(cfg *config.Config) (*gorm.DB, error) {
 		&model.NotificationChannel{},
 		&model.MonitorTask{},
 		&model.MonitorAlert{},
+		&model.CreditLog{},
+		&model.Enterprise{},
+		&model.EnterpriseRelation{},
+		&model.ICPRecord{},
+		&model.EnterpriseAsset{},
 	); err != nil {
 		return nil, fmt.Errorf("auto migrate: %w", err)
 	}
@@ -122,11 +127,13 @@ func seedDefaults(db *gorm.DB, cfg *config.Config) error {
 	// 3. Seed default system settings
 	defaultSettings := map[string]string{
 		"proxy_url":          "",
-		"cache_ttl_minutes":  "30",
+		"cache_ttl_minutes":  "1440",
 		"max_page_size":      "100",
 		"viewer_max_size":    "20",
 		"enable_query_cache": "true",
 		"max_export_rows":    "2000",
+		"icp_api_url":        "",
+		"icp_api_header":     "Authorization",
 	}
 	for k, v := range defaultSettings {
 		var s model.SystemSetting

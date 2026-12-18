@@ -44,7 +44,7 @@ func TestResolveEngineQueryAndFormatDisplay(t *testing.T) {
 func TestPrepareExportPlan(t *testing.T) {
 	reg := provider.NewRegistry()
 	cfg := &config.Config{DataDir: t.TempDir()}
-	svc := NewExportTaskService(context.Background(), nil, cfg, reg, nil)
+	svc := NewExportTaskService(context.Background(), nil, cfg, reg, nil, nil)
 
 	// Multi-engine structured ExportAll caps at maxExport and supports ip_port/urls
 	spec, err := svc.prepareExportPlan(CreateExportTaskInput{
@@ -52,9 +52,13 @@ func TestPrepareExportPlan(t *testing.T) {
 		Structured: provider.StructuredQuery{Domain: "example.com"},
 		Format:     "ip_port",
 		ExportAll:  true,
+		CacheOnly:  true,
 	}, 2000)
 	if err != nil {
 		t.Fatalf("prepareExportPlan multi-engine failed: %v", err)
+	}
+	if !spec.CacheOnly || spec.ForceLive {
+		t.Fatalf("expected CacheOnly=true ForceLive=false, got CacheOnly=%v ForceLive=%v", spec.CacheOnly, spec.ForceLive)
 	}
 	if len(spec.Providers) != 2 || spec.Providers[0] != "quake" || spec.Providers[1] != "fofa" {
 		t.Fatalf("unexpected deduplicated providers: %v", spec.Providers)

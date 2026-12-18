@@ -48,6 +48,9 @@ type QueryCache struct {
 	CacheKey     string    `gorm:"uniqueIndex;size:128;not null"`
 	Provider     string    `gorm:"index;size:32;not null"`
 	Query        string    `gorm:"type:text;not null"`
+	Total        int64     `gorm:"not null;default:0"`
+	FetchedCount int       `gorm:"not null;default:0"`
+	CachedAt     time.Time `gorm:"index"`
 	ResponseJSON string    `gorm:"type:text;not null"`
 	ExpiresAt    time.Time `gorm:"index;not null"`
 	CreatedAt    time.Time
@@ -148,7 +151,9 @@ type ExportTask struct {
 	Format        string     `gorm:"size:16;not null" json:"format"` // xlsx, csv, json
 	TargetCount   int        `json:"target_count"`
 	FetchedCount  int        `json:"fetched_count"`
+	CachedCount   int        `json:"cached_count"`
 	EstimatedCost int        `json:"estimated_cost"`
+	ActualCost    int        `json:"actual_cost"`
 	Status        string     `gorm:"size:20;not null;default:'pending'" json:"status"` // pending, running, completed, failed
 	FilePath      string     `gorm:"size:512" json:"-"`
 	FileName      string     `gorm:"size:255" json:"file_name"`
@@ -207,4 +212,96 @@ type MonitorAlert struct {
 	Notified      bool      `json:"notified"`
 	NotifyError   string    `gorm:"type:text" json:"notify_error,omitempty"`
 	CreatedAt     time.Time `gorm:"index" json:"created_at"`
+}
+
+// CreditLog records third-party cyberspace mapping API credit usage & cache savings per operation.
+type CreditLog struct {
+	ID               uint      `gorm:"primaryKey" json:"id"`
+	UserID           uint      `gorm:"index" json:"user_id"`
+	Username         string    `gorm:"index;size:64" json:"username"`
+	SourceType       string    `gorm:"index;size:24;not null" json:"source_type"` // search, batch, export, monitor, enterprise
+	Provider         string    `gorm:"index;size:32;not null" json:"provider"`
+	Query            string    `gorm:"type:text" json:"query"`
+	FetchedRows      int       `json:"fetched_rows"`
+	CachedRows       int       `json:"cached_rows"`
+	EstimatedCredits int       `json:"estimated_credits"`
+	KeyLabel         string    `gorm:"size:64" json:"key_label"`
+	FromCache        bool      `json:"from_cache"`
+	CreatedAt        time.Time `gorm:"index" json:"created_at"`
+}
+
+// Enterprise represents a target organization / subsidiary node in the intelligence inventory.
+type Enterprise struct {
+	ID              uint      `gorm:"primaryKey" json:"id"`
+	Name            string    `gorm:"uniqueIndex;size:255;not null" json:"name"`
+	CreditCode      string    `gorm:"index;size:64" json:"credit_code"`
+	LegalPerson     string    `gorm:"size:64" json:"legal_person"`
+	RegCapital      string    `gorm:"size:64" json:"reg_capital"`
+	Status          string    `gorm:"size:32;not null;default:'存续'" json:"status"`
+	Industry        string    `gorm:"size:128" json:"industry"`
+	Region          string    `gorm:"size:128" json:"region"`
+	Website         string    `gorm:"size:255" json:"website"`
+	Tags            string    `gorm:"size:255" json:"tags"`
+	Notes           string    `gorm:"type:text" json:"notes"`
+	Source          string    `gorm:"size:32;not null;default:'manual'" json:"source"`
+	CreatedBy       string    `gorm:"size:64" json:"created_by"`
+	SubsidiaryCount int64     `gorm:"-" json:"subsidiary_count"`
+	ICPCount        int64     `gorm:"-" json:"icp_count"`
+	AssetCount      int64     `gorm:"-" json:"asset_count"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+}
+
+// EnterpriseRelation represents an investment, subsidiary, or branch edge between two enterprises.
+type EnterpriseRelation struct {
+	ID           uint      `gorm:"primaryKey" json:"id"`
+	ParentID     uint      `gorm:"index;not null;uniqueIndex:idx_ent_rel" json:"parent_id"`
+	ChildID      uint      `gorm:"index;not null;uniqueIndex:idx_ent_rel" json:"child_id"`
+	RelationType string    `gorm:"size:32;not null;default:'investment'" json:"relation_type"` // investment, branch, affiliate
+	HoldingRatio float64   `gorm:"not null;default:0" json:"holding_ratio"`
+	InvestAmount string    `gorm:"size:64" json:"invest_amount"`
+	Depth        int       `gorm:"not null;default:1" json:"depth"`
+	Source       string    `gorm:"size:32;not null;default:'manual'" json:"source"`
+	Notes        string    `gorm:"size:255" json:"notes"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+// ICPRecord stores domain ICP filing records linked to enterprises.
+type ICPRecord struct {
+	ID             uint      `gorm:"primaryKey" json:"id"`
+	EnterpriseID   *uint     `gorm:"index" json:"enterprise_id"`
+	CompanyName    string    `gorm:"index;size:255" json:"company_name"`
+	Domain         string    `gorm:"uniqueIndex:idx_icp_domain_lic;size:255;not null" json:"domain"`
+	MainLicense    string    `gorm:"index;size:128" json:"main_license"`
+	ServiceLicense string    `gorm:"uniqueIndex:idx_icp_domain_lic;size:128" json:"service_license"`
+	SiteName       string    `gorm:"size:255" json:"site_name"`
+	CompanyType    string    `gorm:"size:64" json:"company_type"`
+	AuditTime      string    `gorm:"size:64" json:"audit_time"`
+	Source         string    `gorm:"size:32;not null;default:'manual'" json:"source"` // manual, import, icp_api, cyberspace
+	CreatedBy      string    `gorm:"size:64" json:"created_by"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+// EnterpriseAsset stores deduplicated cyberspace assets aggregated across an enterprise equity tree.
+type EnterpriseAsset struct {
+	ID           uint      `gorm:"primaryKey" json:"id"`
+	EnterpriseID uint      `gorm:"index;not null;uniqueIndex:idx_ent_asset_key" json:"enterprise_id"`
+	AssetKey     string    `gorm:"size:255;not null;uniqueIndex:idx_ent_asset_key" json:"asset_key"`
+	MatchedVia   string    `gorm:"size:255" json:"matched_via"`
+	IP           string    `gorm:"index;size:64" json:"ip"`
+	Port         int       `json:"port"`
+	Domain       string    `gorm:"size:255" json:"domain"`
+	URL          string    `gorm:"size:512" json:"url"`
+	Title        string    `gorm:"size:512" json:"title"`
+	Service      string    `gorm:"size:64" json:"service"`
+	Product      string    `gorm:"size:128" json:"product"`
+	ICP          string    `gorm:"size:128" json:"icp"`
+	Org          string    `gorm:"size:255" json:"org"`
+	Country      string    `gorm:"size:64" json:"country"`
+	City         string    `gorm:"size:64" json:"city"`
+	Sources      string    `gorm:"size:64" json:"sources"`
+	AssetJSON    string    `gorm:"type:text" json:"-"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }

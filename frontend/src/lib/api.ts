@@ -3,10 +3,20 @@ import type {
   Asset,
   AuditLog,
   BatchSearchResponse,
+  CreditLogsPage,
+  CreditSummary,
   DashboardStats,
+  Enterprise,
+  EnterpriseAggregateResponse,
+  EnterpriseAsset,
+  EnterpriseDetail,
+  EnterpriseImportResult,
+  EquityGraphResponse,
   ExportTask,
   FaviconHashResult,
   FieldMappingSpec,
+  ICPLookupResponse,
+  ICPRecord,
   MonitorAlert,
   MonitorTask,
   NotificationChannel,
@@ -169,6 +179,8 @@ export const api = {
     format: 'xlsx' | 'csv' | 'json' | 'ip_port' | 'urls'
     target_count?: number
     export_all?: boolean
+    cache_only?: boolean
+    force_live?: boolean
   }) =>
     request<ExportTask>('/export-tasks', {
       method: 'POST',
@@ -343,4 +355,121 @@ export const api = {
     }),
   clearCache: () => request<{ cleared: number }>('/settings/clear-cache', { method: 'POST' }),
   listAuditLogs: (limit = 100) => request<AuditLog[]>(`/audit-logs?limit=${limit}`),
+
+  // Credit Ledger
+  getCreditSummary: (days = 14, username = '') => {
+    const qs = new URLSearchParams({ days: String(days) })
+    if (username) qs.set('username', username)
+    return request<CreditSummary>(`/credits/summary?${qs.toString()}`)
+  },
+  listCreditLogs: (params: {
+    provider?: string
+    source_type?: string
+    kind?: string
+    username?: string
+    days?: number
+    page?: number
+    page_size?: number
+  }) => {
+    const qs = new URLSearchParams()
+    if (params.provider && params.provider !== 'all') qs.set('provider', params.provider)
+    if (params.source_type && params.source_type !== 'all') qs.set('source_type', params.source_type)
+    if (params.kind && params.kind !== 'all') qs.set('kind', params.kind)
+    if (params.username) qs.set('username', params.username)
+    if (params.days !== undefined) qs.set('days', String(params.days))
+    if (params.page) qs.set('page', String(params.page))
+    if (params.page_size) qs.set('page_size', String(params.page_size))
+    return request<CreditLogsPage>(`/credits/logs?${qs.toString()}`)
+  },
+
+  // Enterprise Intelligence, Equity Relations, ICP Filing & Asset Aggregation
+  listEnterprises: (q = '') =>
+    request<Enterprise[]>(`/enterprises${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+  getEnterprise: (id: number) => request<EnterpriseDetail>(`/enterprises/${id}`),
+  createEnterprise: (payload: Partial<Enterprise>) =>
+    request<Enterprise>('/enterprises', { method: 'POST', body: JSON.stringify(payload) }),
+  updateEnterprise: (id: number, payload: Partial<Enterprise>) =>
+    request<Enterprise>(`/enterprises/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deleteEnterprise: (id: number) =>
+    request<{ deleted: boolean }>(`/enterprises/${id}`, { method: 'DELETE' }),
+  getEquityGraph: (id: number, depth = 3, minRatio = 0) =>
+    request<EquityGraphResponse>(`/enterprises/${id}/graph?depth=${depth}&min_ratio=${minRatio}`),
+  createEnterpriseRelation: (
+    parentId: number,
+    payload: {
+      child_id: number
+      relation_type?: string
+      holding_ratio?: number
+      invest_amount?: string
+      notes?: string
+    }
+  ) =>
+    request(`/enterprises/${parentId}/relations`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteEnterpriseRelation: (relId: number) =>
+    request<{ deleted: boolean }>(`/enterprises/relations/${relId}`, { method: 'DELETE' }),
+  downloadEnterpriseTemplate: () =>
+    downloadFile('/enterprises/import-template', 'cyberlens-enterprise-template.xlsx'),
+  importEnterprises: (file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return request<EnterpriseImportResult>('/enterprises/import', {
+      method: 'POST',
+      body: fd,
+    })
+  },
+  aggregateEnterpriseAssets: (
+    enterpriseId: number,
+    payload: {
+      max_depth?: number
+      min_ratio?: number
+      providers?: string[]
+      include_org?: boolean
+      include_icp?: boolean
+      force_live?: boolean
+      per_chunk_size?: number
+    }
+  ) =>
+    request<EnterpriseAggregateResponse>(`/enterprises/${enterpriseId}/aggregate`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  listEnterpriseAssets: (enterpriseId: number, q = '') =>
+    request<EnterpriseAsset[]>(
+      `/enterprises/${enterpriseId}/assets${q ? `?q=${encodeURIComponent(q)}` : ''}`
+    ),
+  exportEnterpriseAssets: (
+    enterpriseId: number,
+    format: 'xlsx' | 'csv' | 'json' | 'ip_port' | 'urls'
+  ) =>
+    downloadFile(
+      `/enterprises/${enterpriseId}/assets/export?format=${format}`,
+      `enterprise-${enterpriseId}-assets.${format === 'ip_port' || format === 'urls' ? 'txt' : format}`
+    ),
+
+  // ICP Filing
+  listICPRecords: (params?: { q?: string; enterprise_id?: number; source?: string }) => {
+    const qs = new URLSearchParams()
+    if (params?.q) qs.set('q', params.q)
+    if (params?.enterprise_id) qs.set('enterprise_id', String(params.enterprise_id))
+    if (params?.source && params.source !== 'all') qs.set('source', params.source)
+    const suffix = qs.toString()
+    return request<ICPRecord[]>(`/icp${suffix ? `?${suffix}` : ''}`)
+  },
+  createICPRecord: (payload: Partial<ICPRecord>) =>
+    request<ICPRecord>('/icp', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteICPRecord: (id: number) =>
+    request<{ deleted: boolean }>(`/icp/${id}`, { method: 'DELETE' }),
+  lookupICP: (payload: { keyword: string; mode: 'cyberspace' | 'api' | 'all'; providers?: string[] }) =>
+    request<ICPLookupResponse>('/icp/lookup', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  exportICP: (format: 'xlsx' | 'csv', q = '') =>
+    downloadFile(
+      `/icp/export?format=${format}${q ? `&q=${encodeURIComponent(q)}` : ''}`,
+      `cyberlens-icp.${format}`
+    ),
 }

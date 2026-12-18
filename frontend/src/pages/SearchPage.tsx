@@ -19,10 +19,11 @@ import {
   SlidersHorizontal,
   Check,
   X,
+  RefreshCw,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
-import { cn } from '@/lib/utils'
+import { cn, formatRelativeTime } from '@/lib/utils'
 import { useAuthStore } from '@/store/authStore'
 import type { Asset, SearchRequest, SearchResponse, StructuredQuery } from '@/types'
 import { Button } from '@/components/ui/button'
@@ -131,7 +132,6 @@ export function SearchPage() {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [jumpPageInput, setJumpPageInput] = useState('')
-  const [forceLive, setForceLive] = useState(false)
   const [subType, setSubType] = useState('all')
 
   const [result, setResult] = useState<SearchResponse | null>(null)
@@ -151,6 +151,8 @@ export function SearchPage() {
   const [exportFormat, setExportFormat] = useState<'xlsx' | 'csv' | 'json' | 'ip_port' | 'urls'>('xlsx')
   const [exportAllMode, setExportAllMode] = useState(true)
   const [exportCount, setExportCount] = useState(500)
+  const [exportCacheOnly, setExportCacheOnly] = useState(false)
+  const [exportForceLive, setExportForceLive] = useState(false)
 
   // Add to project workspace dialog
   const [projectOpen, setProjectOpen] = useState(false)
@@ -193,6 +195,8 @@ export function SearchPage() {
     onSuccess: (data) => {
       setResult(data)
       qc.invalidateQueries({ queryKey: ['query-history'] })
+      qc.invalidateQueries({ queryKey: ['credit-summary'] })
+      qc.invalidateQueries({ queryKey: ['credit-logs'] })
       if (!data.from_cache) {
         qc.invalidateQueries({ queryKey: ['provider-quotas'] })
       }
@@ -211,9 +215,11 @@ export function SearchPage() {
         providers: exportProviders,
         format: exportFormat,
         sub_type: subType,
-        export_all: exportAllMode,
-        target_count: exportAllMode ? 10000 : exportCount,
+        export_all: exportCacheOnly ? true : exportAllMode,
+        target_count: exportCacheOnly || exportAllMode ? 10000 : exportCount,
         structured: structuredForm,
+        cache_only: exportCacheOnly,
+        force_live: exportCacheOnly ? false : exportForceLive,
       }),
     onSuccess: () => {
       toast.success('后台导出任务已启动，完成后可在「导出与历史」下载')
@@ -232,10 +238,12 @@ export function SearchPage() {
       targetSize: number
       resetSelection: boolean
       reuseLastReq: boolean
+      forceRefreshOnce: boolean
     }>
   ) => {
     const targetPage = override?.targetPage ?? 1
     const targetSize = override?.targetSize ?? pageSize
+    const refreshOnce = !isViewer && Boolean(override?.forceRefreshOnce)
 
     if (override?.resetSelection) {
       setSelectedMap(new Map())
@@ -246,11 +254,11 @@ export function SearchPage() {
         ...lastSearchReq,
         page: targetPage,
         page_size: targetSize,
-        force_live: isViewer ? false : forceLive,
+        force_live: refreshOnce,
         sub_type: subType,
       }
       setPage(targetPage)
-      setLastSearchReq(nextReq)
+      setLastSearchReq({ ...nextReq, force_live: false })
       searchMutation.mutate(nextReq)
       return
     }
@@ -275,12 +283,12 @@ export function SearchPage() {
       structured: activeSq,
       page: targetPage,
       page_size: targetSize,
-      force_live: isViewer ? false : forceLive,
+      force_live: refreshOnce,
       sub_type: subType,
       quake_latest: true,
     }
     setPage(targetPage)
-    setLastSearchReq(req)
+    setLastSearchReq({ ...req, force_live: false })
     searchMutation.mutate(req)
   }
 
@@ -326,7 +334,7 @@ export function SearchPage() {
       query: '',
       page: 1,
       page_size: pageSize,
-      force_live: isViewer ? false : forceLive,
+      force_live: false,
       sub_type: subType,
       quake_latest: true,
     }
@@ -389,6 +397,8 @@ export function SearchPage() {
 
   const openFullExportModal = () => {
     setExportProviders(selectedProviders)
+    setExportCacheOnly(false)
+    setExportForceLive(false)
     setAsyncExportOpen(true)
   }
 
@@ -581,15 +591,6 @@ export function SearchPage() {
                   {!isViewer && <option value={100}>100</option>}
                 </select>
               </div>
-
-              {!isViewer && (
-                <div className="flex items-center gap-1.5" title="开启将跳过本地缓存并消耗平台实时查询积分">
-                  <Switch id="force-live" checked={forceLive} onCheckedChange={setForceLive} />
-                  <Label htmlFor="force-live" className="text-xs cursor-pointer">
-                    强制实时
-                  </Label>
-                </div>
-              )}
             </div>
           </div>
 
@@ -760,8 +761,29 @@ export function SearchPage() {
 
               <Badge variant={result.from_cache ? 'success' : 'warning'} className="gap-1">
                 {result.from_cache ? <Database className="h-3 w-3" /> : <Zap className="h-3 w-3" />}
-                {result.from_cache ? '缓存' : `${result.duration_ms} ms`}
+                {result.from_cache ? `缓存 · ${formatRelativeTime(result.cached_at)}同步` : `${result.duration_ms} ms`}
               </Badge>
+
+              {(result.cached_count ?? 0) > 0 && (
+                <Badge variant="outline" className="font-mono text-[11px]">
+                  本地已缓存 {(result.cached_count ?? 0).toLocaleString()} 条
+                </Badge>
+              )}
+
+              {!isViewer && lastSearchReq && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-6 px-2 text-xs text-primary hover:bg-primary/10"
+                  disabled={searchMutation.isPending}
+                  onClick={() => runSearch({ reuseLastReq: true, forceRefreshOnce: true, targetPage: page })}
+                  title="仅本次跳过本地缓存并更新最新资产数据"
+                >
+                  <RefreshCw className={cn('h-3 w-3', searchMutation.isPending && 'animate-spin')} />
+                  刷新最新
+                </Button>
+              )}
 
               {result.provider_summary.map((ps) => (
                 <span
@@ -1216,23 +1238,42 @@ export function SearchPage() {
               </div>
 
               <div className="space-y-1">
-                <Label className="text-xs">拉取范围（每引擎条数）</Label>
+                <Label className="text-xs">拉取模式与范围</Label>
                 <div className="flex gap-1.5">
                   <Button
                     type="button"
                     size="sm"
-                    variant={exportAllMode ? 'default' : 'outline'}
+                    variant={exportCacheOnly ? 'default' : 'outline'}
                     className="h-9 flex-1 text-xs"
-                    onClick={() => setExportAllMode(true)}
+                    disabled={Boolean(result && (result.cached_count ?? 0) === 0)}
+                    onClick={() => {
+                      setExportCacheOnly(true)
+                      setExportForceLive(false)
+                    }}
+                  >
+                    仅导出已缓存 (0 积分)
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={!exportCacheOnly && exportAllMode ? 'default' : 'outline'}
+                    className="h-9 flex-1 text-xs"
+                    onClick={() => {
+                      setExportCacheOnly(false)
+                      setExportAllMode(true)
+                    }}
                   >
                     全部命中
                   </Button>
                   <Button
                     type="button"
                     size="sm"
-                    variant={!exportAllMode ? 'default' : 'outline'}
+                    variant={!exportCacheOnly && !exportAllMode ? 'default' : 'outline'}
                     className="h-9 flex-1 text-xs"
-                    onClick={() => setExportAllMode(false)}
+                    onClick={() => {
+                      setExportCacheOnly(false)
+                      setExportAllMode(false)
+                    }}
                   >
                     指定条数
                   </Button>
@@ -1240,7 +1281,7 @@ export function SearchPage() {
               </div>
             </div>
 
-            {!exportAllMode && (
+            {!exportCacheOnly && !exportAllMode && (
               <div className="flex flex-wrap items-center gap-1.5">
                 {[200, 500, 1000, 2000].map((n) => (
                   <button
@@ -1267,17 +1308,35 @@ export function SearchPage() {
               </div>
             )}
 
+            {!exportCacheOnly && (
+              <div className="flex items-center gap-2 rounded-md border px-3 py-2">
+                <Switch
+                  id="export-force-live"
+                  checked={exportForceLive}
+                  onCheckedChange={setExportForceLive}
+                />
+                <Label htmlFor="export-force-live" className="text-xs cursor-pointer">
+                  忽略本地缓存，重新拉取全量最新数据（将重新消耗对应积分）
+                </Label>
+              </div>
+            )}
+
             <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
               {result && (
                 <div>
-                  当前查询总命中约 <strong>{result.total.toLocaleString()}</strong> 条；
+                  当前查询总命中约 <strong>{result.total.toLocaleString()}</strong> 条，本地已缓存{' '}
+                  <strong>{(result.cached_count ?? 0).toLocaleString()}</strong> 条；
                 </div>
               )}
-              {exportAllMode ? (
-                <span>将按系统设置上限（默认 2000 条/引擎，可在系统设置调整）自动翻页拉取并按实际返回消耗积分。</span>
+              {exportCacheOnly ? (
+                <span>仅打包本地已缓存结果，不调用第三方平台 API，0 积分消耗。</span>
+              ) : exportForceLive ? (
+                <span>已开启「忽略缓存」，将按目标条数向所选平台重新拉取并覆盖更新本地缓存。</span>
+              ) : exportAllMode ? (
+                <span>优先复用本地已缓存数据，仅对未缓存的新页按系统设置上限（默认 2000 条/引擎）增量拉取。</span>
               ) : (
                 <span>
-                  每个选中引擎最多拉取 <strong>{exportCount}</strong> 条，将按实际返回消耗对应平台额度。
+                  每个选中引擎最多导出 <strong>{exportCount}</strong> 条：优先复用本地缓存，仅对超出部分增量调 API 扣积分。
                 </span>
               )}
             </div>

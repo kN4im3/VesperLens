@@ -21,13 +21,15 @@ type MonitorService struct {
 	db          *gorm.DB
 	registry    *provider.Registry
 	providerSvc *ProviderService
+	creditSvc   *CreditService
 }
 
-func NewMonitorService(db *gorm.DB, reg *provider.Registry, providerSvc *ProviderService) *MonitorService {
+func NewMonitorService(db *gorm.DB, reg *provider.Registry, providerSvc *ProviderService, creditSvc *CreditService) *MonitorService {
 	return &MonitorService{
 		db:          db,
 		registry:    reg,
 		providerSvc: providerSvc,
+		creditSvc:   creditSvc,
 	}
 }
 
@@ -82,7 +84,7 @@ func (s *MonitorService) RunTask(ctx context.Context, taskID uint) (*model.Monit
 	task.LastRunAt = &now
 	task.NextRunAt = &nextRun
 
-	res, err := s.providerSvc.SearchWithFailover(ctx, p, provider.SearchParams{
+	res, keyLabel, err := s.providerSvc.SearchWithFailoverMeta(ctx, p, provider.SearchParams{
 		Query:       task.Query,
 		Page:        1,
 		PageSize:    maxInt(task.PageSize, 20),
@@ -95,6 +97,19 @@ func (s *MonitorService) RunTask(ctx context.Context, taskID uint) (*model.Monit
 		task.LastError = err.Error()
 		_ = s.db.Save(&task).Error
 		return nil, err
+	}
+	if s.creditSvc != nil {
+		s.creditSvc.Record(model.CreditLog{
+			UserID:           task.UserID,
+			Username:         task.Username,
+			SourceType:       "monitor",
+			Provider:         task.Provider,
+			Query:            task.Query,
+			FetchedRows:      len(res.Assets),
+			EstimatedCredits: len(res.Assets),
+			KeyLabel:         keyLabel,
+			FromCache:        false,
+		})
 	}
 
 	var prevKeys []string
