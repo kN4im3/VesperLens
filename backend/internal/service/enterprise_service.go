@@ -724,6 +724,58 @@ func buildICPLookupQuery(engine, keyword string) string {
 	}
 }
 
+func extractICPFieldsFromMap(icpObj map[string]any) (companyName, mainLicense, serviceLicense, companyType string) {
+	if icpObj == nil {
+		return "", "", "", ""
+	}
+	if mainLic, ok := icpObj["main_licence"].(map[string]any); ok {
+		companyName = firstStringField(mainLic, "unit", "unitName", "company_name")
+		mainLicense = firstStringField(mainLic, "licence", "license", "mainLicence", "main_license")
+		companyType = firstStringField(mainLic, "nature", "natureName", "company_type")
+	}
+	if companyName == "" {
+		companyName = firstStringField(icpObj, "unit", "unitName", "company_name", "organizer")
+	}
+	if mainLicense == "" {
+		mainLicense = firstStringField(icpObj, "mainLicence", "main_license")
+	}
+	serviceLicense = firstStringField(icpObj, "licence", "license", "serviceLicence", "service_license", "icp")
+	if companyType == "" {
+		companyType = firstStringField(icpObj, "nature", "natureName", "company_type")
+	}
+	return
+}
+
+// extractAssetICPMetadata reads authentic ICP filing-owner metadata from provider RawData
+// and intentionally ignores a.Org (which represents network/ASN hosting organization).
+func extractAssetICPMetadata(a provider.Asset) (companyName, mainLicense, serviceLicense, companyType string) {
+	if a.RawData != nil {
+		if svc, ok := a.RawData["service"].(map[string]any); ok {
+			if httpObj, ok := svc["http"].(map[string]any); ok {
+				if icpObj, ok := httpObj["icp"].(map[string]any); ok {
+					companyName, mainLicense, serviceLicense, companyType = extractICPFieldsFromMap(icpObj)
+				}
+			}
+		}
+		if companyName == "" && mainLicense == "" && serviceLicense == "" {
+			if httpObj, ok := a.RawData["http"].(map[string]any); ok {
+				if icpObj, ok := httpObj["icp"].(map[string]any); ok {
+					companyName, mainLicense, serviceLicense, companyType = extractICPFieldsFromMap(icpObj)
+				}
+			}
+		}
+		if companyName == "" && mainLicense == "" && serviceLicense == "" {
+			if icpObj, ok := a.RawData["icp"].(map[string]any); ok {
+				companyName, mainLicense, serviceLicense, companyType = extractICPFieldsFromMap(icpObj)
+			}
+		}
+	}
+	if serviceLicense == "" {
+		serviceLicense = strings.TrimSpace(a.ICP)
+	}
+	return
+}
+
 func (s *EnterpriseService) LookupICP(ctx context.Context, user *model.User, keyword, mode string, providers []string) (*ICPLookupResponse, error) {
 	kw := strings.TrimSpace(keyword)
 	if kw == "" {
@@ -797,15 +849,14 @@ func (s *EnterpriseService) LookupICP(ctx context.Context, user *model.User, key
 						if dom == "" {
 							continue
 						}
-						comp := strings.TrimSpace(a.Org)
-						if comp == "" && !domainLikeRe.MatchString(kw) && !strings.Contains(kw, "ICP") {
-							comp = kw
-						}
+						comp, mainLic, svcLic, compType := extractAssetICPMetadata(a)
 						found = append(found, ICPRecordInput{
 							CompanyName:    comp,
 							Domain:         dom,
-							ServiceLicense: strings.TrimSpace(a.ICP),
+							MainLicense:    mainLic,
+							ServiceLicense: svcLic,
 							SiteName:       strings.TrimSpace(a.Title),
+							CompanyType:    compType,
 							Source:         "cyberspace",
 						})
 					}

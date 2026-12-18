@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"cyberlens/internal/provider"
+
 	"github.com/xuri/excelize/v2"
 )
 
@@ -243,4 +245,45 @@ func TestICPRedirectGuardBlocksCrossOriginTokenLeak(t *testing.T) {
 		t.Fatalf("expected same-origin redirect to succeed, got %v", err)
 	}
 	_ = resp3.Body.Close()
+}
+
+func TestExtractAssetICPMetadataIgnoresNetworkOrg(t *testing.T) {
+	// 1. FOFA asset hosted on a cloud ASN: a.Org is the hosting provider, NOT ICP owner.
+	fofaAsset := provider.Asset{
+		Domain: "customer.example.com",
+		ICP:    "京ICP备202500001号-1",
+		Org:    "Alibaba Cloud Computing Ltd.",
+	}
+	comp, mainLic, svcLic, compType := extractAssetICPMetadata(fofaAsset)
+	if comp != "" {
+		t.Fatalf("expected empty CompanyName for FOFA hosting org, got %q", comp)
+	}
+	if svcLic != "京ICP备202500001号-1" || mainLic != "" || compType != "" {
+		t.Fatalf("unexpected metadata for FOFA asset: main=%q svc=%q type=%q", mainLic, svcLic, compType)
+	}
+
+	// 2. Quake asset with authentic service.http.icp.main_licence metadata
+	quakeAsset := provider.Asset{
+		Domain: "example.com",
+		ICP:    "京ICP备202500002号",
+		Org:    "China Telecom",
+		RawData: map[string]any{
+			"service": map[string]any{
+				"http": map[string]any{
+					"icp": map[string]any{
+						"licence": "京ICP备202500002号-2",
+						"main_licence": map[string]any{
+							"unit":    "真实备案企业有限公司",
+							"licence": "京ICP备202500002号",
+							"nature":  "企业",
+						},
+					},
+				},
+			},
+		},
+	}
+	comp, mainLic, svcLic, compType = extractAssetICPMetadata(quakeAsset)
+	if comp != "真实备案企业有限公司" || mainLic != "京ICP备202500002号" || svcLic != "京ICP备202500002号-2" || compType != "企业" {
+		t.Fatalf("unexpected Quake ICP metadata: comp=%q main=%q svc=%q type=%q", comp, mainLic, svcLic, compType)
+	}
 }

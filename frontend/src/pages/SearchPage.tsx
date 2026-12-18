@@ -153,6 +153,7 @@ export function SearchPage() {
   const [exportCount, setExportCount] = useState(500)
   const [exportCacheOnly, setExportCacheOnly] = useState(false)
   const [exportForceLive, setExportForceLive] = useState(false)
+  const [exportTargetReq, setExportTargetReq] = useState<SearchRequest | null>(null)
 
   // Add to project workspace dialog
   const [projectOpen, setProjectOpen] = useState(false)
@@ -210,17 +211,32 @@ export function SearchPage() {
   })
 
   const createAsyncExport = useMutation({
-    mutationFn: () =>
-      api.createExportTask({
+    mutationFn: () => {
+      const payload: Parameters<typeof api.createExportTask>[0] = {
         providers: exportProviders,
         format: exportFormat,
-        sub_type: subType,
+        sub_type: exportTargetReq?.sub_type || subType,
         export_all: exportCacheOnly ? true : exportAllMode,
         target_count: exportCacheOnly || exportAllMode ? 10000 : exportCount,
-        structured: structuredForm,
         cache_only: exportCacheOnly,
         force_live: exportCacheOnly ? false : exportForceLive,
-      }),
+      }
+      if (exportTargetReq) {
+        if (exportTargetReq.structured && hasStructuredValues(exportTargetReq.structured)) {
+          payload.structured = exportTargetReq.structured
+        } else if (
+          exportTargetReq.provider_queries &&
+          Object.keys(exportTargetReq.provider_queries).length > 0
+        ) {
+          payload.provider_queries = exportTargetReq.provider_queries
+        } else if (exportTargetReq.query?.trim()) {
+          payload.query = exportTargetReq.query.trim()
+        }
+      } else {
+        payload.structured = structuredForm
+      }
+      return api.createExportTask(payload)
+    },
     onSuccess: () => {
       toast.success('后台导出任务已启动，完成后可在「导出与历史」下载')
       setAsyncExportOpen(false)
@@ -353,6 +369,7 @@ export function SearchPage() {
     } else {
       legacyReq.query = st.query
     }
+    setStructuredForm(EMPTY_STRUCTURED)
     setSelectedMap(new Map())
     setPage(1)
     setLastSearchReq(legacyReq)
@@ -395,8 +412,17 @@ export function SearchPage() {
 
   const canSubmitOrExport = () => hasStructuredValues(structuredForm)
 
-  const openFullExportModal = () => {
-    setExportProviders(selectedProviders)
+  const openFullExportModal = (fromResult = false) => {
+    if (fromResult && lastSearchReq) {
+      setExportTargetReq(lastSearchReq)
+      const valid = lastSearchReq.providers.filter(
+        (id): id is ProviderId => id === 'quake' || id === 'zoomeye' || id === 'fofa'
+      )
+      setExportProviders(valid.length > 0 ? valid : selectedProviders)
+    } else {
+      setExportTargetReq(null)
+      setExportProviders(selectedProviders)
+    }
     setExportCacheOnly(false)
     setExportForceLive(false)
     setAsyncExportOpen(true)
@@ -686,7 +712,7 @@ export function SearchPage() {
                   size="sm"
                   className="h-8 text-xs"
                   disabled={!canSubmitOrExport()}
-                  onClick={openFullExportModal}
+                  onClick={() => openFullExportModal(false)}
                 >
                   <FileSpreadsheet className="h-3.5 w-3.5" />
                   全量导出
@@ -866,7 +892,7 @@ export function SearchPage() {
                     variant="default"
                     size="sm"
                     className="h-7 text-xs"
-                    onClick={openFullExportModal}
+                    onClick={() => openFullExportModal(true)}
                   >
                     <FileSpreadsheet className="h-3 w-3" /> 导出全部
                   </Button>
