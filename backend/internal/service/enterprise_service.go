@@ -552,11 +552,8 @@ type ICPRecordInput struct {
 	Source         string `json:"source"`
 }
 
-func (s *EnterpriseService) ListICPRecords(q string, enterpriseID uint, source string, limit int) ([]model.ICPRecord, error) {
-	if limit <= 0 || limit > 500 {
-		limit = 200
-	}
-	tx := s.db.Model(&model.ICPRecord{}).Order("updated_at desc, id desc").Limit(limit)
+func (s *EnterpriseService) buildICPFilterQuery(q string, enterpriseID uint, source string) *gorm.DB {
+	tx := s.db.Model(&model.ICPRecord{})
 	if enterpriseID > 0 {
 		tx = tx.Where("enterprise_id = ?", enterpriseID)
 	}
@@ -567,8 +564,53 @@ func (s *EnterpriseService) ListICPRecords(q string, enterpriseID uint, source s
 		like := "%" + kw + "%"
 		tx = tx.Where("domain ILIKE ? OR company_name ILIKE ? OR main_license ILIKE ? OR service_license ILIKE ? OR site_name ILIKE ?", like, like, like, like, like)
 	}
+	return tx
+}
+
+func (s *EnterpriseService) ListICPRecords(q string, enterpriseID uint, source string, limit int) ([]model.ICPRecord, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
 	var list []model.ICPRecord
-	return list, tx.Find(&list).Error
+	err := s.buildICPFilterQuery(q, enterpriseID, source).
+		Order("updated_at desc, id desc").
+		Limit(limit).
+		Find(&list).Error
+	return list, err
+}
+
+func (s *EnterpriseService) ListAllICPRecordsForExport(q string, enterpriseID uint, source string, maxRows int) ([]model.ICPRecord, error) {
+	if maxRows <= 0 {
+		maxRows = 50000
+	}
+	var total int64
+	if err := s.buildICPFilterQuery(q, enterpriseID, source).Count(&total).Error; err != nil {
+		return nil, err
+	}
+	if total == 0 {
+		return nil, nil
+	}
+	if total > int64(maxRows) {
+		return nil, fmt.Errorf("当前筛选命中 %d 条 ICP 记录，超过单次导出上限 (%d 条)，请先缩小筛选范围后再导出", total, maxRows)
+	}
+
+	const batchSize = 1000
+	out := make([]model.ICPRecord, 0, int(total))
+	for offset := 0; offset < int(total); offset += batchSize {
+		var chunk []model.ICPRecord
+		if err := s.buildICPFilterQuery(q, enterpriseID, source).
+			Order("updated_at desc, id desc").
+			Offset(offset).
+			Limit(batchSize).
+			Find(&chunk).Error; err != nil {
+			return nil, err
+		}
+		if len(chunk) == 0 {
+			break
+		}
+		out = append(out, chunk...)
+	}
+	return out, nil
 }
 
 func normalizeDomainClean(raw string) string {

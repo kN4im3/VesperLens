@@ -267,8 +267,12 @@ func (h *EnterpriseHandler) LookupICP(c *gin.Context) {
 
 func (h *EnterpriseHandler) ExportICP(c *gin.Context) {
 	entID, _ := strconv.Atoi(c.DefaultQuery("enterprise_id", "0"))
-	records, err := h.entSvc.ListICPRecords(c.Query("q"), uint(entID), c.Query("source"), 500)
-	if err != nil || len(records) == 0 {
+	records, err := h.entSvc.ListAllICPRecordsForExport(c.Query("q"), uint(entID), c.Query("source"), 50000)
+	if err != nil {
+		Fail(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	if len(records) == 0 {
 		Fail(c, http.StatusBadRequest, "暂无可导出的 ICP 备案记录")
 		return
 	}

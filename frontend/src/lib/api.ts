@@ -467,9 +467,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  exportICP: (format: 'xlsx' | 'csv', q = '') =>
-    downloadFile(
-      `/icp/export?format=${format}${q ? `&q=${encodeURIComponent(q)}` : ''}`,
-      `cyberlens-icp.${format}`
-    ),
+  exportICP: (format: 'xlsx' | 'csv', q = '', source = '') => {
+    const qs = new URLSearchParams({ format })
+    if (q) qs.set('q', q)
+    if (source && source !== 'all') qs.set('source', source)
+    return downloadFile(`/icp/export?${qs.toString()}`, `cyberlens-icp.${format}`)
+  },
 }

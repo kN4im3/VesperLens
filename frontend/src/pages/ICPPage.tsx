@@ -130,10 +130,26 @@ export function ICPPage() {
         </div>
         {canWrite && (
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => api.exportICP('xlsx', filterQ)}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                api.exportICP('xlsx', filterQ, sourceFilter).catch((e) =>
+                  toast.error(e instanceof Error ? e.message : '导出失败')
+                )
+              }
+            >
               <Download className="h-3.5 w-3.5" /> 导出 Excel
             </Button>
-            <Button variant="outline" size="sm" onClick={() => api.exportICP('csv', filterQ)}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                api.exportICP('csv', filterQ, sourceFilter).catch((e) =>
+                  toast.error(e instanceof Error ? e.message : '导出失败')
+                )
+              }
+            >
               导出 CSV
             </Button>
             <Button size="sm" onClick={() => setAddOpen(true)}>
