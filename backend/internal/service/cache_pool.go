@@ -152,7 +152,7 @@ func (s *SearchService) savePool(poolKey, providerName, query string, payload *c
 		FetchedCount: len(payload.Assets),
 		CachedAt:     payload.CachedAt,
 		ResponseJSON: string(b),
-		ExpiresAt:    now.Add(ttl),
+		ExpiresAt:    payload.CachedAt.Add(ttl),
 	}
 	var existing model.QueryCache
 	if err := s.db.Where("cache_key = ?", poolKey).First(&existing).Error; err == nil {

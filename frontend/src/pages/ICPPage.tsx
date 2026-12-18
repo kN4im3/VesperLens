@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Globe, Plus, Search, Trash2, Download, Radar, ChevronLeft, ChevronRight } from 'lucide-react'
@@ -75,6 +75,12 @@ export function ICPPage() {
   const records = icpPage?.items ?? []
   const totalRecords = icpPage?.total ?? 0
   const totalPages = Math.max(1, Math.ceil(totalRecords / (icpPage?.page_size || pageSize)))
+
+  useEffect(() => {
+    if (icpPage && page > totalPages) {
+      setPage(totalPages)
+    }
+  }, [icpPage, page, totalPages])
 
   const lookupMutation = useMutation({
     mutationFn: () =>

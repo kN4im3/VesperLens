@@ -896,6 +896,7 @@ func extractAssetICPMetadata(a provider.Asset) (companyName, mainLicense, servic
 }
 
 func (s *EnterpriseService) LookupICP(ctx context.Context, user *model.User, keyword, mode string, providers []string) (*ICPLookupResponse, error) {
+	started := time.Now()
 	kw := strings.TrimSpace(keyword)
 	if kw == "" {
 		return nil, errors.New("请输入企业名称、域名或 ICP 备案号")
@@ -920,8 +921,12 @@ func (s *EnterpriseService) LookupICP(ctx context.Context, user *model.User, key
 		}
 	}
 
+	var activeProvs []string
+	var succeededCyberspace int
+	var anyLiveICPFetch bool
+
 	if mode == "cyberspace" || mode == "all" {
-		activeProvs := s.searchSvc.resolveProviders(providers)
+		activeProvs = s.searchSvc.resolveProviders(providers)
 		if len(activeProvs) == 0 {
 			if mode == "cyberspace" && len(collected) == 0 {
 				return nil, errors.New("暂无已启用的测绘引擎，请先配置 API Key 或改用外部 ICP 接口")
@@ -946,7 +951,7 @@ func (s *EnterpriseService) LookupICP(ctx context.Context, user *model.User, key
 						Limit:               50,
 						User:                user,
 						SourceType:          "enterprise",
-						CheckDailyLimit:     false,
+						CheckDailyLimit:     true,
 						MaxUpstreamPageSize: 50,
 						MaxFetchCap:         50,
 					})
@@ -980,6 +985,10 @@ func (s *EnterpriseService) LookupICP(ctx context.Context, user *model.User, key
 						})
 					}
 					mu.Lock()
+					succeededCyberspace++
+					if res.FetchedNew > 0 {
+						anyLiveICPFetch = true
+					}
 					if res.PartialError != "" {
 						warnings = append(warnings, fmt.Sprintf("%s: %s", eng, res.PartialError))
 					}
@@ -988,6 +997,9 @@ func (s *EnterpriseService) LookupICP(ctx context.Context, user *model.User, key
 				}(pName, q)
 			}
 			wg.Wait()
+			if mode == "cyberspace" && succeededCyberspace == 0 && len(warnings) > 0 {
+				return nil, errors.New(strings.Join(warnings, "；"))
+			}
 		}
 	}
 
@@ -1016,6 +1028,10 @@ func (s *EnterpriseService) LookupICP(ctx context.Context, user *model.User, key
 			updated++
 		}
 		out = append(out, *rec)
+	}
+
+	if len(activeProvs) > 0 && succeededCyberspace > 0 {
+		s.searchSvc.saveHistory(user, "enterprise", activeProvs, "ICP反查: "+kw, 1, 50, int64(len(out)), len(out), !anyLiveICPFetch, time.Since(started).Milliseconds(), "success", strings.Join(warnings, "; "))
 	}
 
 	return &ICPLookupResponse{
@@ -1288,6 +1304,7 @@ func buildAggregateChunkQuery(engine string, domains []string, icps []string, or
 }
 
 func (s *EnterpriseService) AggregateAssets(ctx context.Context, user *model.User, enterpriseID uint, opts AggregateEnterpriseOptions) (*EnterpriseAggregateResponse, error) {
+	started := time.Now()
 	graph, err := s.GetEquityGraph(enterpriseID, opts.MaxDepth, opts.MinRatio)
 	if err != nil {
 		return nil, err
@@ -1380,6 +1397,7 @@ func (s *EnterpriseService) AggregateAssets(ctx context.Context, user *model.Use
 		warnings          []string
 		cachedHits        int
 		succeededRequests int
+		anyLiveAggFetch   bool
 	)
 
 	for _, pName := range activeProvs {
@@ -1415,7 +1433,7 @@ func (s *EnterpriseService) AggregateAssets(ctx context.Context, user *model.Use
 					ForceRefresh:        opts.ForceLive,
 					User:                user,
 					SourceType:          "enterprise",
-					CheckDailyLimit:     false,
+					CheckDailyLimit:     true,
 					MaxUpstreamPageSize: opts.PerChunkSize,
 					MaxFetchCap:         opts.PerChunkSize,
 				})
@@ -1426,8 +1444,14 @@ func (s *EnterpriseService) AggregateAssets(ctx context.Context, user *model.Use
 					return
 				}
 				succeededRequests++
+				if poolRes.FetchedNew > 0 {
+					anyLiveAggFetch = true
+				}
 				if poolRes.PartialError != "" {
 					warnings = append(warnings, fmt.Sprintf("[%s] %s", eng, poolRes.PartialError))
+				}
+				if poolRes.Result.Total > int64(len(poolRes.Result.Assets)) {
+					warnings = append(warnings, fmt.Sprintf("[%s] 单批共命中 %d 条，受单批上限 (%d 条) 限制已截断", eng, poolRes.Result.Total, len(poolRes.Result.Assets)))
 				}
 				if poolRes.FromCache {
 					cachedHits++
@@ -1509,6 +1533,8 @@ func (s *EnterpriseService) AggregateAssets(ctx context.Context, user *model.Use
 	}
 
 	savedAssets, _ := s.ListEnterpriseAssets(enterpriseID, "")
+
+	s.searchSvc.saveHistory(user, "enterprise", activeProvs, "企业聚合: "+rootName, 1, opts.PerChunkSize, int64(len(savedAssets)), len(savedAssets), !anyLiveAggFetch, time.Since(started).Milliseconds(), "success", strings.Join(warnings, "; "))
 
 	return &EnterpriseAggregateResponse{
 		EnterpriseID:   enterpriseID,
