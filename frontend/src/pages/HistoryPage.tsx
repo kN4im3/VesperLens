@@ -175,7 +175,7 @@ export function HistoryPage() {
                 {!exportTasks || exportTasks.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
-                      暂无异步导出任务，可在「测绘工作台」点击「批量导出任务」创建
+                      暂无异步导出任务，可在「资产测绘」点击「全量导出」创建
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -267,7 +267,7 @@ export function HistoryPage() {
                 {!saved || saved.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
-                      暂无收藏语法，可在测绘工作台一键收藏常用语句
+                      暂无收藏语法，可在资产测绘一键收藏常用语句
                     </TableCell>
                   </TableRow>
                 ) : (

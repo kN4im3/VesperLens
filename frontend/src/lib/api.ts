@@ -475,7 +475,12 @@ export const api = {
     request<ICPRecord>('/icp', { method: 'POST', body: JSON.stringify(payload) }),
   deleteICPRecord: (id: number) =>
     request<{ deleted: boolean }>(`/icp/${id}`, { method: 'DELETE' }),
-  lookupICP: (payload: { keyword: string; mode: 'cyberspace' | 'api' | 'all'; providers?: string[] }) =>
+  lookupICP: (payload: {
+    keyword: string
+    mode: 'cyberspace' | 'api' | 'all'
+    providers?: string[]
+    force_live?: boolean
+  }) =>
     request<ICPLookupResponse>('/icp/lookup', {
       method: 'POST',
       body: JSON.stringify(payload),

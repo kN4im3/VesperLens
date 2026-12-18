@@ -52,7 +52,7 @@ import {
 } from '@/components/ui/dialog'
 
 const ROUTE_BREADCRUMBS: Record<string, { group?: string; label: string }> = {
-  '/': { group: '核心测绘', label: '测绘工作台' },
+  '/': { group: '核心测绘', label: '资产测绘' },
   '/dashboard': { group: '核心测绘', label: '概览大盘' },
   '/batch': { group: '核心测绘', label: '批量测绘' },
   '/enterprises': { group: '企业情报', label: '企业清单与股权' },
@@ -83,7 +83,7 @@ const NAV_GROUPS: NavGroup[] = [
     title: '核心测绘',
     items: [
       { to: '/dashboard', label: '概览大盘', icon: LayoutDashboard, roles: ['admin', 'analyst', 'viewer'] },
-      { to: '/', label: '测绘工作台', icon: Search, roles: ['admin', 'analyst', 'viewer'] },
+      { to: '/', label: '资产测绘', icon: Search, roles: ['admin', 'analyst', 'viewer'] },
       { to: '/batch', label: '批量测绘', icon: ListChecks, roles: ['admin', 'analyst'] },
     ],
   },
@@ -237,7 +237,7 @@ export function AppLayout() {
 
   const initials = (user?.display_name || user?.username || 'U').slice(0, 1).toUpperCase()
   const crumb = ROUTE_BREADCRUMBS[location.pathname] || { label: '工作台' }
-  const onlineEngines = quotas?.filter((q) => q.connected).length ?? 0
+  const onlineEngines = quotas?.filter((q) => q.enabled && q.connected).length ?? 0
 
   const renderSidebarNav = (isCompact: boolean) => (
     <nav className={cn('flex-1 overflow-y-auto', isCompact ? 'px-2 py-4 space-y-4' : 'px-3.5 py-4 space-y-5')}>
@@ -459,7 +459,11 @@ export function AppLayout() {
                       onClick={() => setOpenQuotaProvider(isOpen ? null : q.provider)}
                       className={cn(
                         'flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors duration-150 cursor-pointer',
-                        isOpen
+                        !q.enabled
+                          ? isOpen
+                            ? 'border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300 ring-1 ring-amber-500/40'
+                            : 'border-amber-500/45 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/15'
+                          : isOpen
                           ? 'border-primary bg-primary/10 text-foreground ring-1 ring-primary/30'
                           : 'bg-background/70 hover:border-primary/50 hover:bg-accent'
                       )}
@@ -467,18 +471,27 @@ export function AppLayout() {
                       <span
                         className={cn(
                           'h-2 w-2 shrink-0 rounded-full',
-                          q.connected
+                          !q.enabled
+                            ? 'bg-amber-400'
+                            : q.connected
                             ? 'bg-emerald-400'
                             : q.configured
-                            ? 'bg-amber-400'
+                            ? 'bg-rose-500'
                             : 'bg-zinc-500'
                         )}
                       />
                       <span className="font-medium">
                         {q.provider === 'quake' ? 'Quake' : q.display_name}
                       </span>
-                      <span className="hidden tabular-nums text-muted-foreground lg:inline">
-                        {q.connected
+                      <span
+                        className={cn(
+                          'hidden tabular-nums lg:inline',
+                          !q.enabled ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground'
+                        )}
+                      >
+                        {!q.enabled
+                          ? '已关闭'
+                          : q.connected
                           ? `${q.remaining_credits.toLocaleString()} pts`
                           : q.configured
                           ? '异常'
@@ -552,24 +565,40 @@ export function AppLayout() {
                     {quotas?.map((q) => (
                       <div
                         key={q.provider}
-                        className="rounded-lg border bg-background/60 p-2.5 text-xs"
+                        className={cn(
+                          'rounded-lg border p-2.5 text-xs',
+                          !q.enabled ? 'border-amber-500/45 bg-amber-500/10' : 'bg-background/60'
+                        )}
                       >
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-1.5 font-semibold">
                             <span
                               className={cn(
                                 'h-2 w-2 rounded-full',
-                                q.connected
+                                !q.enabled
+                                  ? 'bg-amber-400'
+                                  : q.connected
                                   ? 'bg-emerald-400'
                                   : q.configured
-                                  ? 'bg-amber-400'
+                                  ? 'bg-rose-500'
                                   : 'bg-zinc-500'
                               )}
                             />
                             {q.display_name}
                           </div>
-                          <span className="font-semibold tabular-nums text-primary">
-                            {q.connected ? `${q.remaining_credits.toLocaleString()} pts` : q.configured ? '异常' : '未配置'}
+                          <span
+                            className={cn(
+                              'font-semibold tabular-nums',
+                              !q.enabled ? 'text-amber-700 dark:text-amber-300' : 'text-primary'
+                            )}
+                          >
+                            {!q.enabled
+                              ? '已关闭'
+                              : q.connected
+                              ? `${q.remaining_credits.toLocaleString()} pts`
+                              : q.configured
+                              ? '异常'
+                              : '未配置'}
                           </span>
                         </div>
                         <div className="mt-1 flex items-center justify-between text-xs text-muted-foreground">
@@ -786,15 +815,22 @@ function QuotaPopoverCard({
           </Badge>
         </div>
         <span className="flex items-center gap-1 text-xs font-medium">
-          {q.connected ? (
+          {!q.enabled ? (
+            <>
+              <XCircle className="h-3.5 w-3.5 text-amber-400" />
+              <span className="text-amber-500 dark:text-amber-300">已关闭</span>
+            </>
+          ) : q.connected ? (
             <>
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
               <span className="text-emerald-400">已连通</span>
             </>
           ) : (
             <>
-              <XCircle className="h-3.5 w-3.5 text-amber-400" />
-              <span className="text-amber-400">{q.configured ? '异常' : '未配置'}</span>
+              <XCircle className={cn('h-3.5 w-3.5', q.configured ? 'text-rose-500' : 'text-zinc-400')} />
+              <span className={q.configured ? 'text-rose-500' : 'text-muted-foreground'}>
+                {q.configured ? '异常' : '未配置'}
+              </span>
             </>
           )}
         </span>

@@ -488,6 +488,15 @@ export interface EquityGraphResponse {
   edges: EquityGraphEdge[]
 }
 
+export interface ICPLookupEngineReport {
+  provider: string
+  query_used: string
+  raw_hits: number
+  extracted: number
+  from_cache: boolean
+  error?: string
+}
+
 export interface ICPLookupResponse {
   keyword: string
   mode: string
@@ -495,6 +504,7 @@ export interface ICPLookupResponse {
   updated: number
   total: number
   records: ICPRecord[]
+  engine_reports?: ICPLookupEngineReport[]
   warnings?: string[]
 }
 

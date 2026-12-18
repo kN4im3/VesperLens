@@ -4,14 +4,17 @@ import { useMutation } from '@tanstack/react-query'
 import { Copy, Image as ImageIcon, Play, Upload, Wrench } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
+import { useEnabledProviders, type ProviderId } from '@/components/common/EngineSelector'
 import type { FaviconHashResult } from '@/types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
 export function ToolboxPage() {
   const navigate = useNavigate()
+  const { providersLoaded, enabledMap } = useEnabledProviders()
   const [targetURL, setTargetURL] = useState('')
   const [favResult, setFavResult] = useState<FaviconHashResult | null>(null)
 
@@ -116,28 +119,41 @@ export function ToolboxPage() {
 
               <div className="space-y-2">
                 {[
-                  { label: 'FOFA v1', provider: 'fofa', query: favResult.fofa_query },
-                  { label: '360 Quake v3', provider: 'quake', query: favResult.quake_query },
-                  { label: 'ZoomEye v2', provider: 'zoomeye', query: favResult.zoomeye_query },
-                ].map((row) => (
-                  <div
-                    key={row.provider}
-                    className="flex items-center justify-between gap-2 rounded-lg border bg-background/80 px-3 py-2 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <span className="mr-2 font-semibold text-muted-foreground">{row.label}:</span>
-                      <span className="font-mono">{row.query}</span>
+                  { label: 'FOFA v1', provider: 'fofa' as ProviderId, query: favResult.fofa_query },
+                  { label: '360 Quake v3', provider: 'quake' as ProviderId, query: favResult.quake_query },
+                  { label: 'ZoomEye v2', provider: 'zoomeye' as ProviderId, query: favResult.zoomeye_query },
+                ].map((row) => {
+                  const isDisabled = providersLoaded && !enabledMap[row.provider]
+                  return (
+                    <div
+                      key={row.provider}
+                      className="flex items-center justify-between gap-2 rounded-lg border bg-background/80 px-3 py-2 text-xs"
+                    >
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span className="font-semibold text-muted-foreground shrink-0">{row.label}:</span>
+                        {isDisabled && (
+                          <Badge variant="warning" className="text-[10px] shrink-0">
+                            已关闭
+                          </Badge>
+                        )}
+                        <span className="truncate font-mono">{row.query}</span>
+                      </div>
+                      <div className="flex shrink-0 gap-1">
+                        <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => copy(row.query)}>
+                          <Copy className="h-3 w-3" /> 复制
+                        </Button>
+                        <Button
+                          size="sm"
+                          className="h-7 text-xs"
+                          disabled={isDisabled}
+                          onClick={() => jumpSearch(row.provider, row.query)}
+                        >
+                          <Play className="h-3 w-3" /> 一键测绘
+                        </Button>
+                      </div>
                     </div>
-                    <div className="flex shrink-0 gap-1">
-                      <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => copy(row.query)}>
-                        <Copy className="h-3 w-3" /> 复制
-                      </Button>
-                      <Button size="sm" className="h-7 text-xs" onClick={() => jumpSearch(row.provider, row.query)}>
-                        <Play className="h-3 w-3" /> 一键测绘
-                      </Button>
-                    </div>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             </div>
           )}
@@ -172,15 +188,39 @@ export function ToolboxPage() {
                     <Copy className="h-3 w-3" />
                   </Button>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span>FOFA: cert="{certDec}"</span>
-                  <Button size="sm" className="h-6 text-xs" onClick={() => jumpSearch('fofa', `cert="${certDec}"`)}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span>FOFA: cert="{certDec}"</span>
+                    {providersLoaded && !enabledMap.fofa && (
+                      <Badge variant="warning" className="text-[10px]">
+                        已关闭
+                      </Badge>
+                    )}
+                  </div>
+                  <Button
+                    size="sm"
+                    className="h-6 text-xs"
+                    disabled={providersLoaded && !enabledMap.fofa}
+                    onClick={() => jumpSearch('fofa', `cert="${certDec}"`)}
+                  >
                     查询
                   </Button>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span>Quake: cert:"{certDec}"</span>
-                  <Button size="sm" className="h-6 text-xs" onClick={() => jumpSearch('quake', `cert:"${certDec}"`)}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span>Quake: cert:"{certDec}"</span>
+                    {providersLoaded && !enabledMap.quake && (
+                      <Badge variant="warning" className="text-[10px]">
+                        已关闭
+                      </Badge>
+                    )}
+                  </div>
+                  <Button
+                    size="sm"
+                    className="h-6 text-xs"
+                    disabled={providersLoaded && !enabledMap.quake}
+                    onClick={() => jumpSearch('quake', `cert:"${certDec}"`)}
+                  >
                     查询
                   </Button>
                 </div>
@@ -209,21 +249,57 @@ export function ToolboxPage() {
             </div>
             {cleanCidr && (
               <div className="space-y-2 rounded-lg border bg-muted/25 p-3 text-xs font-mono">
-                <div className="flex items-center justify-between">
-                  <span>Quake: ip:"{cleanCidr}"</span>
-                  <Button size="sm" className="h-6 text-xs" onClick={() => jumpSearch('quake', `ip:"${cleanCidr}"`)}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span>Quake: ip:"{cleanCidr}"</span>
+                    {providersLoaded && !enabledMap.quake && (
+                      <Badge variant="warning" className="text-[10px]">
+                        已关闭
+                      </Badge>
+                    )}
+                  </div>
+                  <Button
+                    size="sm"
+                    className="h-6 text-xs"
+                    disabled={providersLoaded && !enabledMap.quake}
+                    onClick={() => jumpSearch('quake', `ip:"${cleanCidr}"`)}
+                  >
                     查询
                   </Button>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span>ZoomEye: cidr="{cleanCidr}"</span>
-                  <Button size="sm" className="h-6 text-xs" onClick={() => jumpSearch('zoomeye', `cidr="${cleanCidr}"`)}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span>ZoomEye: cidr="{cleanCidr}"</span>
+                    {providersLoaded && !enabledMap.zoomeye && (
+                      <Badge variant="warning" className="text-[10px]">
+                        已关闭
+                      </Badge>
+                    )}
+                  </div>
+                  <Button
+                    size="sm"
+                    className="h-6 text-xs"
+                    disabled={providersLoaded && !enabledMap.zoomeye}
+                    onClick={() => jumpSearch('zoomeye', `cidr="${cleanCidr}"`)}
+                  >
                     查询
                   </Button>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span>FOFA: ip="{cleanCidr}"</span>
-                  <Button size="sm" className="h-6 text-xs" onClick={() => jumpSearch('fofa', `ip="${cleanCidr}"`)}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span>FOFA: ip="{cleanCidr}"</span>
+                    {providersLoaded && !enabledMap.fofa && (
+                      <Badge variant="warning" className="text-[10px]">
+                        已关闭
+                      </Badge>
+                    )}
+                  </div>
+                  <Button
+                    size="sm"
+                    className="h-6 text-xs"
+                    disabled={providersLoaded && !enabledMap.fofa}
+                    onClick={() => jumpSearch('fofa', `ip="${cleanCidr}"`)}
+                  >
                     查询
                   </Button>
                 </div>

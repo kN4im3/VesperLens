@@ -2,21 +2,40 @@ package provider
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
-type FOFAProvider struct{}
+const fofaProfileTTL = 30 * time.Minute
+
+type fofaKeyProfile struct {
+	VIPLevel     int
+	IsVIP        bool
+	PlanName     string
+	DeniedFields map[string]bool
+	CheckedAt    time.Time
+}
+
+type FOFAProvider struct {
+	profileMu sync.RWMutex
+	profiles  map[string]*fofaKeyProfile
+}
 
 func NewFOFAProvider() *FOFAProvider {
-	return &FOFAProvider{}
+	return &FOFAProvider{
+		profiles: make(map[string]*fofaKeyProfile),
+	}
 }
 
 func (f *FOFAProvider) Name() string        { return "fofa" }
@@ -61,24 +80,275 @@ type fofaUserResp struct {
 }
 
 var (
-	fofaRichFields = []string{
+	// 基础/个人版默认允许的字段（不包含仅限专业版及以上的 lastupdatetime/product/cname）
+	fofaStandardFields = []string{
 		"ip", "port", "protocol", "host", "domain", "title", "server", "os",
 		"country_name", "region", "city", "as_number", "as_organization",
-		"icp", "banner", "header", "cert", "lastupdatetime",
+		"icp", "banner", "header", "cert",
+	}
+	// 专业版 / 高级会员及以上允许的扩展字段
+	fofaProExtraFields = []string{
+		"product", "cname", "lastupdatetime",
+	}
+	// 商业版 / 企业版 / 红队版及以上允许的扩展字段
+	fofaBusinessExtraFields = []string{
+		"product_category",
 	}
 	fofaBasicFields = []string{
 		"ip", "port", "protocol", "host", "domain", "title", "server",
-		"country_name", "region", "city", "os", "lastupdatetime",
+		"country_name", "region", "city", "os", "icp",
 	}
+	fofaMinimalFields = []string{
+		"ip", "port", "protocol", "host", "domain", "title",
+	}
+	fofaDeniedFieldRe = regexp.MustCompile(`(?i)(?:没有权限搜索|no permission[^a-z0-9_]+(?:field[:\s]*)?)([a-z0-9_.]+)`)
 )
 
-func (f *FOFAProvider) Search(ctx context.Context, cfg RuntimeConfig, params SearchParams) (*ProviderSearchResult, error) {
-	res, err := f.searchWithFields(ctx, cfg, params, fofaRichFields)
-	if err != nil && (strings.Contains(err.Error(), "820001") || strings.Contains(err.Error(), "field") || strings.Contains(err.Error(), "权限")) {
-		// Automatically fallback to basic fields for non-VIP or limited-tier FOFA accounts
-		return f.searchWithFields(ctx, cfg, params, fofaBasicFields)
+func fofaProfileCacheKey(cfg RuntimeConfig) string {
+	raw := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/") + "|" + strings.TrimSpace(cfg.APIKey)
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
+}
+
+func fofaPlanLabel(isVIP bool, vipLevel int) string {
+	switch vipLevel {
+	case 0:
+		if isVIP {
+			return "VIP会员"
+		}
+		return "注册用户"
+	case 1:
+		return "普通会员"
+	case 2:
+		return "高级会员"
+	case 3, 5:
+		return "企业版"
+	case 11:
+		return "个人版"
+	case 12:
+		return "专业版"
+	case 13:
+		return "商业版"
+	case 20:
+		return "红队版"
+	case 22:
+		return "教育账户"
+	default:
+		if isVIP || vipLevel > 0 {
+			return fmt.Sprintf("VIP Lv.%d", vipLevel)
+		}
+		return "注册用户"
 	}
-	return res, err
+}
+
+func isFOFAProOrAbove(vipLevel int) bool {
+	switch vipLevel {
+	case 2, 3, 4, 5, 12, 13, 20:
+		return true
+	default:
+		return false
+	}
+}
+
+func isFOFABusinessOrAbove(vipLevel int) bool {
+	switch vipLevel {
+	case 3, 5, 13, 20:
+		return true
+	default:
+		return false
+	}
+}
+
+func cloneFOFAKeyProfile(p *fofaKeyProfile) *fofaKeyProfile {
+	if p == nil {
+		return nil
+	}
+	cp := *p
+	if len(p.DeniedFields) > 0 {
+		cp.DeniedFields = make(map[string]bool, len(p.DeniedFields))
+		for k, v := range p.DeniedFields {
+			cp.DeniedFields[k] = v
+		}
+	}
+	return &cp
+}
+
+func filterFOFAFields(fields []string, denied map[string]bool) []string {
+	out := make([]string, 0, len(fields))
+	for _, f := range fields {
+		if denied != nil && denied[strings.ToLower(f)] {
+			continue
+		}
+		out = append(out, f)
+	}
+	if len(out) == 0 {
+		return append([]string(nil), fofaMinimalFields...)
+	}
+	return out
+}
+
+func fofaFieldsForProfile(p *fofaKeyProfile) []string {
+	fields := append([]string(nil), fofaStandardFields...)
+	var denied map[string]bool
+	if p != nil {
+		denied = p.DeniedFields
+		if isFOFAProOrAbove(p.VIPLevel) {
+			fields = append(fields, fofaProExtraFields...)
+		}
+		if isFOFABusinessOrAbove(p.VIPLevel) {
+			fields = append(fields, fofaBusinessExtraFields...)
+		}
+	}
+	return filterFOFAFields(fields, denied)
+}
+
+func (f *FOFAProvider) cacheProfile(cfg RuntimeConfig, resp *fofaUserResp) *fofaKeyProfile {
+	if resp == nil {
+		return nil
+	}
+	key := fofaProfileCacheKey(cfg)
+	f.profileMu.Lock()
+	defer f.profileMu.Unlock()
+	if f.profiles == nil {
+		f.profiles = make(map[string]*fofaKeyProfile)
+	}
+	var denied map[string]bool
+	if prev, ok := f.profiles[key]; ok && prev != nil {
+		// Preserve remembered denied fields unless the account tier changed
+		if prev.VIPLevel == resp.VIPLevel && prev.IsVIP == resp.IsVIP && len(prev.DeniedFields) > 0 {
+			denied = make(map[string]bool, len(prev.DeniedFields))
+			for k, v := range prev.DeniedFields {
+				denied[k] = v
+			}
+		}
+	}
+	p := &fofaKeyProfile{
+		VIPLevel:     resp.VIPLevel,
+		IsVIP:        resp.IsVIP,
+		PlanName:     fofaPlanLabel(resp.IsVIP, resp.VIPLevel),
+		DeniedFields: denied,
+		CheckedAt:    time.Now(),
+	}
+	f.profiles[key] = p
+	return cloneFOFAKeyProfile(p)
+}
+
+func (f *FOFAProvider) rememberDeniedField(cfg RuntimeConfig, field string) {
+	clean := strings.ToLower(strings.TrimSpace(field))
+	if clean == "" {
+		return
+	}
+	key := fofaProfileCacheKey(cfg)
+	f.profileMu.Lock()
+	defer f.profileMu.Unlock()
+	if f.profiles == nil {
+		f.profiles = make(map[string]*fofaKeyProfile)
+	}
+	p, ok := f.profiles[key]
+	if !ok || p == nil {
+		p = &fofaKeyProfile{}
+		f.profiles[key] = p
+	}
+	if p.DeniedFields == nil {
+		p.DeniedFields = make(map[string]bool)
+	}
+	p.DeniedFields[clean] = true
+}
+
+func (f *FOFAProvider) resolveKeyProfile(ctx context.Context, cfg RuntimeConfig) *fofaKeyProfile {
+	key := fofaProfileCacheKey(cfg)
+	f.profileMu.RLock()
+	var cached *fofaKeyProfile
+	if f.profiles != nil {
+		if p, ok := f.profiles[key]; ok && p != nil {
+			cached = cloneFOFAKeyProfile(p)
+		}
+	}
+	f.profileMu.RUnlock()
+
+	if cached != nil && !cached.CheckedAt.IsZero() && time.Since(cached.CheckedAt) < fofaProfileTTL {
+		return cached
+	}
+
+	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	if userInfo, err := f.fetchUserInfo(probeCtx, cfg); err == nil && userInfo != nil {
+		return f.cacheProfile(cfg, userInfo)
+	}
+	return cached
+}
+
+func isFOFAFieldPermErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	lower := strings.ToLower(msg)
+	return strings.Contains(msg, "820001") ||
+		strings.Contains(msg, "没有权限搜索") ||
+		strings.Contains(lower, "no permission") ||
+		(strings.Contains(lower, "field") && (strings.Contains(msg, "权限") || strings.Contains(lower, "permission")))
+}
+
+func stripFOFAField(fields []string, target string) ([]string, bool) {
+	if target == "" {
+		return fields, false
+	}
+	out := make([]string, 0, len(fields))
+	removed := false
+	for _, f := range fields {
+		if strings.EqualFold(f, target) {
+			removed = true
+			continue
+		}
+		out = append(out, f)
+	}
+	if !removed || len(out) == 0 {
+		return fields, false
+	}
+	return out, true
+}
+
+func (f *FOFAProvider) Search(ctx context.Context, cfg RuntimeConfig, params SearchParams) (*ProviderSearchResult, error) {
+	profile := f.resolveKeyProfile(ctx, cfg)
+	var denied map[string]bool
+	if profile != nil {
+		denied = profile.DeniedFields
+	}
+
+	tiers := [][]string{
+		fofaFieldsForProfile(profile),
+		filterFOFAFields(fofaStandardFields, denied),
+		filterFOFAFields(fofaBasicFields, denied),
+		append([]string(nil), fofaMinimalFields...),
+	}
+	tierIdx := 0
+	current := append([]string(nil), tiers[tierIdx]...)
+
+	for attempt := 0; attempt < 6; attempt++ {
+		res, err := f.searchWithFields(ctx, cfg, params, current)
+		if err == nil || !isFOFAFieldPermErr(err) {
+			return res, err
+		}
+		if m := fofaDeniedFieldRe.FindStringSubmatch(err.Error()); len(m) > 1 {
+			deniedField := strings.TrimSpace(m[1])
+			if next, ok := stripFOFAField(current, deniedField); ok {
+				f.rememberDeniedField(cfg, deniedField)
+				current = next
+				continue
+			}
+			// The denied field came from the query expression itself, not the fields list.
+			return nil, err
+		}
+		if tierIdx+1 < len(tiers) {
+			tierIdx++
+			current = append([]string(nil), tiers[tierIdx]...)
+			continue
+		}
+		return nil, err
+	}
+	return nil, fmt.Errorf("FOFA 字段权限不足")
 }
 
 func (f *FOFAProvider) searchWithFields(ctx context.Context, cfg RuntimeConfig, params SearchParams, fields []string) (*ProviderSearchResult, error) {
@@ -174,6 +444,58 @@ func (f *FOFAProvider) searchWithFields(ctx context.Context, cfg RuntimeConfig, 
 	}, nil
 }
 
+func (f *FOFAProvider) fetchUserInfo(ctx context.Context, cfg RuntimeConfig) (*fofaUserResp, error) {
+	baseURL := strings.TrimRight(cfg.BaseURL, "/")
+	if baseURL == "" {
+		baseURL = "https://fofa.info"
+	}
+
+	client, err := NewHTTPClient(cfg.TimeoutSec, cfg.ProxyURL)
+	if err != nil {
+		return nil, err
+	}
+
+	email, key := parseFOFAKey(cfg.APIKey)
+	u, err := url.Parse(baseURL + "/api/v1/info/my")
+	if err != nil {
+		return nil, err
+	}
+	qs := u.Query()
+	qs.Set("key", key)
+	if email != "" {
+		qs.Set("email", email)
+	}
+	u.RawQuery = qs.Encode()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("连接失败: %v", err)
+	}
+	defer resp.Body.Close()
+
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return nil, fmt.Errorf("读取响应失败: %v", err)
+	}
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, truncateStr(string(respBody), 200))
+	}
+
+	var parsed fofaUserResp
+	if err := json.Unmarshal(respBody, &parsed); err != nil {
+		return nil, fmt.Errorf("解析失败: %v", err)
+	}
+	if parsed.Error {
+		return nil, fmt.Errorf("%s", parsed.ErrMsg)
+	}
+	return &parsed, nil
+}
+
 func (f *FOFAProvider) GetQuota(ctx context.Context, cfg RuntimeConfig) (*QuotaInfo, error) {
 	info := &QuotaInfo{
 		Provider:    f.Name(),
@@ -186,70 +508,16 @@ func (f *FOFAProvider) GetQuota(ctx context.Context, cfg RuntimeConfig) (*QuotaI
 		return info, nil
 	}
 
-	baseURL := strings.TrimRight(cfg.BaseURL, "/")
-	if baseURL == "" {
-		baseURL = "https://fofa.info"
-	}
-
-	client, err := NewHTTPClient(cfg.TimeoutSec, cfg.ProxyURL)
+	parsed, err := f.fetchUserInfo(ctx, cfg)
 	if err != nil {
 		info.Message = err.Error()
 		return info, nil
 	}
 
-	email, key := parseFOFAKey(cfg.APIKey)
-	u, err := url.Parse(baseURL + "/api/v1/info/my")
-	if err != nil {
-		info.Message = err.Error()
-		return info, nil
-	}
-	qs := u.Query()
-	qs.Set("key", key)
-	if email != "" {
-		qs.Set("email", email)
-	}
-	u.RawQuery = qs.Encode()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-	if err != nil {
-		info.Message = err.Error()
-		return info, nil
-	}
-
-	resp, err := client.Do(req)
-	if err != nil {
-		info.Message = fmt.Sprintf("连接失败: %v", err)
-		return info, nil
-	}
-	defer resp.Body.Close()
-
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-	if err != nil {
-		info.Message = fmt.Sprintf("读取响应失败: %v", err)
-		return info, nil
-	}
-	if resp.StatusCode >= 400 {
-		info.Message = fmt.Sprintf("HTTP %d: %s", resp.StatusCode, truncateStr(string(respBody), 200))
-		return info, nil
-	}
-
-	var parsed fofaUserResp
-	if err := json.Unmarshal(respBody, &parsed); err != nil {
-		info.Message = fmt.Sprintf("解析失败: %v", err)
-		return info, nil
-	}
-	if parsed.Error {
-		info.Message = parsed.ErrMsg
-		return info, nil
-	}
-
+	f.cacheProfile(cfg, parsed)
 	info.Connected = true
 	info.Username = firstNonEmpty(parsed.Username, parsed.Email)
-	if parsed.IsVIP {
-		info.Plan = fmt.Sprintf("VIP Lv.%d", parsed.VIPLevel)
-	} else {
-		info.Plan = "普通用户"
-	}
+	info.Plan = fofaPlanLabel(parsed.IsVIP, parsed.VIPLevel)
 	info.MonthlyCredits = parsed.RemainAPIQuery
 	info.PersistentCredits = parsed.FofaPoint + parsed.RemainFreePoint
 	if parsed.RemainAPIQuery > 0 {
@@ -269,12 +537,13 @@ func normalizeFOFAItem(item map[string]any) Asset {
 	domain := getString(item, "domain")
 	title := getString(item, "title")
 	server := getString(item, "server")
+	productStr := getString(item, "product")
 	osName := getString(item, "os")
 	country := getString(item, "country_name")
 	province := getString(item, "region")
 	city := getString(item, "city")
-	asn := getString(item, "as_number")
-	org := getString(item, "as_organization")
+	asn := firstNonEmpty(getString(item, "as_number"), getString(item, "asn"))
+	org := firstNonEmpty(getString(item, "as_organization"), getString(item, "org"))
 	icp := getString(item, "icp")
 	banner := getString(item, "banner")
 	headers := getString(item, "header")
@@ -290,8 +559,27 @@ func normalizeFOFAItem(item map[string]any) Asset {
 
 	host := firstNonEmpty(domain, strings.TrimPrefix(strings.TrimPrefix(rawHost, "https://"), "http://"), ip)
 	var components []string
+	compSeen := map[string]struct{}{}
+	firstProduct := ""
+	if productStr != "" {
+		for _, part := range strings.Split(productStr, ",") {
+			p := strings.TrimSpace(part)
+			if p != "" {
+				if firstProduct == "" {
+					firstProduct = p
+				}
+				if _, exists := compSeen[p]; !exists {
+					compSeen[p] = struct{}{}
+					components = append(components, p)
+				}
+			}
+		}
+	}
 	if server != "" {
-		components = append(components, server)
+		if _, exists := compSeen[server]; !exists {
+			compSeen[server] = struct{}{}
+			components = append(components, server)
+		}
 	}
 
 	return Asset{
@@ -305,7 +593,7 @@ func normalizeFOFAItem(item map[string]any) Asset {
 		Service:    protocol,
 		Protocol:   protocol,
 		Title:      strings.TrimSpace(title),
-		Product:    server,
+		Product:    firstNonEmpty(firstProduct, server),
 		OS:         osName,
 		Components: components,
 		Banner:     truncateStr(banner, 8000),

@@ -10,7 +10,7 @@ import {
   ArrowRight,
 } from 'lucide-react'
 import { api } from '@/lib/api'
-import { formatDateTime } from '@/lib/utils'
+import { cn, formatDateTime } from '@/lib/utils'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -192,16 +192,25 @@ export function DashboardPage() {
             {quotas?.map((q) => (
               <div key={q.provider} className="flex items-center justify-between py-3 first:pt-1 last:pb-0 text-sm">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted/60 text-primary">
+                  <div
+                    className={cn(
+                      'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
+                      !q.enabled ? 'bg-amber-500/15 text-amber-500' : 'bg-muted/60 text-primary'
+                    )}
+                  >
                     <Radar className="h-4 w-4" />
                   </div>
                   <div className="min-w-0">
                     <div className="text-sm font-medium">{q.display_name}</div>
-                    <div className="truncate text-xs text-muted-foreground">{q.message}</div>
+                    <div className="truncate text-xs text-muted-foreground">
+                      {!q.enabled ? '该引擎已关闭，暂不参与查询' : q.message}
+                    </div>
                   </div>
                 </div>
                 <div className="ml-3 shrink-0 text-right">
-                  {q.connected ? (
+                  {!q.enabled ? (
+                    <Badge variant="warning">已关闭</Badge>
+                  ) : q.connected ? (
                     <>
                       <div className="text-sm font-semibold tabular-nums text-primary">
                         {q.remaining_credits.toLocaleString()}

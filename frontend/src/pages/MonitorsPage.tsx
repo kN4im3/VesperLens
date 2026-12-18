@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BellPlus, Play, Trash2, BellRing, Webhook, Send, Plus, Eye } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
+import { ENGINE_META, useEnabledProviders, type ProviderId } from '@/components/common/EngineSelector'
 import { useAuthStore } from '@/store/authStore'
 import type { AssetChangeRecord, MonitorAlert } from '@/types'
 import { Button } from '@/components/ui/button'
@@ -51,6 +52,16 @@ export function MonitorsPage() {
     type: 'feishu',
     webhook_url: '',
   })
+
+  const { providersLoaded, enabledMap, enabledIds } = useEnabledProviders()
+
+  useEffect(() => {
+    if (!providersLoaded || enabledIds.length === 0) return
+    const cur = form.provider as ProviderId
+    if (!enabledMap[cur]) {
+      setForm((prev) => ({ ...prev, provider: enabledIds[0] }))
+    }
+  }, [providersLoaded, enabledMap, enabledIds, form.provider])
 
   const { data: channels } = useQuery({
     queryKey: ['channels'],
@@ -238,6 +249,13 @@ export function MonitorsPage() {
                       <Badge variant={t.provider === 'quake' ? 'quake' : t.provider === 'fofa' ? 'fofa' : 'zoomeye'}>
                         {t.provider}
                       </Badge>
+                      {providersLoaded &&
+                        (t.provider === 'quake' || t.provider === 'zoomeye' || t.provider === 'fofa') &&
+                        !enabledMap[t.provider] && (
+                          <Badge variant="warning" className="text-[10px]">
+                            已关闭
+                          </Badge>
+                        )}
                       <span className="truncate font-mono text-xs" title={t.query}>{t.query}</span>
                     </div>
                   </TableCell>
@@ -396,9 +414,15 @@ export function MonitorsPage() {
                   onChange={(e) => setForm({ ...form, provider: e.target.value })}
                   className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
                 >
-                  <option value="quake">360 Quake v3</option>
-                  <option value="zoomeye">ZoomEye v2</option>
-                  <option value="fofa">FOFA v1</option>
+                  {ENGINE_META.map((eng) => {
+                    const isDisabled = providersLoaded && !enabledMap[eng.id]
+                    return (
+                      <option key={eng.id} value={eng.id} disabled={isDisabled}>
+                        {eng.label}
+                        {isDisabled ? '（已关闭）' : ''}
+                      </option>
+                    )
+                  })}
                 </select>
               </div>
             </div>

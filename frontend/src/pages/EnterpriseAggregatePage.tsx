@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Network, Play, Download, FolderPlus, Copy, ExternalLink, Database } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
-import { cn } from '@/lib/utils'
+import { EngineSelector, useSyncedEngineSelection } from '@/components/common/EngineSelector'
 import type { Asset, EnterpriseAsset } from '@/types'
 import { useAuthStore } from '@/store/authStore'
 import { Button } from '@/components/ui/button'
@@ -72,7 +72,12 @@ export function EnterpriseAggregatePage() {
   const [enterpriseId, setEnterpriseId] = useState<number>(paramId)
   const [maxDepth, setMaxDepth] = useState(2)
   const [minRatio, setMinRatio] = useState(0)
-  const [providers, setProviders] = useState<string[]>(['quake', 'zoomeye', 'fofa'])
+  const {
+    selected: providers,
+    toggle: toggleProv,
+    enabledMap,
+    providersLoaded,
+  } = useSyncedEngineSelection()
   const [includeICP, setIncludeICP] = useState(true)
   const [includeOrg, setIncludeOrg] = useState(false)
   const [forceLive, setForceLive] = useState(false)
@@ -147,12 +152,6 @@ export function EnterpriseAggregatePage() {
     },
     onError: (e: Error) => toast.error(e.message),
   })
-
-  const toggleProv = (id: string) => {
-    setProviders((prev) =>
-      prev.includes(id) ? (prev.length > 1 ? prev.filter((x) => x !== id) : prev) : [...prev, id]
-    )
-  }
 
   const handleSaveToProject = async () => {
     if (!targetProjectId || !savedAssets || savedAssets.length === 0) return
@@ -244,26 +243,13 @@ export function EnterpriseAggregatePage() {
             <div className="flex flex-wrap items-center gap-4">
               <div className="flex items-center gap-1.5">
                 <span className="text-muted-foreground">引擎:</span>
-                {[
-                  { id: 'quake', label: 'Quake' },
-                  { id: 'zoomeye', label: 'ZoomEye' },
-                  { id: 'fofa', label: 'FOFA' },
-                ].map((eng) => {
-                  const active = providers.includes(eng.id)
-                  return (
-                    <button
-                      key={eng.id}
-                      type="button"
-                      onClick={() => toggleProv(eng.id)}
-                      className={cn(
-                        'rounded border px-2 py-0.5 cursor-pointer',
-                        active ? 'border-primary bg-primary/10 text-foreground font-medium' : 'text-muted-foreground'
-                      )}
-                    >
-                      {eng.label}
-                    </button>
-                  )
-                })}
+                <EngineSelector
+                  compact
+                  selected={providers}
+                  onToggle={toggleProv}
+                  enabledMap={enabledMap}
+                  providersLoaded={providersLoaded}
+                />
               </div>
 
               <div className="flex items-center gap-1.5">
@@ -290,7 +276,7 @@ export function EnterpriseAggregatePage() {
 
             {canWrite && (
               <Button
-                disabled={!enterpriseId || aggregateMutation.isPending}
+                disabled={!enterpriseId || providers.length === 0 || aggregateMutation.isPending}
                 onClick={() => aggregateMutation.mutate()}
               >
                 <Play className="h-3.5 w-3.5" />

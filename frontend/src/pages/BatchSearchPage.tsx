@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { Upload, Play, Download, FolderPlus, Layers, Copy, ExternalLink } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
+import { EngineSelector, useSyncedEngineSelection } from '@/components/common/EngineSelector'
 import type { Asset, BatchSearchResponse } from '@/types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -27,7 +28,12 @@ import {
 import { AssetDetailSheet } from '@/components/search/AssetDetailSheet'
 
 export function BatchSearchPage() {
-  const [selectedProviders, setSelectedProviders] = useState<string[]>(['quake'])
+  const {
+    selected: selectedProviders,
+    toggle: toggleProvider,
+    enabledMap,
+    providersLoaded,
+  } = useSyncedEngineSelection(['quake'])
   const [rawTargets, setRawTargets] = useState('')
   const [extraFilter, setExtraFilter] = useState('')
   const [pageSize, setPageSize] = useState(50)
@@ -53,12 +59,6 @@ export function BatchSearchPage() {
     },
     onError: (e: Error) => toast.error(e.message),
   })
-
-  const toggleProvider = (name: string) => {
-    setSelectedProviders((prev) =>
-      prev.includes(name) ? prev.filter((x) => x !== name) : [...prev, name]
-    )
-  }
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -136,27 +136,12 @@ export function BatchSearchPage() {
         <CardContent className="space-y-4">
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-xs font-medium text-muted-foreground">选择测绘引擎：</span>
-            {[
-              { id: 'quake', label: '360 Quake v3', variant: 'quake' as const },
-              { id: 'zoomeye', label: 'ZoomEye v2', variant: 'zoomeye' as const },
-              { id: 'fofa', label: 'FOFA v1', variant: 'fofa' as const },
-            ].map((eng) => {
-              const active = selectedProviders.includes(eng.id)
-              return (
-                <button
-                  key={eng.id}
-                  type="button"
-                  onClick={() => toggleProvider(eng.id)}
-                  className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors duration-150 cursor-pointer ${
-                    active
-                      ? 'border-primary bg-primary/15 text-primary ring-1 ring-primary/40'
-                      : 'border-border bg-background/60 text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  {eng.label}
-                </button>
-              )
-            })}
+            <EngineSelector
+              selected={selectedProviders}
+              onToggle={toggleProvider}
+              enabledMap={enabledMap}
+              providersLoaded={providersLoaded}
+            />
           </div>
 
           <textarea
@@ -195,7 +180,7 @@ export function BatchSearchPage() {
               当前已识别有效目标：<strong className="font-mono text-foreground">{targetLinesCount}</strong> 个（预计分{' '}
               <strong className="font-mono text-foreground">{Math.ceil(targetLinesCount / 10)}</strong> 个查询分片）
             </span>
-            <Button onClick={handleRun} disabled={batchMutation.isPending}>
+            <Button onClick={handleRun} disabled={batchMutation.isPending || selectedProviders.length === 0}>
               <Play className="h-4 w-4" />
               {batchMutation.isPending ? '批量并发测绘中...' : '启动批量测绘'}
             </Button>

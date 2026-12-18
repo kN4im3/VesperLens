@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Globe, Plus, Search, Trash2, Download, Radar, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Globe, Plus, Search, Trash2, Download, Radar, ChevronLeft, ChevronRight, Database } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
-import { cn, formatDateTime } from '@/lib/utils'
+import { formatDateTime } from '@/lib/utils'
+import { EngineSelector, useSyncedEngineSelection } from '@/components/common/EngineSelector'
 import { useAuthStore } from '@/store/authStore'
+import type { ICPLookupResponse } from '@/types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Table,
@@ -48,7 +51,15 @@ export function ICPPage() {
   // Lookup state
   const [lookupKeyword, setLookupKeyword] = useState('')
   const [lookupMode, setLookupMode] = useState<'cyberspace' | 'api' | 'all'>('cyberspace')
-  const [lookupProviders, setLookupProviders] = useState<string[]>(['quake', 'zoomeye', 'fofa'])
+  const [forceLive, setForceLive] = useState(false)
+  const [lastLookup, setLastLookup] = useState<ICPLookupResponse | null>(null)
+  const {
+    selected: lookupProviders,
+    toggle: toggleProv,
+    enabledMap,
+    providersLoaded,
+    enabledIds,
+  } = useSyncedEngineSelection()
 
   // Manual create modal
   const [addOpen, setAddOpen] = useState(false)
@@ -88,8 +99,10 @@ export function ICPPage() {
         keyword: lookupKeyword.trim(),
         mode: lookupMode,
         providers: lookupProviders,
+        force_live: forceLive,
       }),
     onSuccess: (res) => {
+      setLastLookup(res)
       toast.success(`反查完成：新增 ${res.inserted} 条，更新 ${res.updated} 条备案`)
       if (res.warnings && res.warnings.length > 0) {
         toast.warning(res.warnings.join('；'))
@@ -130,11 +143,9 @@ export function ICPPage() {
     onError: (e: Error) => toast.error(e.message),
   })
 
-  const toggleProv = (p: string) => {
-    setLookupProviders((prev) =>
-      prev.includes(p) ? (prev.length > 1 ? prev.filter((x) => x !== p) : prev) : [...prev, p]
-    )
-  }
+  const canLookupSubmit =
+    !lookupMutation.isPending &&
+    (lookupMode === 'api' || lookupProviders.length > 0)
 
   return (
     <div className="space-y-4">
@@ -214,35 +225,78 @@ export function ICPPage() {
                 <option value="api">外部 ICP 接口</option>
                 <option value="all">全部联动（接口 + 测绘）</option>
               </select>
-              <Button type="submit" disabled={lookupMutation.isPending}>
+              <Button type="submit" disabled={!canLookupSubmit}>
                 <Search className="h-3.5 w-3.5" />
                 {lookupMutation.isPending ? '反查中...' : '反查并入库'}
               </Button>
             </form>
 
             {lookupMode !== 'api' && (
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="text-muted-foreground">反查测绘引擎:</span>
-                {[
-                  { id: 'quake', label: 'Quake' },
-                  { id: 'zoomeye', label: 'ZoomEye' },
-                  { id: 'fofa', label: 'FOFA' },
-                ].map((eng) => {
-                  const active = lookupProviders.includes(eng.id)
-                  return (
-                    <button
-                      key={eng.id}
-                      type="button"
-                      onClick={() => toggleProv(eng.id)}
-                      className={cn(
-                        'rounded border px-2 py-0.5 cursor-pointer transition-colors',
-                        active ? 'border-primary bg-primary/10 text-foreground' : 'text-muted-foreground'
-                      )}
-                    >
-                      {eng.label}
-                    </button>
-                  )
-                })}
+              <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-muted-foreground">反查测绘引擎:</span>
+                  <EngineSelector
+                    compact
+                    selected={lookupProviders}
+                    onToggle={toggleProv}
+                    enabledMap={enabledMap}
+                    providersLoaded={providersLoaded}
+                  />
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Switch id="icp-force-live" checked={forceLive} onCheckedChange={setForceLive} />
+                  <Label htmlFor="icp-force-live" className="text-xs cursor-pointer text-muted-foreground">
+                    刷新最新（跳过缓存）
+                  </Label>
+                </div>
+              </div>
+            )}
+
+            {lastLookup && (
+              <div className="space-y-2 rounded-lg border bg-muted/25 p-3 text-xs">
+                {lastLookup.engine_reports && lastLookup.engine_reports.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {lastLookup.engine_reports.map((rep) => (
+                      <div
+                        key={rep.provider}
+                        title={rep.query_used ? `查询语句: ${rep.query_used}` : undefined}
+                        className="inline-flex items-center gap-1.5 rounded-md border bg-background px-2.5 py-1 text-xs"
+                      >
+                        <Badge
+                          variant={
+                            rep.provider === 'quake'
+                              ? 'quake'
+                              : rep.provider === 'fofa'
+                              ? 'fofa'
+                              : 'zoomeye'
+                          }
+                          className="text-[10px]"
+                        >
+                          {rep.provider}
+                        </Badge>
+                        {rep.error ? (
+                          <span className="text-destructive">{rep.error}</span>
+                        ) : (
+                          <span>
+                            命中 <strong>{rep.raw_hits}</strong> 条 · 提取域名{' '}
+                            <strong>{rep.extracted}</strong> 个
+                          </span>
+                        )}
+                        {rep.from_cache && (
+                          <Badge variant="success" className="gap-0.5 text-[10px]">
+                            <Database className="h-2.5 w-2.5" /> 缓存
+                          </Badge>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {lastLookup.total === 0 && (
+                  <div className="text-amber-600 dark:text-amber-300">
+                    未从当前引擎提取到备案域名：测绘引擎仅覆盖已被扫描的在线 Web 资产；如需全量工信部 ICP 备案查询，可在「系统设置 → 外部 ICP 接口」配置专用备案 API 后选择「外部 ICP 接口」。
+                  </div>
+                )}
               </div>
             )}
           </CardContent>
@@ -257,7 +311,7 @@ export function ICPPage() {
             setFilterQ(e.target.value)
             setPage(1)
           }}
-          placeholder="搜索域名、主办单位、备案号、网站名称..."
+          placeholder="筛选本地已入库台账（域名、主办单位、备案号、网站名称）..."
           className="max-w-sm text-xs"
         />
         <select
@@ -340,12 +394,12 @@ export function ICPPage() {
                         variant="ghost"
                         size="sm"
                         className="h-7 px-2 text-xs text-primary"
-                        title="跳转测绘工作台查询该域名资产"
+                        title="跳转资产测绘查询该域名资产"
                         onClick={() =>
                           navigate('/', {
                             state: {
                               query: JSON.stringify({ domain: r.domain }),
-                              provider: 'quake,zoomeye,fofa',
+                              provider: enabledIds.join(',') || 'quake,zoomeye,fofa',
                             },
                           })
                         }
