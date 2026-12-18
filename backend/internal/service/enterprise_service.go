@@ -103,7 +103,7 @@ func (s *EnterpriseService) ListEnterprises(q string) ([]model.Enterprise, error
 		like := "%" + kw + "%"
 		tx = tx.Where("name ILIKE ? OR credit_code ILIKE ? OR legal_person ILIKE ? OR region ILIKE ? OR tags ILIKE ?", like, like, like, like, like)
 	}
-	var list []model.Enterprise
+	list := make([]model.Enterprise, 0)
 	if err := tx.Find(&list).Error; err != nil {
 		return nil, err
 	}
@@ -201,7 +201,7 @@ func (s *EnterpriseService) GetEnterprise(id uint) (*EnterpriseDetail, error) {
 		})
 	}
 
-	var icps []model.ICPRecord
+	icps := make([]model.ICPRecord, 0)
 	_ = s.db.Where("enterprise_id = ? OR company_name = ?", id, ent.Name).Order("updated_at desc").Find(&icps).Error
 
 	var assetCnt int64
@@ -480,7 +480,7 @@ func (s *EnterpriseService) GetEquityGraph(rootID uint, maxDepth int, minRatio f
 
 	depthMap := map[uint]int{root.ID: 0}
 	queue := []uint{root.ID}
-	var edges []EquityGraphEdge
+	edges := make([]EquityGraphEdge, 0)
 	edgeSeen := map[uint]bool{}
 
 	for len(queue) > 0 {
@@ -585,16 +585,56 @@ func (s *EnterpriseService) buildICPFilterQuery(q string, enterpriseID uint, sou
 	return tx
 }
 
+type ICPRecordsPage struct {
+	Items    []model.ICPRecord `json:"items"`
+	Total    int64             `json:"total"`
+	Page     int               `json:"page"`
+	PageSize int               `json:"page_size"`
+}
+
 func (s *EnterpriseService) ListICPRecords(q string, enterpriseID uint, source string, limit int) ([]model.ICPRecord, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 200
 	}
-	var list []model.ICPRecord
+	list := make([]model.ICPRecord, 0)
 	err := s.buildICPFilterQuery(q, enterpriseID, source).
 		Order("updated_at desc, id desc").
 		Limit(limit).
 		Find(&list).Error
 	return list, err
+}
+
+func (s *EnterpriseService) ListICPRecordsPaged(q string, enterpriseID uint, source string, page, pageSize int) (*ICPRecordsPage, error) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize <= 0 {
+		pageSize = 50
+	}
+	if pageSize > 200 {
+		pageSize = 200
+	}
+	var total int64
+	if err := s.buildICPFilterQuery(q, enterpriseID, source).Count(&total).Error; err != nil {
+		return nil, err
+	}
+	items := make([]model.ICPRecord, 0)
+	offset := (page - 1) * pageSize
+	if total > 0 && int64(offset) < total {
+		if err := s.buildICPFilterQuery(q, enterpriseID, source).
+			Order("updated_at desc, id desc").
+			Offset(offset).
+			Limit(pageSize).
+			Find(&items).Error; err != nil {
+			return nil, err
+		}
+	}
+	return &ICPRecordsPage{
+		Items:    items,
+		Total:    total,
+		Page:     page,
+		PageSize: pageSize,
+	}, nil
 }
 
 func (s *EnterpriseService) ListAllICPRecordsForExport(q string, enterpriseID uint, source string, maxRows int) ([]model.ICPRecord, error) {
@@ -954,7 +994,7 @@ func (s *EnterpriseService) LookupICP(ctx context.Context, user *model.User, key
 	inserted := 0
 	updated := 0
 	seenKey := map[string]bool{}
-	var out []model.ICPRecord
+	out := make([]model.ICPRecord, 0)
 
 	for _, item := range collected {
 		dom := normalizeDomainClean(item.Domain)
@@ -1314,14 +1354,15 @@ func (s *EnterpriseService) AggregateAssets(ctx context.Context, user *model.Use
 		}
 	}
 
+	const maxAggregateTargets = 500
 	if len(targets) == 0 {
 		return nil, errors.New("当前企业及子公司暂无可用域名、ICP 备案号或企业名称线索，请先补充或反查 ICP 备案")
 	}
-	if len(targets) > 100 {
-		targets = targets[:100]
+	if len(targets) > maxAggregateTargets {
+		return nil, fmt.Errorf("目标线索共 %d 个，超过单次聚合上限 (%d 个)，请调小股权穿透层级、提高最低持股比例或关闭企业名检索后再试", len(targets), maxAggregateTargets)
 	}
 
-	const chunkSize = 8
+	const chunkSize = 10
 	var chunks [][]targetSpec
 	for i := 0; i < len(targets); i += chunkSize {
 		end := i + chunkSize
@@ -1489,7 +1530,7 @@ func (s *EnterpriseService) ListEnterpriseAssets(enterpriseID uint, q string) ([
 		like := "%" + kw + "%"
 		tx = tx.Where("ip ILIKE ? OR domain ILIKE ? OR title ILIKE ? OR product ILIKE ? OR matched_via ILIKE ? OR icp ILIKE ?", like, like, like, like, like, like)
 	}
-	var list []model.EnterpriseAsset
+	list := make([]model.EnterpriseAsset, 0)
 	return list, tx.Find(&list).Error
 }
 

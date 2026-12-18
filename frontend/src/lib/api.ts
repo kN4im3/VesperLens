@@ -17,6 +17,7 @@ import type {
   FieldMappingSpec,
   ICPLookupResponse,
   ICPRecord,
+  ICPRecordsPage,
   MonitorAlert,
   MonitorTask,
   NotificationChannel,
@@ -454,13 +455,21 @@ export const api = {
   },
 
   // ICP Filing
-  listICPRecords: (params?: { q?: string; enterprise_id?: number; source?: string }) => {
+  listICPRecords: (params?: {
+    q?: string
+    enterprise_id?: number
+    source?: string
+    page?: number
+    page_size?: number
+  }) => {
     const qs = new URLSearchParams()
     if (params?.q) qs.set('q', params.q)
     if (params?.enterprise_id) qs.set('enterprise_id', String(params.enterprise_id))
     if (params?.source && params.source !== 'all') qs.set('source', params.source)
+    if (params?.page) qs.set('page', String(params.page))
+    if (params?.page_size) qs.set('page_size', String(params.page_size))
     const suffix = qs.toString()
-    return request<ICPRecord[]>(`/icp${suffix ? `?${suffix}` : ''}`)
+    return request<ICPRecordsPage>(`/icp${suffix ? `?${suffix}` : ''}`)
   },
   createICPRecord: (payload: Partial<ICPRecord>) =>
     request<ICPRecord>('/icp', { method: 'POST', body: JSON.stringify(payload) }),

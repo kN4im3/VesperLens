@@ -133,6 +133,9 @@ func (s *CreditService) GetSummary(user *model.User, days int, usernameFilter st
 		Group("provider").
 		Order("credits desc").
 		Scan(&provRows).Error
+	if provRows == nil {
+		provRows = []ProviderCreditBreakdown{}
+	}
 	sum.ByProvider = provRows
 
 	var srcRows []SourceCreditBreakdown
@@ -141,6 +144,9 @@ func (s *CreditService) GetSummary(user *model.User, days int, usernameFilter st
 		Group("source_type").
 		Order("credits desc").
 		Scan(&srcRows).Error
+	if srcRows == nil {
+		srcRows = []SourceCreditBreakdown{}
+	}
 	sum.BySource = srcRows
 
 	var recent []model.CreditLog
@@ -209,6 +215,9 @@ func (s *CreditService) ListLogs(user *model.User, f CreditLogFilter) (*CreditLo
 	offset := (f.Page - 1) * f.PageSize
 	if err := tx.Order("created_at desc, id desc").Offset(offset).Limit(f.PageSize).Find(&items).Error; err != nil {
 		return nil, err
+	}
+	if items == nil {
+		items = []model.CreditLog{}
 	}
 
 	return &CreditLogsPage{

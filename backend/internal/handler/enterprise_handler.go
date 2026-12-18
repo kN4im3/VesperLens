@@ -206,13 +206,17 @@ func (h *EnterpriseHandler) Import(c *gin.Context) {
 
 func (h *EnterpriseHandler) ListICP(c *gin.Context) {
 	entID, _ := strconv.Atoi(c.DefaultQuery("enterprise_id", "0"))
-	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "200"))
-	list, err := h.entSvc.ListICPRecords(c.Query("q"), uint(entID), c.Query("source"), limit)
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	pageSize, _ := strconv.Atoi(c.Query("page_size"))
+	if pageSize <= 0 {
+		pageSize, _ = strconv.Atoi(c.DefaultQuery("limit", "50"))
+	}
+	res, err := h.entSvc.ListICPRecordsPaged(c.Query("q"), uint(entID), c.Query("source"), page, pageSize)
 	if err != nil {
 		Fail(c, http.StatusInternalServerError, "获取 ICP 备案列表失败")
 		return
 	}
-	OK(c, list)
+	OK(c, res)
 }
 
 func (h *EnterpriseHandler) CreateICP(c *gin.Context) {

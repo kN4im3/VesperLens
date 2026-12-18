@@ -102,9 +102,10 @@ export function EnterprisesPage() {
   })
 
   const nodesByDepth = useMemo(() => {
-    if (!graphData) return []
-    const map = new Map<number, typeof graphData.nodes>()
-    for (const n of graphData.nodes) {
+    const nodes = graphData?.nodes ?? []
+    if (nodes.length === 0) return []
+    const map = new Map<number, typeof nodes>()
+    for (const n of nodes) {
       const list = map.get(n.depth) || []
       list.push(n)
       map.set(n.depth, list)
@@ -450,7 +451,7 @@ export function EnterprisesPage() {
                   </CardHeader>
                   <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     {nodes.map((node) => {
-                      const incoming = graphData?.edges.filter((ed) => ed.child_id === node.id) ?? []
+                      const incoming = (graphData?.edges ?? []).filter((ed) => ed.child_id === node.id)
                       return (
                         <div
                           key={node.id}

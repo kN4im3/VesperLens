@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Globe, Plus, Search, Trash2, Download, Radar } from 'lucide-react'
+import { Globe, Plus, Search, Trash2, Download, Radar, ChevronLeft, ChevronRight } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
 import { cn, formatDateTime } from '@/lib/utils'
@@ -42,6 +42,8 @@ export function ICPPage() {
 
   const [filterQ, setFilterQ] = useState('')
   const [sourceFilter, setSourceFilter] = useState('all')
+  const [page, setPage] = useState(1)
+  const pageSize = 50
 
   // Lookup state
   const [lookupKeyword, setLookupKeyword] = useState('')
@@ -60,10 +62,19 @@ export function ICPPage() {
     audit_time: '',
   })
 
-  const { data: records, isLoading } = useQuery({
-    queryKey: ['icp-records', filterQ, sourceFilter],
-    queryFn: () => api.listICPRecords({ q: filterQ, source: sourceFilter }),
+  const { data: icpPage, isLoading } = useQuery({
+    queryKey: ['icp-records', filterQ, sourceFilter, page],
+    queryFn: () =>
+      api.listICPRecords({
+        q: filterQ,
+        source: sourceFilter,
+        page,
+        page_size: pageSize,
+      }),
   })
+  const records = icpPage?.items ?? []
+  const totalRecords = icpPage?.total ?? 0
+  const totalPages = Math.max(1, Math.ceil(totalRecords / (icpPage?.page_size || pageSize)))
 
   const lookupMutation = useMutation({
     mutationFn: () =>
@@ -236,13 +247,19 @@ export function ICPPage() {
       <div className="flex flex-wrap items-center gap-2">
         <Input
           value={filterQ}
-          onChange={(e) => setFilterQ(e.target.value)}
+          onChange={(e) => {
+            setFilterQ(e.target.value)
+            setPage(1)
+          }}
           placeholder="搜索域名、主办单位、备案号、网站名称..."
           className="max-w-sm text-xs"
         />
         <select
           value={sourceFilter}
-          onChange={(e) => setSourceFilter(e.target.value)}
+          onChange={(e) => {
+            setSourceFilter(e.target.value)
+            setPage(1)
+          }}
           className="h-9 rounded-md border bg-background px-3 text-xs"
         >
           <option value="all">全部来源</option>
@@ -251,7 +268,7 @@ export function ICPPage() {
           <option value="import">表格导入</option>
           <option value="manual">手工录入</option>
         </select>
-        <span className="text-xs text-muted-foreground">共 {records?.length ?? 0} 条记录</span>
+        <span className="text-xs text-muted-foreground">共 {totalRecords.toLocaleString()} 条记录</span>
       </div>
 
       {/* ICP Records Table */}
@@ -274,7 +291,7 @@ export function ICPPage() {
                   加载中...
                 </TableCell>
               </TableRow>
-            ) : !records || records.length === 0 ? (
+            ) : records.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
                   暂无 ICP 备案记录，可使用上方「反查并入库」或在「企业清单」导入表格
@@ -346,6 +363,35 @@ export function ICPPage() {
             )}
           </TableBody>
         </Table>
+
+        {totalRecords > pageSize && (
+          <div className="flex items-center justify-between border-t px-4 py-2.5 text-xs text-muted-foreground">
+            <div>
+              第 <strong className="text-foreground">{page}</strong> / {totalPages} 页 · 共{' '}
+              {totalRecords.toLocaleString()} 条
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 px-2 text-xs"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => p - 1)}
+              >
+                <ChevronLeft className="h-3.5 w-3.5" /> 上一页
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 px-2 text-xs"
+                disabled={page >= totalPages}
+                onClick={() => setPage((p) => p + 1)}
+              >
+                下一页 <ChevronRight className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          </div>
+        )}
       </Card>
 
       {/* Manual Create ICP Dialog */}

@@ -448,6 +448,13 @@ export interface ICPRecord {
   updated_at: string
 }
 
+export interface ICPRecordsPage {
+  items: ICPRecord[]
+  total: number
+  page: number
+  page_size: number
+}
+
 export interface EnterpriseDetail {
   enterprise: Enterprise
   relations: EnterpriseRelationBrief[]

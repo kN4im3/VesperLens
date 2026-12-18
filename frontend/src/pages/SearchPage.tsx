@@ -383,17 +383,18 @@ export function SearchPage() {
       sub_type: subType,
       quake_latest: true,
     }
-    if (st.query.includes(': ') && st.query.includes(' | ')) {
-      const perEngine: Record<string, string> = {}
-      for (const seg of st.query.split(' | ')) {
-        const idx = seg.indexOf(': ')
-        if (idx > 0) {
-          const p = seg.slice(0, idx).trim() as ProviderId
-          if (p === 'quake' || p === 'zoomeye' || p === 'fofa') {
-            perEngine[p] = seg.slice(idx + 2).trim()
-          }
-        }
+    const segments = st.query.split(' | ')
+    const perEngine: Record<string, string> = {}
+    let allPrefixed = segments.length > 0
+    for (const seg of segments) {
+      const m = seg.match(/^(quake|zoomeye|fofa):\s+(.+)$/i)
+      if (!m) {
+        allPrefixed = false
+        break
       }
+      perEngine[m[1].toLowerCase() as ProviderId] = m[2].trim()
+    }
+    if (allPrefixed && Object.keys(perEngine).length > 0) {
       legacyReq.provider_queries = perEngine
     } else {
       legacyReq.query = st.query
