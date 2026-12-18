@@ -248,6 +248,9 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 			res := poolRes.Result
 
 			mu.Lock()
+			if poolRes.PartialError != "" {
+				warnings = append(warnings, fmt.Sprintf("%s: %s", p.DisplayName(), poolRes.PartialError))
+			}
 			if !poolRes.FromCache {
 				allCached = false
 			}

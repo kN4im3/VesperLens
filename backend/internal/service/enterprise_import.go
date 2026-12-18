@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -48,9 +49,22 @@ func parseHoldingRatio(raw string) float64 {
 	return v
 }
 
-func parseSpreadsheetRows(filename string, data []byte) (map[string][][]string, error) {
+const (
+	maxImportRows       = 10000
+	maxImportCells      = 200000
+	maxImportColsPerRow = 100
+)
+
+type parsedSheet struct {
+	Name string
+	Rows [][]string
+}
+
+func parseSpreadsheetRows(filename string, data []byte) ([]parsedSheet, error) {
 	ext := strings.ToLower(filepath.Ext(filename))
-	sheets := make(map[string][][]string)
+	var sheets []parsedSheet
+	totalRows := 0
+	totalCells := 0
 
 	if ext == ".csv" {
 		cleaned := bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF})
@@ -65,32 +79,70 @@ func parseSpreadsheetRows(filename string, data []byte) (map[string][][]string, 
 			if err != nil {
 				return nil, fmt.Errorf("解析 CSV 失败: %w", err)
 			}
-			rows = append(rows, rec)
-			if len(rows) > 10000 {
+			if len(rec) > maxImportColsPerRow {
+				return nil, fmt.Errorf("单行列数不能超过 %d 列", maxImportColsPerRow)
+			}
+			totalRows++
+			totalCells += len(rec)
+			if totalRows > maxImportRows {
 				return nil, errors.New("单次导入最多支持 10,000 行记录")
 			}
+			if totalCells > maxImportCells {
+				return nil, errors.New("导入数据单元格数量超过安全上限")
+			}
+			rows = append(rows, rec)
 		}
-		sheets["CSV"] = rows
+		if len(rows) > 0 {
+			sheets = append(sheets, parsedSheet{Name: "CSV", Rows: rows})
+		}
 		return sheets, nil
 	}
 
-	f, err := excelize.OpenReader(bytes.NewReader(data))
+	f, err := excelize.OpenReader(bytes.NewReader(data), excelize.Options{
+		UnzipSizeLimit:    64 << 20,
+		UnzipXMLSizeLimit: 32 << 20,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("解析 Excel 文件失败: %w", err)
 	}
 	defer f.Close()
 
-	totalRows := 0
 	for _, name := range f.GetSheetList() {
-		rows, err := f.GetRows(name)
-		if err != nil || len(rows) == 0 {
+		rowsIter, err := f.Rows(name)
+		if err != nil {
 			continue
 		}
-		totalRows += len(rows)
-		if totalRows > 10000 {
-			return nil, errors.New("单次导入最多支持 10,000 行记录")
+		var rows [][]string
+		for rowsIter.Next() {
+			cols, colErr := rowsIter.Columns()
+			if colErr != nil {
+				_ = rowsIter.Close()
+				return nil, fmt.Errorf("读取工作表 %s 失败: %w", name, colErr)
+			}
+			if len(cols) > maxImportColsPerRow {
+				_ = rowsIter.Close()
+				return nil, fmt.Errorf("单行列数不能超过 %d 列", maxImportColsPerRow)
+			}
+			totalRows++
+			totalCells += len(cols)
+			if totalRows > maxImportRows {
+				_ = rowsIter.Close()
+				return nil, errors.New("单次导入最多支持 10,000 行记录")
+			}
+			if totalCells > maxImportCells {
+				_ = rowsIter.Close()
+				return nil, errors.New("导入数据单元格数量超过安全上限")
+			}
+			rows = append(rows, cols)
 		}
-		sheets[name] = rows
+		if rowErr := rowsIter.Error(); rowErr != nil {
+			_ = rowsIter.Close()
+			return nil, fmt.Errorf("读取工作表 %s 失败: %w", name, rowErr)
+		}
+		_ = rowsIter.Close()
+		if len(rows) > 0 {
+			sheets = append(sheets, parsedSheet{Name: name, Rows: rows})
+		}
 	}
 	return sheets, nil
 }
@@ -147,6 +199,74 @@ func (s *EnterpriseService) ensureEnterpriseByName(user *model.User, name, credi
 	return created, true, nil
 }
 
+func (s *EnterpriseService) upsertImportedEnterprise(user *model.User, in EnterpriseInput) (bool, error) {
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		return false, errors.New("企业名称为空")
+	}
+	var existing model.Enterprise
+	if err := s.db.Where("name = ?", name).First(&existing).Error; err == nil {
+		changed := false
+		fill := func(dst *string, val string) {
+			if strings.TrimSpace(*dst) == "" && strings.TrimSpace(val) != "" {
+				*dst = strings.TrimSpace(val)
+				changed = true
+			}
+		}
+		fill(&existing.CreditCode, in.CreditCode)
+		fill(&existing.LegalPerson, in.LegalPerson)
+		fill(&existing.RegCapital, in.RegCapital)
+		fill(&existing.Status, in.Status)
+		fill(&existing.Industry, in.Industry)
+		fill(&existing.Region, in.Region)
+		fill(&existing.Website, in.Website)
+		fill(&existing.Tags, in.Tags)
+		fill(&existing.Notes, in.Notes)
+		if changed {
+			if err := s.db.Save(&existing).Error; err != nil {
+				return false, err
+			}
+		}
+		return false, nil
+	}
+	if _, err := s.CreateEnterprise(user, in); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func classifyImportSheet(sheetName string, hdr map[string]int) string {
+	lowerSheet := strings.ToLower(sheetName)
+	isRelationSheet := (hasHeaderAlias(hdr, "母公司", "parent_name", "parent", "关联企业", "被投资企业", "投资企业", "子公司", "child_name", "控股企业") ||
+		strings.Contains(lowerSheet, "关系") || strings.Contains(lowerSheet, "投资") || strings.Contains(lowerSheet, "控股") || strings.Contains(lowerSheet, "分支")) &&
+		hasHeaderAlias(hdr, "子公司", "child_name", "child", "被投资企业", "关联企业", "投资企业", "控股企业")
+	if isRelationSheet {
+		return "relation"
+	}
+	if hasHeaderAlias(hdr, "域名", "domain", "备案号", "网站备案/许可证号", "service_license", "main_license") ||
+		strings.Contains(lowerSheet, "icp") || strings.Contains(lowerSheet, "备案") {
+		return "icp"
+	}
+	if hasHeaderAlias(hdr, "企业名称", "公司名称", "name", "统一社会信用代码", "credit_code", "法定代表人") ||
+		strings.Contains(lowerSheet, "企业") {
+		return "enterprise"
+	}
+	return ""
+}
+
+func sheetKindOrder(kind string) int {
+	switch kind {
+	case "enterprise":
+		return 0
+	case "relation":
+		return 1
+	case "icp":
+		return 2
+	default:
+		return 3
+	}
+}
+
 func (s *EnterpriseService) ImportSpreadsheet(user *model.User, filename string, data []byte) (*EnterpriseImportResult, error) {
 	sheets, err := parseSpreadsheetRows(filename, data)
 	if err != nil {
@@ -156,29 +276,39 @@ func (s *EnterpriseService) ImportSpreadsheet(user *model.User, filename string,
 		return nil, errors.New("上传文件中未读取到有效工作表数据")
 	}
 
+	type classifiedSheet struct {
+		sheet parsedSheet
+		hdr   map[string]int
+		kind  string
+	}
+	var ordered []classifiedSheet
+	for _, sh := range sheets {
+		if len(sh.Rows) < 2 {
+			continue
+		}
+		hdr := buildHeaderIndex(sh.Rows[0])
+		kind := classifyImportSheet(sh.Name, hdr)
+		if kind == "" {
+			continue
+		}
+		ordered = append(ordered, classifiedSheet{sheet: sh, hdr: hdr, kind: kind})
+	}
+	sort.SliceStable(ordered, func(i, j int) bool {
+		return sheetKindOrder(ordered[i].kind) < sheetKindOrder(ordered[j].kind)
+	})
+
 	res := &EnterpriseImportResult{}
 
-	for sheetName, rows := range sheets {
-		if len(rows) < 2 {
-			continue
-		}
-		hdr := buildHeaderIndex(rows[0])
+	for _, item := range ordered {
+		sheetName := item.sheet.Name
+		rows := item.sheet.Rows
+		hdr := item.hdr
 		lowerSheet := strings.ToLower(sheetName)
-
-		isRelationSheet := hasHeaderAlias(hdr, "母公司", "parent_name", "parent", "关联企业", "被投资企业", "投资企业", "子公司", "child_name", "控股企业") ||
-			strings.Contains(lowerSheet, "关系") || strings.Contains(lowerSheet, "投资") || strings.Contains(lowerSheet, "控股") || strings.Contains(lowerSheet, "分支")
-		isICPSheet := hasHeaderAlias(hdr, "域名", "domain", "备案号", "网站备案/许可证号", "service_license", "main_license") ||
-			strings.Contains(lowerSheet, "icp") || strings.Contains(lowerSheet, "备案")
-		isEnterpriseSheet := hasHeaderAlias(hdr, "企业名称", "公司名称", "name", "统一社会信用代码", "credit_code", "法定代表人") ||
-			strings.Contains(lowerSheet, "企业")
-
-		if !isRelationSheet && !isICPSheet && !isEnterpriseSheet {
-			continue
-		}
 		res.SheetsProcessed = append(res.SheetsProcessed, sheetName)
 
 		for _, row := range rows[1:] {
-			if isRelationSheet && hasHeaderAlias(hdr, "子公司", "child_name", "被投资企业", "关联企业", "投资企业", "控股企业") {
+			switch item.kind {
+			case "relation":
 				parentName := cellByAliases(row, hdr, "母公司", "parent_name", "parent", "主体企业", "关联来源")
 				childName := cellByAliases(row, hdr, "子公司", "child_name", "child", "被投资企业", "控股企业", "关联企业", "企业名称")
 				if parentName == "" || childName == "" {
@@ -211,10 +341,8 @@ func (s *EnterpriseService) ImportSpreadsheet(user *model.User, filename string,
 				} else {
 					res.Skipped++
 				}
-				continue
-			}
 
-			if isICPSheet {
+			case "icp":
 				dom := cellByAliases(row, hdr, "域名", "domain", "网址", "domainname")
 				if dom == "" {
 					res.Skipped++
@@ -243,16 +371,14 @@ func (s *EnterpriseService) ImportSpreadsheet(user *model.User, filename string,
 				if isNew {
 					res.ICPCreated++
 				}
-				continue
-			}
 
-			if isEnterpriseSheet {
+			case "enterprise":
 				name := cellByAliases(row, hdr, "企业名称", "公司名称", "name")
 				if name == "" {
 					res.Skipped++
 					continue
 				}
-				_, err := s.CreateEnterprise(user, EnterpriseInput{
+				created, err := s.upsertImportedEnterprise(user, EnterpriseInput{
 					Name:        name,
 					CreditCode:  cellByAliases(row, hdr, "统一社会信用代码", "信用代码", "credit_code"),
 					LegalPerson: cellByAliases(row, hdr, "法定代表人", "法人", "legal_person"),
@@ -267,7 +393,7 @@ func (s *EnterpriseService) ImportSpreadsheet(user *model.User, filename string,
 				})
 				if err != nil {
 					res.Skipped++
-				} else {
+				} else if created {
 					res.EnterprisesCreated++
 				}
 			}

@@ -1,7 +1,15 @@
 package service
 
 import (
+	"bytes"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"sort"
+	"strings"
 	"testing"
+
+	"github.com/xuri/excelize/v2"
 )
 
 func TestPlanNextUpstreamPage(t *testing.T) {
@@ -109,10 +117,130 @@ func TestBuildImportTemplateXLSXRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseSpreadsheetRows failed: %v", err)
 	}
+	found := map[string]int{}
+	for _, sh := range sheets {
+		found[sh.Name] = len(sh.Rows)
+	}
 	for _, name := range []string{"企业清单", "股权关系", "ICP备案"} {
-		rows, ok := sheets[name]
-		if !ok || len(rows) < 2 {
+		if found[name] < 2 {
 			t.Fatalf("missing or empty template sheet %q", name)
 		}
 	}
+}
+
+func TestImportSheetOrderingAndRowCap(t *testing.T) {
+	// 1. Verify reversed workbook sorts enterprise -> relation -> icp deterministically
+	f := excelize.NewFile()
+	_ = f.SetSheetName("Sheet1", "ICP备案")
+	_ = f.SetSheetRow("ICP备案", "A1", &[]string{"主办单位", "域名", "网站备案/许可证号"})
+	_ = f.SetSheetRow("ICP备案", "A2", &[]string{"总公司", "example.com", "京ICP备1号"})
+	_, _ = f.NewSheet("股权关系")
+	_ = f.SetSheetRow("股权关系", "A1", &[]string{"母公司", "子公司", "持股比例"})
+	_ = f.SetSheetRow("股权关系", "A2", &[]string{"总公司", "子公司", "100%"})
+	_, _ = f.NewSheet("企业清单")
+	_ = f.SetSheetRow("企业清单", "A1", &[]string{"企业名称", "统一社会信用代码"})
+	_ = f.SetSheetRow("企业清单", "A2", &[]string{"总公司", "911100001"})
+	buf, err := f.WriteToBuffer()
+	_ = f.Close()
+	if err != nil {
+		t.Fatalf("WriteToBuffer failed: %v", err)
+	}
+
+	sheets, err := parseSpreadsheetRows("reversed.xlsx", buf.Bytes())
+	if err != nil {
+		t.Fatalf("parseSpreadsheetRows failed: %v", err)
+	}
+	type item struct {
+		name  string
+		order int
+	}
+	var classified []item
+	for _, sh := range sheets {
+		kind := classifyImportSheet(sh.Name, buildHeaderIndex(sh.Rows[0]))
+		classified = append(classified, item{name: sh.Name, order: sheetKindOrder(kind)})
+	}
+	sort.SliceStable(classified, func(i, j int) bool {
+		return classified[i].order < classified[j].order
+	})
+	wantOrder := []string{"企业清单", "股权关系", "ICP备案"}
+	for i, w := range wantOrder {
+		if classified[i].name != w {
+			t.Fatalf("unexpected sheet priority order: %+v", classified)
+		}
+	}
+
+	// 2. Verify CSV exceeding maxImportRows is rejected during streaming read
+	var csvBuf bytes.Buffer
+	csvBuf.WriteString("企业名称\n")
+	for i := 0; i < maxImportRows; i++ {
+		csvBuf.WriteString("公司A\n")
+	}
+	if _, err := parseSpreadsheetRows("too_many.csv", csvBuf.Bytes()); err == nil || !strings.Contains(err.Error(), "10,000") {
+		t.Fatalf("expected row cap error for >10000 rows, got %v", err)
+	}
+}
+
+func TestICPRedirectGuardBlocksCrossOriginTokenLeak(t *testing.T) {
+	var leakedHeader string
+	targetSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		leakedHeader = r.Header.Get("X-API-Key")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"data":[]}`))
+	}))
+	defer targetSrv.Close()
+
+	redirectSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/same" {
+			http.Redirect(w, r, "/final", http.StatusFound)
+			return
+		}
+		if r.URL.Path == "/final" {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"data":[]}`))
+			return
+		}
+		http.Redirect(w, r, targetSrv.URL+"/steal", http.StatusFound)
+	}))
+	defer redirectSrv.Close()
+
+	origURL, _ := url.Parse(redirectSrv.URL)
+
+	// 1. Cross-origin redirect with configured token must be rejected and header never sent to targetSrv
+	client := &http.Client{
+		CheckRedirect: wrapICPRedirectGuard(nil, origURL, "X-API-Key", "secret-icp-token"),
+	}
+	req, _ := http.NewRequest(http.MethodGet, redirectSrv.URL+"/cross", nil)
+	req.Header.Set("X-API-Key", "secret-icp-token")
+	resp, err := client.Do(req)
+	if err == nil {
+		_ = resp.Body.Close()
+		t.Fatal("expected cross-origin redirect with token to fail")
+	}
+	if leakedHeader != "" {
+		t.Fatalf("expected X-API-Key not leaked to target server, got %q", leakedHeader)
+	}
+
+	// 2. Cross-origin redirect without token strips sensitive headers cleanly
+	clientNoTok := &http.Client{
+		CheckRedirect: wrapICPRedirectGuard(nil, origURL, "X-API-Key", ""),
+	}
+	req2, _ := http.NewRequest(http.MethodGet, redirectSrv.URL+"/cross", nil)
+	req2.Header.Set("X-API-Key", "stale-val")
+	resp2, err := clientNoTok.Do(req2)
+	if err != nil {
+		t.Fatalf("expected tokenless redirect to succeed after stripping header, got %v", err)
+	}
+	_ = resp2.Body.Close()
+	if leakedHeader != "" {
+		t.Fatalf("expected X-API-Key stripped on cross-origin redirect, got %q", leakedHeader)
+	}
+
+	// 3. Same-origin redirect succeeds with token intact
+	req3, _ := http.NewRequest(http.MethodGet, redirectSrv.URL+"/same", nil)
+	req3.Header.Set("X-API-Key", "secret-icp-token")
+	resp3, err := client.Do(req3)
+	if err != nil {
+		t.Fatalf("expected same-origin redirect to succeed, got %v", err)
+	}
+	_ = resp3.Body.Close()
 }

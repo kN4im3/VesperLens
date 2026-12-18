@@ -19,11 +19,14 @@ import (
 	"gorm.io/gorm"
 )
 
+const enterpriseRelationLockKey int64 = 0x4359424552454E54
+
 type EnterpriseService struct {
 	db          *gorm.DB
 	registry    *provider.Registry
 	providerSvc *ProviderService
 	searchSvc   *SearchService
+	relMu       sync.Mutex
 }
 
 func NewEnterpriseService(db *gorm.DB, reg *provider.Registry, providerSvc *ProviderService, searchSvc *SearchService) *EnterpriseService {
@@ -313,13 +316,15 @@ func (s *EnterpriseService) DeleteEnterprise(id uint) error {
 	})
 }
 
-func (s *EnterpriseService) wouldCreateCycle(parentID, childID uint) bool {
+func (s *EnterpriseService) wouldCreateCycleTx(tx *gorm.DB, parentID, childID uint) (bool, error) {
 	if parentID == childID {
-		return true
+		return true, nil
 	}
 	// Check if parentID is reachable starting from childID
 	var all []model.EnterpriseRelation
-	_ = s.db.Select("parent_id, child_id").Find(&all).Error
+	if err := tx.Select("parent_id, child_id").Find(&all).Error; err != nil {
+		return false, err
+	}
 	adj := make(map[uint][]uint)
 	for _, r := range all {
 		adj[r.ParentID] = append(adj[r.ParentID], r.ChildID)
@@ -331,7 +336,7 @@ func (s *EnterpriseService) wouldCreateCycle(parentID, childID uint) bool {
 		queue = queue[1:]
 		for _, nxt := range adj[cur] {
 			if nxt == parentID {
-				return true
+				return true, nil
 			}
 			if !visited[nxt] {
 				visited[nxt] = true
@@ -339,7 +344,7 @@ func (s *EnterpriseService) wouldCreateCycle(parentID, childID uint) bool {
 			}
 		}
 	}
-	return false
+	return false, nil
 }
 
 func (s *EnterpriseService) CreateRelation(parentID, childID uint, relType string, holdingRatio float64, investAmount, notes, source string) (*model.EnterpriseRelation, error) {
@@ -348,16 +353,6 @@ func (s *EnterpriseService) CreateRelation(parentID, childID uint, relType strin
 	}
 	if parentID == childID {
 		return nil, errors.New("不能将企业自身设为子公司")
-	}
-	var p, c model.Enterprise
-	if err := s.db.First(&p, parentID).Error; err != nil {
-		return nil, errors.New("母公司不存在")
-	}
-	if err := s.db.First(&c, childID).Error; err != nil {
-		return nil, errors.New("子公司不存在")
-	}
-	if s.wouldCreateCycle(parentID, childID) {
-		return nil, errors.New("该股权关联会形成环形持股闭环，请检查上下游方向")
 	}
 
 	relType = strings.ToLower(strings.TrimSpace(relType))
@@ -374,32 +369,64 @@ func (s *EnterpriseService) CreateRelation(parentID, childID uint, relType strin
 		source = "manual"
 	}
 
-	var existing model.EnterpriseRelation
-	if err := s.db.Where("parent_id = ? AND child_id = ?", parentID, childID).First(&existing).Error; err == nil {
-		existing.RelationType = relType
-		existing.HoldingRatio = holdingRatio
-		existing.InvestAmount = strings.TrimSpace(investAmount)
-		existing.Notes = strings.TrimSpace(notes)
-		if err := s.db.Save(&existing).Error; err != nil {
-			return nil, err
-		}
-		return &existing, nil
-	}
+	s.relMu.Lock()
+	defer s.relMu.Unlock()
 
-	rel := &model.EnterpriseRelation{
-		ParentID:     parentID,
-		ChildID:      childID,
-		RelationType: relType,
-		HoldingRatio: holdingRatio,
-		InvestAmount: strings.TrimSpace(investAmount),
-		Depth:        1,
-		Source:       source,
-		Notes:        strings.TrimSpace(notes),
-	}
-	if err := s.db.Create(rel).Error; err != nil {
+	var resultRel *model.EnterpriseRelation
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if tx.Dialector.Name() == "postgres" {
+			if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", enterpriseRelationLockKey).Error; err != nil {
+				return err
+			}
+		}
+
+		var p, c model.Enterprise
+		if err := tx.First(&p, parentID).Error; err != nil {
+			return errors.New("母公司不存在")
+		}
+		if err := tx.First(&c, childID).Error; err != nil {
+			return errors.New("子公司不存在")
+		}
+		hasCycle, err := s.wouldCreateCycleTx(tx, parentID, childID)
+		if err != nil {
+			return err
+		}
+		if hasCycle {
+			return errors.New("该股权关联会形成环形持股闭环，请检查上下游方向")
+		}
+
+		var existing model.EnterpriseRelation
+		if err := tx.Where("parent_id = ? AND child_id = ?", parentID, childID).First(&existing).Error; err == nil {
+			existing.RelationType = relType
+			existing.HoldingRatio = holdingRatio
+			existing.InvestAmount = strings.TrimSpace(investAmount)
+			existing.Notes = strings.TrimSpace(notes)
+			if err := tx.Save(&existing).Error; err != nil {
+				return err
+			}
+			resultRel = &existing
+			return nil
+		}
+
+		rel := &model.EnterpriseRelation{
+			ParentID:     parentID,
+			ChildID:      childID,
+			RelationType: relType,
+			HoldingRatio: holdingRatio,
+			InvestAmount: strings.TrimSpace(investAmount),
+			Depth:        1,
+			Source:       source,
+			Notes:        strings.TrimSpace(notes),
+		}
+		if err := tx.Create(rel).Error; err != nil {
+			return err
+		}
+		resultRel = rel
+		return nil
+	}); err != nil {
 		return nil, err
 	}
-	return rel, nil
+	return resultRel, nil
 }
 
 func (s *EnterpriseService) DeleteRelation(relID uint) error {
@@ -783,6 +810,9 @@ func (s *EnterpriseService) LookupICP(ctx context.Context, user *model.User, key
 						})
 					}
 					mu.Lock()
+					if res.PartialError != "" {
+						warnings = append(warnings, fmt.Sprintf("%s: %s", eng, res.PartialError))
+					}
 					collected = append(collected, found...)
 					mu.Unlock()
 				}(pName, q)
@@ -829,6 +859,54 @@ func (s *EnterpriseService) LookupICP(ctx context.Context, user *model.User, key
 	}, nil
 }
 
+func effectivePort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		return "443"
+	case "http":
+		return "80"
+	default:
+		return ""
+	}
+}
+
+func sameOriginURL(a, b *url.URL) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	return strings.EqualFold(a.Scheme, b.Scheme) &&
+		strings.EqualFold(strings.TrimSuffix(a.Hostname(), "."), strings.TrimSuffix(b.Hostname(), ".")) &&
+		effectivePort(a) == effectivePort(b)
+}
+
+func wrapICPRedirectGuard(
+	baseCheck func(*http.Request, []*http.Request) error,
+	origURL *url.URL,
+	headerName, token string,
+) func(*http.Request, []*http.Request) error {
+	return func(req *http.Request, via []*http.Request) error {
+		if baseCheck != nil {
+			if err := baseCheck(req, via); err != nil {
+				return err
+			}
+		}
+		if !sameOriginURL(origURL, req.URL) {
+			if headerName != "" {
+				req.Header.Del(headerName)
+			}
+			req.Header.Del("Authorization")
+			req.Header.Del("Cookie")
+			if token != "" {
+				return errors.New("外部 ICP 接口不允许携带凭证进行跨域或协议降级重定向")
+			}
+		}
+		return nil
+	}
+}
+
 func (s *EnterpriseService) lookupExternalICPAPI(ctx context.Context, keyword string) ([]ICPRecordInput, error) {
 	urlTpl, headerName, token, proxyURL := s.providerSvc.GetICPAPIConfig()
 	if urlTpl == "" {
@@ -848,7 +926,8 @@ func (s *EnterpriseService) lookupExternalICPAPI(ctx context.Context, keyword st
 	}
 
 	allowPrivate := AllowPrivateWebhooks()
-	if _, err := ValidateExternalURL(targetURL, allowPrivate); err != nil {
+	parsedTarget, err := ValidateExternalURL(targetURL, allowPrivate)
+	if err != nil {
 		return nil, fmt.Errorf("外部 ICP 接口地址不合法: %w", err)
 	}
 
@@ -857,6 +936,7 @@ func (s *EnterpriseService) lookupExternalICPAPI(ctx context.Context, keyword st
 		return nil, err
 	}
 	defer client.CloseIdleConnections()
+	client.CheckRedirect = wrapICPRedirectGuard(client.CheckRedirect, parsedTarget, headerName, token)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
 	if err != nil {
@@ -1122,12 +1202,13 @@ func (s *EnterpriseService) AggregateAssets(ctx context.Context, user *model.Use
 	}
 
 	var (
-		wg         sync.WaitGroup
-		mu         sync.Mutex
-		sem        = make(chan struct{}, 3)
-		results    []*provider.ProviderSearchResult
-		warnings   []string
-		cachedHits int
+		wg                sync.WaitGroup
+		mu                sync.Mutex
+		sem               = make(chan struct{}, 3)
+		results           []*provider.ProviderSearchResult
+		warnings          []string
+		cachedHits        int
+		succeededRequests int
 	)
 
 	for _, pName := range activeProvs {
@@ -1173,6 +1254,10 @@ func (s *EnterpriseService) AggregateAssets(ctx context.Context, user *model.Use
 					warnings = append(warnings, fmt.Sprintf("[%s] %v", eng, err))
 					return
 				}
+				succeededRequests++
+				if poolRes.PartialError != "" {
+					warnings = append(warnings, fmt.Sprintf("[%s] %s", eng, poolRes.PartialError))
+				}
 				if poolRes.FromCache {
 					cachedHits++
 				}
@@ -1181,6 +1266,14 @@ func (s *EnterpriseService) AggregateAssets(ctx context.Context, user *model.Use
 		}
 	}
 	wg.Wait()
+
+	if succeededRequests == 0 {
+		msg := "所有测绘引擎请求均失败，已保留原有企业聚合资产快照"
+		if len(warnings) > 0 {
+			msg = strings.Join(warnings, "；")
+		}
+		return nil, errors.New(msg)
+	}
 
 	merged := provider.MergeAndDeduplicate(results)
 	facets := provider.ComputeFacets(merged)

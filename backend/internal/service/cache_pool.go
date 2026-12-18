@@ -42,12 +42,13 @@ type PoolFetchOptions struct {
 }
 
 type PoolFetchResult struct {
-	Result      *provider.ProviderSearchResult
-	FromCache   bool
-	CachedAt    *time.Time
-	CachedCount int
-	FetchedNew  int
-	CachedUsed  int
+	Result       *provider.ProviderSearchResult
+	FromCache    bool
+	CachedAt     *time.Time
+	CachedCount  int
+	FetchedNew   int
+	CachedUsed   int
+	PartialError string
 }
 
 func buildPoolKey(providerName, query, subType string, latest bool) string {
@@ -103,6 +104,13 @@ func planNextUpstreamPage(curOffset, needEnd, maxPageSize int) (int, int) {
 func (s *SearchService) getPoolLock(poolKey string) *sync.Mutex {
 	val, _ := s.poolLocks.LoadOrStore(poolKey, &sync.Mutex{})
 	return val.(*sync.Mutex)
+}
+
+func (s *SearchService) invalidateQueryCaches(providerName, query string) {
+	if s.db == nil {
+		return
+	}
+	_ = s.db.Where("provider = ? AND query = ?", providerName, query).Delete(&model.QueryCache{}).Error
 }
 
 func (s *SearchService) loadPool(poolKey string) (*cachedPoolPayload, bool) {
@@ -313,6 +321,10 @@ func (s *SearchService) FetchPoolSlice(ctx context.Context, opts PoolFetchOption
 		now := time.Now()
 		res.CachedAt = &now
 		res.FetchedNew = len(res.Assets)
+		if opts.ForceRefresh && cacheEnabled {
+			s.invalidateQueryCaches(opts.ProviderName, opts.Query)
+			existingPoolLen = 0
+		}
 		res.CachedCount = existingPoolLen
 		if cacheEnabled {
 			s.setCache(pageCacheKey, opts.ProviderName, opts.Query, res, cacheTTL)
@@ -337,6 +349,8 @@ func (s *SearchService) FetchPoolSlice(ctx context.Context, opts PoolFetchOption
 	}
 	initialCachedLen := len(pool.Assets)
 	fetchedThisCall := 0
+	upstreamSucceeded := false
+	var partialErr string
 	var lastDuration int64
 	var lastKeyLabel string
 
@@ -351,6 +365,7 @@ func (s *SearchService) FetchPoolSlice(ctx context.Context, opts PoolFetchOption
 		if opts.CheckDailyLimit {
 			if err := s.CheckUserDailyLimit(opts.User); err != nil {
 				if len(pool.Assets) > opts.Offset {
+					partialErr = err.Error()
 					break
 				}
 				return nil, err
@@ -373,12 +388,13 @@ func (s *SearchService) FetchPoolSlice(ctx context.Context, opts PoolFetchOption
 		})
 		if err != nil {
 			if len(pool.Assets) > opts.Offset {
-				// Return partial results already gathered rather than discarding progress
+				partialErr = err.Error()
 				break
 			}
 			return nil, err
 		}
 
+		upstreamSucceeded = true
 		lastDuration += res.DurationMs
 		if keyLabel != "" {
 			lastKeyLabel = keyLabel
@@ -407,6 +423,9 @@ func (s *SearchService) FetchPoolSlice(ctx context.Context, opts PoolFetchOption
 			select {
 			case <-ctx.Done():
 				pool.Exhausted = false
+				if ctx.Err() != nil {
+					partialErr = ctx.Err().Error()
+				}
 				goto doneLoop
 			case <-time.After(opts.PageDelay):
 			}
@@ -414,11 +433,14 @@ func (s *SearchService) FetchPoolSlice(ctx context.Context, opts PoolFetchOption
 	}
 
 doneLoop:
-	if fetchedThisCall > 0 {
-		if initialCachedLen == 0 || opts.ForceRefresh || pool.CachedAt.IsZero() {
-			pool.CachedAt = time.Now()
+	if cacheEnabled {
+		if opts.ForceRefresh && upstreamSucceeded {
+			s.invalidateQueryCaches(opts.ProviderName, opts.Query)
 		}
-		if cacheEnabled {
+		if fetchedThisCall > 0 || (opts.ForceRefresh && upstreamSucceeded) {
+			if initialCachedLen == 0 || opts.ForceRefresh || pool.CachedAt.IsZero() {
+				pool.CachedAt = time.Now()
+			}
 			s.savePool(poolKey, opts.ProviderName, opts.Query, pool, cacheTTL)
 		}
 	}
@@ -467,10 +489,11 @@ doneLoop:
 			CachedCount: len(pool.Assets),
 			FetchedNew:  fetchedThisCall,
 		},
-		FromCache:   fromCache,
-		CachedAt:    cachedAtPtr,
-		CachedCount: len(pool.Assets),
-		FetchedNew:  fetchedThisCall,
-		CachedUsed:  cachedReused,
+		FromCache:    fromCache,
+		CachedAt:     cachedAtPtr,
+		CachedCount:  len(pool.Assets),
+		FetchedNew:   fetchedThisCall,
+		CachedUsed:   cachedReused,
+		PartialError: partialErr,
 	}, nil
 }

@@ -239,6 +239,9 @@ func (s *ExportTaskService) runTask(taskID uint, spec exportJobSpec) {
 				warnings = append(warnings, fmt.Sprintf("%s: %v", pName, err))
 				continue
 			}
+			if poolRes.PartialError != "" {
+				warnings = append(warnings, fmt.Sprintf("%s: 拉取中途中断 (%s)", pName, poolRes.PartialError))
+			}
 			totalCachedReused += poolRes.CachedUsed
 			totalNewlyFetched += poolRes.FetchedNew
 			if len(poolRes.Result.Assets) > 0 {
