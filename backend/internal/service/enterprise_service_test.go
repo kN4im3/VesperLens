@@ -30,17 +30,42 @@ func TestICPLicenseAndDomainHelpers(t *testing.T) {
 		}
 	}
 
-	validDomains := []string{"example.com", "sub.a.co.cn", "www.baidu.com"}
+	validDomains := []string{
+		"example.com",
+		"sub.a.co.cn",
+		"www.baidu.com",
+		"例子.中国",
+		"测试.com",
+		"xn--fsqu00a.xn--fiqs8s",
+	}
 	for _, d := range validDomains {
 		if !isValidDomainName(d) {
 			t.Errorf("expected isValidDomainName(%q) = true", d)
 		}
 	}
-	invalidDomains := []string{"", "1.2.3.4", "::1", "[::1]", "localhost", "not a domain"}
+	invalidDomains := []string{
+		"",
+		"1.2.3.4",
+		"::1",
+		"[::1]",
+		"localhost",
+		"沪b1.b2-20120004",
+		"-bad.com",
+		"bad-.com",
+		"not a domain",
+		"a..b.com",
+	}
 	for _, d := range invalidDomains {
 		if isValidDomainName(d) {
 			t.Errorf("expected isValidDomainName(%q) = false", d)
 		}
+	}
+
+	// Matching a suffixed license without asset ICP metadata may infer the suffix-free main license,
+	// but must never invent a site-specific service license.
+	gotMain, gotSvc := applyMatchedLicenseFallback("京ICP备030173号-1", "", "")
+	if gotMain != "京ICP备030173号" || gotSvc != "" {
+		t.Errorf("applyMatchedLicenseFallback = (%q, %q), want (%q, %q)", gotMain, gotSvc, "京ICP备030173号", "")
 	}
 }
 
@@ -94,16 +119,52 @@ func TestBuildICPLookupQuery(t *testing.T) {
 			forbidden: []string{"org="},
 		},
 		{
+			engine:    "quake",
+			keyword:   "例子.中国",
+			want:      `domain:"例子.中国"`,
+			forbidden: []string{"icp_keywords"},
+		},
+		{
+			engine:    "fofa",
+			keyword:   "例子.中国",
+			want:      `domain="例子.中国"`,
+			forbidden: []string{"body="},
+		},
+		{
 			engine:    "zoomeye",
 			keyword:   "京ICP备030173号-1",
 			want:      `icp="京ICP备030173号-1" || icp="京ICP备030173号" || http.body="京ICP备030173号"`,
 			forbidden: []string{"org="},
 		},
 		{
+			engine:    "quake",
+			keyword:   "例子.中国",
+			want:      `domain:"例子.中国"`,
+			forbidden: []string{"icp_keywords"},
+		},
+		{
+			engine:    "fofa",
+			keyword:   "例子.中国",
+			want:      `domain="例子.中国"`,
+			forbidden: []string{"body="},
+		},
+		{
 			engine:    "zoomeye",
 			keyword:   "example.com",
 			want:      `domain="example.com"`,
 			forbidden: []string{"http.body="},
+		},
+		{
+			engine:    "quake",
+			keyword:   "例子.中国",
+			want:      `domain:"例子.中国"`,
+			forbidden: []string{"icp_keywords"},
+		},
+		{
+			engine:    "fofa",
+			keyword:   "例子.中国",
+			want:      `domain="例子.中国"`,
+			forbidden: []string{"body="},
 		},
 		{
 			engine:    "zoomeye",

@@ -63,6 +63,22 @@ import {
 import { AssetDetailSheet } from '@/components/search/AssetDetailSheet'
 import { FacetSidebar } from '@/components/search/FacetSidebar'
 
+function formatLegacyReqForDisplay(req: SearchRequest): string {
+  if (req.provider_queries && Object.keys(req.provider_queries).length > 0) {
+    const parts: string[] = []
+    for (const p of req.providers) {
+      const q = req.provider_queries[p]?.trim()
+      if (q) {
+        parts.push(`${p}: ${q}`)
+      }
+    }
+    if (parts.length > 0) {
+      return parts.join(' | ')
+    }
+  }
+  return req.query?.trim() || ''
+}
+
 function buildFacetClause(
   provider: string,
   field: 'country' | 'port' | 'service' | 'component',
@@ -467,6 +483,7 @@ export function SearchPage() {
       setSelectedMap(new Map())
       setPage(1)
       setLastSearchReq(nextReq)
+      setSearchText(formatLegacyReqForDisplay(nextReq))
       searchMutation.mutate(nextReq)
       return
     }
@@ -504,9 +521,10 @@ export function SearchPage() {
     selectedProviders.length > 0
 
   const openFullExportModal = (fromResult = false) => {
-    if (fromResult && lastSearchReq) {
+    if ((fromResult || legacyMode) && lastSearchReq) {
       setExportTargetReq(lastSearchReq)
-      const valid = lastSearchReq.providers.filter(
+      const baseProvs = fromResult ? lastSearchReq.providers : selectedProviders
+      const valid = baseProvs.filter(
         (id): id is ProviderId =>
           (id === 'quake' || id === 'zoomeye' || id === 'fofa') && (!providersLoaded || enabledMap[id])
       )
@@ -556,8 +574,8 @@ export function SearchPage() {
   }
 
   const getBookmarkQueryValue = (): string => {
-    if (legacyMode && searchText.trim()) {
-      return searchText.trim()
+    if (legacyMode) {
+      return (lastSearchReq ? formatLegacyReqForDisplay(lastSearchReq) : '') || searchText.trim()
     }
     return JSON.stringify(cleanStructured(structuredForm))
   }

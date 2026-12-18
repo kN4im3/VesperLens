@@ -17,6 +17,7 @@ import (
 	"cyberlens/internal/model"
 	"cyberlens/internal/provider"
 
+	"golang.org/x/net/idna"
 	"gorm.io/gorm"
 )
 
@@ -818,7 +819,9 @@ type ICPLookupResponse struct {
 }
 
 var (
-	domainLikeRe     = regexp.MustCompile(`^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`)
+	domainLabelRe    = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+	asciiTLDRe       = regexp.MustCompile(`^[a-z]{2,63}$`)
+	punycodeTLDRe    = regexp.MustCompile(`^xn--[a-z0-9]{2,59}$`)
 	telecomLicenseRe = regexp.MustCompile(`^[\p{Han}][A-Za-z][12](?:\.[A-Za-z][12])?-\d{6,12}$`)
 	icpSuffixRe      = regexp.MustCompile(`-\d+$`)
 	icpTextExtractRe = regexp.MustCompile(`[\p{Han}]ICP[备证]\d{6,12}号(?:-\d+)?`)
@@ -843,13 +846,38 @@ func stripICPSuffix(lic string) string {
 }
 
 func isValidDomainName(d string) bool {
-	if d == "" || strings.HasPrefix(d, "[") {
+	if d == "" || strings.HasPrefix(d, "[") || strings.ContainsAny(d, " \t\r\n/\\:@") {
 		return false
 	}
 	if _, err := netip.ParseAddr(d); err == nil {
 		return false
 	}
-	return domainLikeRe.MatchString(d)
+	ascii, err := idna.Lookup.ToASCII(d)
+	if err != nil || ascii == "" || len(ascii) > 253 || !strings.Contains(ascii, ".") {
+		return false
+	}
+	if _, err := netip.ParseAddr(ascii); err == nil {
+		return false
+	}
+	ascii = strings.ToLower(ascii)
+	labels := strings.Split(ascii, ".")
+	if len(labels) < 2 {
+		return false
+	}
+	for _, lbl := range labels {
+		if !domainLabelRe.MatchString(lbl) {
+			return false
+		}
+	}
+	tld := labels[len(labels)-1]
+	return asciiTLDRe.MatchString(tld) || punycodeTLDRe.MatchString(tld)
+}
+
+func applyMatchedLicenseFallback(keyword, mainLic, svcLic string) (string, string) {
+	if isICPLicense(keyword) && mainLic == "" && svcLic == "" {
+		return stripICPSuffix(keyword), ""
+	}
+	return mainLic, svcLic
 }
 
 func buildICPLookupQuery(engine, keyword string) string {
@@ -1065,10 +1093,7 @@ func (s *EnterpriseService) LookupICP(ctx context.Context, user *model.User, key
 						if dom == "" {
 							continue
 						}
-						if isICPLicense(kw) && mainLic == "" && svcLic == "" {
-							mainLic = stripICPSuffix(kw)
-							svcLic = kw
-						}
+						mainLic, svcLic = applyMatchedLicenseFallback(kw, mainLic, svcLic)
 						found = append(found, ICPRecordInput{
 							CompanyName:    comp,
 							Domain:         dom,
