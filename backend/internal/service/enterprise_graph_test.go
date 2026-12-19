@@ -127,3 +127,25 @@ func TestClassifyImportSheetENScanHeaders(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveRelationEndpointsShareholderPriority(t *testing.T) {
+	// Explicit 企业名称 column on a shareholder sheet must take precedence over defaultRootName.
+	hdrExplicit := buildHeaderIndex([]string{"股东名称", "企业名称", "持股比例"})
+	p, c := resolveRelationEndpoints(true, []string{"大股东集团", "目标子公司", "60%"}, hdrExplicit, "默认主企业")
+	if p != "大股东集团" || c != "目标子公司" {
+		t.Fatalf("expected explicit target company, got parent=%q child=%q", p, c)
+	}
+
+	// Only fall back to defaultRootName when all explicit child columns are empty.
+	p, c = resolveRelationEndpoints(true, []string{"大股东集团", "", "60%"}, hdrExplicit, "默认主企业")
+	if p != "大股东集团" || c != "默认主企业" {
+		t.Fatalf("expected fallback to defaultRootName, got parent=%q child=%q", p, c)
+	}
+
+	// Non-shareholder investment sheet falls back parent to defaultRootName when omitted.
+	hdrInv := buildHeaderIndex([]string{"企业名称", "持股比例"})
+	p, c = resolveRelationEndpoints(false, []string{"子公司A", "100%"}, hdrInv, "默认主企业")
+	if p != "默认主企业" || c != "子公司A" {
+		t.Fatalf("expected investment sheet default parent, got parent=%q child=%q", p, c)
+	}
+}

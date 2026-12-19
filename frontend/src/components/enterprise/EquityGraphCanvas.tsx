@@ -258,6 +258,16 @@ export function EquityGraphCanvas({
   const [dragging, setDragging] = useState(false)
   const dragStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null)
   const didMoveRef = useRef(false)
+  const clickTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (clickTimerRef.current !== null) {
+        window.clearTimeout(clickTimerRef.current)
+        clickTimerRef.current = null
+      }
+    }
+  }, [])
 
   const layout = useMemo(() => computeLayout(graph), [graph])
 
@@ -299,10 +309,10 @@ export function EquityGraphCanvas({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return
+    didMoveRef.current = false
     const target = e.target as HTMLElement
     if (target.closest('[data-graph-node="true"]')) return
     setDragging(true)
-    didMoveRef.current = false
     dragStartRef.current = {
       x: e.clientX,
       y: e.clientY,
@@ -571,10 +581,22 @@ export function EquityGraphCanvas({
                     transform={`translate(${x}, ${y})`}
                     className="cursor-pointer"
                     onClick={() => {
-                      if (!didMoveRef.current) onSelectNode(node.id)
+                      if (didMoveRef.current) return
+                      if (clickTimerRef.current !== null) {
+                        window.clearTimeout(clickTimerRef.current)
+                      }
+                      const nodeId = node.id
+                      clickTimerRef.current = window.setTimeout(() => {
+                        clickTimerRef.current = null
+                        onSelectNode(nodeId)
+                      }, 220)
                     }}
                     onDoubleClick={(e) => {
                       e.stopPropagation()
+                      if (clickTimerRef.current !== null) {
+                        window.clearTimeout(clickTimerRef.current)
+                        clickTimerRef.current = null
+                      }
                       onSetRoot(node.id)
                     }}
                   >

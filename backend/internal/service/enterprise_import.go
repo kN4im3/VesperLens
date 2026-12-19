@@ -274,6 +274,23 @@ func sheetKindOrder(kind string) int {
 	}
 }
 
+func resolveRelationEndpoints(isShareholderSheet bool, row []string, hdr map[string]int, defaultRootName string) (parentName, childName string) {
+	if isShareholderSheet {
+		parentName = cellByAliases(row, hdr, "股东名称", "股东", "投资方", "母公司", "parent_name", "parent")
+		childName = cellByAliases(row, hdr, "主体企业", "关联来源", "来源", "from", "被投资企业", "子公司", "child_name", "child", "企业名称", "公司名称")
+		if childName == "" {
+			childName = defaultRootName
+		}
+	} else {
+		parentName = cellByAliases(row, hdr, "母公司", "parent_name", "parent", "主体企业", "关联来源", "来源", "from", "投资方")
+		childName = cellByAliases(row, hdr, "子公司", "child_name", "child", "被投资企业", "控股企业", "关联企业", "投资企业", "分支机构", "企业名称", "公司名称")
+		if parentName == "" {
+			parentName = defaultRootName
+		}
+	}
+	return strings.TrimSpace(parentName), strings.TrimSpace(childName)
+}
+
 func (s *EnterpriseService) ImportSpreadsheet(user *model.User, filename string, data []byte) (*EnterpriseImportResult, error) {
 	sheets, err := parseSpreadsheetRows(filename, data)
 	if err != nil {
@@ -318,25 +335,7 @@ func (s *EnterpriseService) ImportSpreadsheet(user *model.User, filename string,
 		for _, row := range rows[1:] {
 			switch item.kind {
 			case "relation":
-				var parentName, childName string
-				if isShareholderSheet {
-					parentName = cellByAliases(row, hdr, "股东名称", "股东", "投资方", "母公司", "parent_name", "parent")
-					childName = cellByAliases(row, hdr, "主体企业", "关联来源", "来源", "from", "被投资企业", "子公司", "child_name", "child")
-					if childName == "" {
-						childName = defaultRootName
-					}
-					if childName == "" {
-						childName = cellByAliases(row, hdr, "企业名称", "公司名称")
-					}
-				} else {
-					parentName = cellByAliases(row, hdr, "母公司", "parent_name", "parent", "主体企业", "关联来源", "来源", "from", "投资方")
-					childName = cellByAliases(row, hdr, "子公司", "child_name", "child", "被投资企业", "控股企业", "关联企业", "投资企业", "分支机构", "企业名称", "公司名称")
-					if parentName == "" {
-						parentName = defaultRootName
-					}
-				}
-				parentName = strings.TrimSpace(parentName)
-				childName = strings.TrimSpace(childName)
+				parentName, childName := resolveRelationEndpoints(isShareholderSheet, row, hdr, defaultRootName)
 				if parentName == "" || childName == "" || strings.EqualFold(parentName, childName) {
 					res.Skipped++
 					continue
