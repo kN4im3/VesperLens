@@ -3,14 +3,18 @@ import type {
   Asset,
   AuditLog,
   BatchSearchResponse,
+  ConfirmCluesResult,
   CreditLogsPage,
   CreditSummary,
   DashboardStats,
   Enterprise,
   EnterpriseAggregateResponse,
   EnterpriseAsset,
+  EnterpriseAssetsPage,
   EnterpriseDetail,
+  EnterpriseDiscoverResponse,
   EnterpriseImportResult,
+  EnterprisesPage,
   EquityGraphResponse,
   ExportTask,
   FaviconHashResult,
@@ -386,6 +390,14 @@ export const api = {
   // Enterprise Intelligence, Equity Relations, ICP Filing & Asset Aggregation
   listEnterprises: (q = '') =>
     request<Enterprise[]>(`/enterprises${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+  listEnterprisesPaged: (params: { q?: string; page: number; page_size: number }) => {
+    const qs = new URLSearchParams({
+      page: String(params.page),
+      page_size: String(params.page_size),
+    })
+    if (params.q) qs.set('q', params.q)
+    return request<EnterprisesPage>(`/enterprises?${qs.toString()}`)
+  },
   getEnterprise: (id: number) => request<EnterpriseDetail>(`/enterprises/${id}`),
   createEnterprise: (payload: Partial<Enterprise>) =>
     request<Enterprise>('/enterprises', { method: 'POST', body: JSON.stringify(payload) }),
@@ -441,6 +453,35 @@ export const api = {
     request<EnterpriseAsset[]>(
       `/enterprises/${enterpriseId}/assets${q ? `?q=${encodeURIComponent(q)}` : ''}`
     ),
+  listEnterpriseAssetsPaged: (
+    enterpriseId: number,
+    params: { q?: string; page: number; page_size: number }
+  ) => {
+    const qs = new URLSearchParams({
+      page: String(params.page),
+      page_size: String(params.page_size),
+    })
+    if (params.q) qs.set('q', params.q)
+    return request<EnterpriseAssetsPage>(`/enterprises/${enterpriseId}/assets?${qs.toString()}`)
+  },
+  discoverEnterpriseClues: (
+    enterpriseId: number,
+    payload: { providers?: string[]; force_live?: boolean }
+  ) =>
+    request<EnterpriseDiscoverResponse>(`/enterprises/${enterpriseId}/discover`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  confirmEnterpriseClues: (
+    enterpriseId: number,
+    payload: {
+      items: { name: string; relation_type: string; holding_ratio?: number; notes?: string }[]
+    }
+  ) =>
+    request<ConfirmCluesResult>(`/enterprises/${enterpriseId}/confirm-clues`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   exportEnterpriseAssets: (
     enterpriseId: number,
     format: 'xlsx' | 'csv' | 'json' | 'ip_port' | 'urls',

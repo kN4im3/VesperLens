@@ -24,6 +24,17 @@ func NewEnterpriseHandler(entSvc *service.EnterpriseService, authSvc *service.Au
 }
 
 func (h *EnterpriseHandler) List(c *gin.Context) {
+	if c.Query("page") != "" || c.Query("page_size") != "" {
+		page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+		pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+		res, err := h.entSvc.ListEnterprisesPaged(c.Query("q"), page, pageSize)
+		if err != nil {
+			Fail(c, http.StatusInternalServerError, "获取企业清单失败")
+			return
+		}
+		OK(c, res)
+		return
+	}
 	list, err := h.entSvc.ListEnterprises(c.Query("q"))
 	if err != nil {
 		Fail(c, http.StatusInternalServerError, "获取企业清单失败")
@@ -317,12 +328,62 @@ func (h *EnterpriseHandler) ListAssets(c *gin.Context) {
 		Fail(c, http.StatusBadRequest, "无效的企业 ID")
 		return
 	}
+	if c.Query("page") != "" || c.Query("page_size") != "" {
+		page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+		pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+		res, err := h.entSvc.ListEnterpriseAssetsPaged(uint(id), c.Query("q"), page, pageSize)
+		if err != nil {
+			Fail(c, http.StatusInternalServerError, "获取企业聚合资产失败")
+			return
+		}
+		OK(c, res)
+		return
+	}
 	list, err := h.entSvc.ListEnterpriseAssets(uint(id), c.Query("q"))
 	if err != nil {
 		Fail(c, http.StatusInternalServerError, "获取企业聚合资产失败")
 		return
 	}
 	OK(c, list)
+}
+
+func (h *EnterpriseHandler) DiscoverClues(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		Fail(c, http.StatusBadRequest, "无效的企业 ID")
+		return
+	}
+	var in service.DiscoverEnterpriseCluesInput
+	_ = c.ShouldBindJSON(&in)
+	user := middleware.CurrentUser(c)
+	res, err := h.entSvc.DiscoverEnterpriseClues(c.Request.Context(), user, uint(id), in)
+	if err != nil {
+		Fail(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	h.authSvc.RecordAudit(user, "enterprise.discover", res.EnterpriseName, fmt.Sprintf("测绘发现线索：ICP 新增 %d / 更新 %d，候选企业 %d 家", res.ICPInserted, res.ICPUpdated, len(res.Candidates)), c.ClientIP())
+	OK(c, res)
+}
+
+func (h *EnterpriseHandler) ConfirmClues(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		Fail(c, http.StatusBadRequest, "无效的企业 ID")
+		return
+	}
+	var in service.ConfirmCluesInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		Fail(c, http.StatusBadRequest, "线索确认参数格式错误")
+		return
+	}
+	user := middleware.CurrentUser(c)
+	res, err := h.entSvc.ConfirmEnterpriseClues(user, uint(id), in)
+	if err != nil {
+		Fail(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	h.authSvc.RecordAudit(user, "enterprise.clues.confirm", strconv.Itoa(id), fmt.Sprintf("确认入库企业 %d 家，关联 %d 条，跳过 %d 条", res.CreatedEnterprises, res.CreatedRelations, res.Skipped), c.ClientIP())
+	OK(c, res)
 }
 
 func (h *EnterpriseHandler) ExportAssets(c *gin.Context) {

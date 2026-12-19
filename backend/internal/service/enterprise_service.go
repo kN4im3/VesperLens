@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -99,18 +100,32 @@ type EquityGraphResponse struct {
 	Edges  []EquityGraphEdge `json:"edges"`
 }
 
-func (s *EnterpriseService) ListEnterprises(q string) ([]model.Enterprise, error) {
-	tx := s.db.Model(&model.Enterprise{}).Order("updated_at desc, id desc")
+type EnterprisesPage struct {
+	Items    []model.Enterprise `json:"items"`
+	Total    int64              `json:"total"`
+	Page     int                `json:"page"`
+	PageSize int                `json:"page_size"`
+}
+
+type EnterpriseAssetsPage struct {
+	Items    []model.EnterpriseAsset `json:"items"`
+	Total    int64                   `json:"total"`
+	Page     int                     `json:"page"`
+	PageSize int                     `json:"page_size"`
+}
+
+func (s *EnterpriseService) buildEnterpriseFilterQuery(q string) *gorm.DB {
+	tx := s.db.Model(&model.Enterprise{})
 	if kw := strings.TrimSpace(q); kw != "" {
 		like := "%" + kw + "%"
 		tx = tx.Where("name ILIKE ? OR credit_code ILIKE ? OR legal_person ILIKE ? OR region ILIKE ? OR tags ILIKE ?", like, like, like, like, like)
 	}
-	list := make([]model.Enterprise, 0)
-	if err := tx.Find(&list).Error; err != nil {
-		return nil, err
-	}
+	return tx
+}
+
+func (s *EnterpriseService) populateEnterpriseCounts(list []model.Enterprise) {
 	if len(list) == 0 {
-		return list, nil
+		return
 	}
 
 	ids := make([]uint, 0, len(list))
@@ -160,7 +175,49 @@ func (s *EnterpriseService) ListEnterprises(q string) ([]model.Enterprise, error
 		list[i].ICPCount = icpMap[id]
 		list[i].AssetCount = assetMap[id]
 	}
+}
+
+func (s *EnterpriseService) ListEnterprises(q string) ([]model.Enterprise, error) {
+	list := make([]model.Enterprise, 0)
+	if err := s.buildEnterpriseFilterQuery(q).Order("updated_at desc, id desc").Find(&list).Error; err != nil {
+		return nil, err
+	}
+	s.populateEnterpriseCounts(list)
 	return list, nil
+}
+
+func (s *EnterpriseService) ListEnterprisesPaged(q string, page, pageSize int) (*EnterprisesPage, error) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+	if pageSize > 200 {
+		pageSize = 200
+	}
+	var total int64
+	if err := s.buildEnterpriseFilterQuery(q).Count(&total).Error; err != nil {
+		return nil, err
+	}
+	items := make([]model.Enterprise, 0)
+	offset := (page - 1) * pageSize
+	if total > 0 && int64(offset) < total {
+		if err := s.buildEnterpriseFilterQuery(q).
+			Order("updated_at desc, id desc").
+			Offset(offset).
+			Limit(pageSize).
+			Find(&items).Error; err != nil {
+			return nil, err
+		}
+		s.populateEnterpriseCounts(items)
+	}
+	return &EnterprisesPage{
+		Items:    items,
+		Total:    total,
+		Page:     page,
+		PageSize: pageSize,
+	}, nil
 }
 
 func (s *EnterpriseService) GetEnterprise(id uint) (*EnterpriseDetail, error) {
@@ -1675,14 +1732,451 @@ func (s *EnterpriseService) AggregateAssets(ctx context.Context, user *model.Use
 	}, nil
 }
 
-func (s *EnterpriseService) ListEnterpriseAssets(enterpriseID uint, q string) ([]model.EnterpriseAsset, error) {
-	tx := s.db.Where("enterprise_id = ?", enterpriseID).Order("id desc")
+func (s *EnterpriseService) buildEnterpriseAssetsQuery(enterpriseID uint, q string) *gorm.DB {
+	tx := s.db.Model(&model.EnterpriseAsset{}).Where("enterprise_id = ?", enterpriseID)
 	if kw := strings.TrimSpace(q); kw != "" {
 		like := "%" + kw + "%"
 		tx = tx.Where("ip ILIKE ? OR domain ILIKE ? OR title ILIKE ? OR product ILIKE ? OR matched_via ILIKE ? OR icp ILIKE ?", like, like, like, like, like, like)
 	}
+	return tx
+}
+
+func (s *EnterpriseService) ListEnterpriseAssets(enterpriseID uint, q string) ([]model.EnterpriseAsset, error) {
 	list := make([]model.EnterpriseAsset, 0)
-	return list, tx.Find(&list).Error
+	return list, s.buildEnterpriseAssetsQuery(enterpriseID, q).Order("id desc").Find(&list).Error
+}
+
+func (s *EnterpriseService) ListEnterpriseAssetsPaged(enterpriseID uint, q string, page, pageSize int) (*EnterpriseAssetsPage, error) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+	if pageSize > 200 {
+		pageSize = 200
+	}
+	var total int64
+	if err := s.buildEnterpriseAssetsQuery(enterpriseID, q).Count(&total).Error; err != nil {
+		return nil, err
+	}
+	items := make([]model.EnterpriseAsset, 0)
+	offset := (page - 1) * pageSize
+	if total > 0 && int64(offset) < total {
+		if err := s.buildEnterpriseAssetsQuery(enterpriseID, q).
+			Order("id desc").
+			Offset(offset).
+			Limit(pageSize).
+			Find(&items).Error; err != nil {
+			return nil, err
+		}
+	}
+	return &EnterpriseAssetsPage{
+		Items:    items,
+		Total:    total,
+		Page:     page,
+		PageSize: pageSize,
+	}, nil
+}
+
+// --- Cyberspace Enterprise Clue Discovery (Option A: existing engines only) ---
+
+type DiscoverEnterpriseCluesInput struct {
+	Providers []string `json:"providers"`
+	ForceLive bool     `json:"force_live"`
+}
+
+type EnterpriseClueCandidate struct {
+	Name                string   `json:"name"`
+	CompanyType         string   `json:"company_type"`
+	Domains             []string `json:"domains"`
+	MainLicenses        []string `json:"main_licenses"`
+	Evidence            string   `json:"evidence"`
+	AlreadyEnterpriseID *uint    `json:"already_enterprise_id,omitempty"`
+	AlreadyLinked       bool     `json:"already_linked"`
+}
+
+type EnterpriseDiscoverResponse struct {
+	EnterpriseID   uint                      `json:"enterprise_id"`
+	EnterpriseName string                    `json:"enterprise_name"`
+	ICPInserted    int                       `json:"icp_inserted"`
+	ICPUpdated     int                       `json:"icp_updated"`
+	ICPTotal       int                       `json:"icp_total"`
+	Candidates     []EnterpriseClueCandidate `json:"candidates"`
+	EngineReports  []ICPLookupEngineReport   `json:"engine_reports"`
+	Warnings       []string                  `json:"warnings"`
+}
+
+type ConfirmClueItem struct {
+	Name         string  `json:"name"`
+	RelationType string  `json:"relation_type"`
+	HoldingRatio float64 `json:"holding_ratio"`
+	Notes        string  `json:"notes"`
+}
+
+type ConfirmCluesInput struct {
+	Items []ConfirmClueItem `json:"items"`
+}
+
+type ConfirmCluesResult struct {
+	CreatedEnterprises int      `json:"created_enterprises"`
+	CreatedRelations   int      `json:"created_relations"`
+	Skipped            int      `json:"skipped"`
+	Warnings           []string `json:"warnings"`
+}
+
+func (s *EnterpriseService) DiscoverEnterpriseClues(ctx context.Context, user *model.User, enterpriseID uint, in DiscoverEnterpriseCluesInput) (*EnterpriseDiscoverResponse, error) {
+	started := time.Now()
+	var ent model.Enterprise
+	if err := s.db.First(&ent, enterpriseID).Error; err != nil {
+		return nil, errors.New("企业不存在")
+	}
+
+	activeProvs := s.searchSvc.resolveProviders(in.Providers)
+	if len(activeProvs) == 0 {
+		return nil, errors.New("请至少选择一个已启用的测绘引擎，或前往【测绘引擎】完成 API Key 配置")
+	}
+
+	lookupRes, lookupErr := s.LookupICP(ctx, user, ent.Name, "cyberspace", activeProvs, in.ForceLive)
+	engineReports := make([]ICPLookupEngineReport, 0)
+	warnings := make([]string, 0)
+	icpInserted := 0
+	icpUpdated := 0
+	var collectedICPs []model.ICPRecord
+
+	if lookupErr != nil {
+		warnings = append(warnings, "企业名反查 ICP: "+lookupErr.Error())
+	} else if lookupRes != nil {
+		icpInserted = lookupRes.Inserted
+		icpUpdated = lookupRes.Updated
+		if len(lookupRes.EngineReports) > 0 {
+			engineReports = append(engineReports, lookupRes.EngineReports...)
+		}
+		if len(lookupRes.Warnings) > 0 {
+			warnings = append(warnings, lookupRes.Warnings...)
+		}
+		collectedICPs = append(collectedICPs, lookupRes.Records...)
+	}
+
+	// Load enterprise's existing ICP records to gather up to 5 distinct main_license values
+	var entICPs []model.ICPRecord
+	_ = s.db.Where("enterprise_id = ? OR company_name = ?", ent.ID, ent.Name).
+		Order("updated_at desc, id desc").
+		Find(&entICPs).Error
+
+	seenLic := make(map[string]bool)
+	licenses := make([]string, 0, 5)
+	addLic := func(raw string) {
+		lic := strings.TrimSpace(raw)
+		if lic == "" || seenLic[lic] || len(licenses) >= 5 {
+			return
+		}
+		seenLic[lic] = true
+		licenses = append(licenses, lic)
+	}
+	for _, r := range entICPs {
+		addLic(r.MainLicense)
+	}
+	for _, r := range collectedICPs {
+		addLic(r.MainLicense)
+	}
+
+	type candAgg struct {
+		name        string
+		companyType string
+		domainSet   map[string]bool
+		domains     []string
+		licSet      map[string]bool
+		licenses    []string
+		evidences   []string
+		evidenceSet map[string]bool
+	}
+	candMap := make(map[string]*candAgg)
+	selfLower := strings.ToLower(strings.TrimSpace(ent.Name))
+
+	addCandidate := func(compName, compType, dom, mainLic, evidence string) {
+		name := strings.TrimSpace(compName)
+		if name == "" || strings.ToLower(name) == selfLower {
+			return
+		}
+		key := strings.ToLower(name)
+		agg, ok := candMap[key]
+		if !ok {
+			agg = &candAgg{
+				name:        name,
+				domainSet:   make(map[string]bool),
+				domains:     make([]string, 0),
+				licSet:      make(map[string]bool),
+				licenses:    make([]string, 0),
+				evidences:   make([]string, 0),
+				evidenceSet: make(map[string]bool),
+			}
+			candMap[key] = agg
+		}
+		if agg.companyType == "" && strings.TrimSpace(compType) != "" {
+			agg.companyType = strings.TrimSpace(compType)
+		}
+		if d := normalizeDomainClean(dom); d != "" && !agg.domainSet[d] {
+			agg.domainSet[d] = true
+			agg.domains = append(agg.domains, d)
+		}
+		if l := strings.TrimSpace(mainLic); l != "" && !agg.licSet[l] {
+			agg.licSet[l] = true
+			agg.licenses = append(agg.licenses, l)
+		}
+		if ev := strings.TrimSpace(evidence); ev != "" && !agg.evidenceSet[ev] {
+			agg.evidenceSet[ev] = true
+			agg.evidences = append(agg.evidences, ev)
+		}
+	}
+
+	// Candidates from LookupICP results
+	for _, r := range collectedICPs {
+		addCandidate(r.CompanyName, r.CompanyType, r.Domain, r.MainLicense, "测绘反查 ICP 元数据")
+	}
+
+	// Cross-query same main_license values via enabled engines
+	anyLiveCross := false
+	for _, lic := range licenses {
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		for _, pName := range activeProvs {
+			qStr := buildICPLookupQuery(pName, lic)
+			if qStr == "" {
+				continue
+			}
+			wg.Add(1)
+			go func(eng, query, mainLic string) {
+				defer wg.Done()
+				res, err := s.searchSvc.FetchPoolSlice(ctx, PoolFetchOptions{
+					ProviderName:        eng,
+					Query:               query,
+					SubType:             "all",
+					Latest:              true,
+					Offset:              0,
+					Limit:               50,
+					ForceRefresh:        in.ForceLive,
+					User:                user,
+					SourceType:          "enterprise",
+					CheckDailyLimit:     true,
+					MaxUpstreamPageSize: 50,
+					MaxFetchCap:         50,
+				})
+				if err != nil {
+					mu.Lock()
+					engineReports = append(engineReports, ICPLookupEngineReport{
+						Provider:  eng,
+						QueryUsed: query,
+						Error:     err.Error(),
+					})
+					warnings = append(warnings, fmt.Sprintf("%s 同主体备案(%s): %v", eng, mainLic, err))
+					mu.Unlock()
+					return
+				}
+
+				extracted := 0
+				type foundItem struct {
+					input ICPRecordInput
+				}
+				found := make([]foundItem, 0)
+				for _, a := range res.Result.Assets {
+					comp, mLic, svcLic, compType, icpDom := extractAssetICPMetadata(a)
+					dom := ""
+					for _, cand := range []string{icpDom, a.Domain, a.Host, a.URL} {
+						if c := normalizeDomainClean(cand); isValidDomainName(c) {
+							dom = c
+							break
+						}
+					}
+					if dom == "" {
+						continue
+					}
+					mLic, svcLic = applyMatchedLicenseFallback(mainLic, mLic, svcLic)
+					found = append(found, foundItem{
+						input: ICPRecordInput{
+							CompanyName:    comp,
+							Domain:         dom,
+							MainLicense:    mLic,
+							ServiceLicense: svcLic,
+							SiteName:       strings.TrimSpace(a.Title),
+							CompanyType:    compType,
+							Source:         "cyberspace",
+						},
+					})
+				}
+
+				mu.Lock()
+				if res.FetchedNew > 0 {
+					anyLiveCross = true
+				}
+				if res.PartialError != "" {
+					warnings = append(warnings, fmt.Sprintf("%s 同主体备案(%s): %s", eng, mainLic, res.PartialError))
+				}
+				for _, fi := range found {
+					rec, isNew, uErr := s.upsertICPRecord(user, fi.input)
+					if uErr == nil {
+						extracted++
+						if isNew {
+							icpInserted++
+						} else {
+							icpUpdated++
+						}
+						addCandidate(rec.CompanyName, rec.CompanyType, rec.Domain, rec.MainLicense, "同主体备案号反查("+mainLic+")")
+					}
+				}
+				engineReports = append(engineReports, ICPLookupEngineReport{
+					Provider:  eng,
+					QueryUsed: query,
+					RawHits:   len(res.Result.Assets),
+					Extracted: extracted,
+					FromCache: res.FromCache,
+					Error:     res.PartialError,
+				})
+				mu.Unlock()
+			}(pName, qStr, lic)
+		}
+		wg.Wait()
+	}
+
+	if len(licenses) > 0 {
+		s.searchSvc.saveHistory(user, "enterprise", activeProvs, "企业线索反查: "+ent.Name, 1, 50, int64(icpInserted+icpUpdated), icpInserted+icpUpdated, !anyLiveCross, time.Since(started).Milliseconds(), "success", strings.Join(warnings, "; "))
+	}
+
+	// Also check local DB ICP records sharing any of the enterprise's main_license values
+	if len(licenses) > 0 {
+		var sharedDB []model.ICPRecord
+		_ = s.db.Where("main_license IN ?", licenses).Find(&sharedDB).Error
+		for _, r := range sharedDB {
+			addCandidate(r.CompanyName, r.CompanyType, r.Domain, r.MainLicense, "本地同主体备案("+r.MainLicense+")")
+		}
+	}
+
+	// Annotate existing enterprises & relations (either direction)
+	candidates := make([]EnterpriseClueCandidate, 0, len(candMap))
+	if len(candMap) > 0 {
+		candNames := make([]string, 0, len(candMap))
+		for _, agg := range candMap {
+			candNames = append(candNames, agg.name)
+		}
+		var existingEnts []model.Enterprise
+		_ = s.db.Where("name IN ?", candNames).Find(&existingEnts).Error
+		entByLower := make(map[string]uint, len(existingEnts))
+		for _, e := range existingEnts {
+			entByLower[strings.ToLower(strings.TrimSpace(e.Name))] = e.ID
+		}
+
+		var rels []model.EnterpriseRelation
+		_ = s.db.Where("parent_id = ? OR child_id = ?", ent.ID, ent.ID).Find(&rels).Error
+		linkedSet := make(map[uint]bool, len(rels))
+		for _, r := range rels {
+			if r.ParentID == ent.ID {
+				linkedSet[r.ChildID] = true
+			}
+			if r.ChildID == ent.ID {
+				linkedSet[r.ParentID] = true
+			}
+		}
+
+		for key, agg := range candMap {
+			sort.Strings(agg.domains)
+			sort.Strings(agg.licenses)
+			c := EnterpriseClueCandidate{
+				Name:         agg.name,
+				CompanyType:  agg.companyType,
+				Domains:      agg.domains,
+				MainLicenses: agg.licenses,
+				Evidence:     strings.Join(agg.evidences, " / "),
+			}
+			if id, ok := entByLower[key]; ok {
+				idCopy := id
+				c.AlreadyEnterpriseID = &idCopy
+				c.AlreadyLinked = linkedSet[id]
+			}
+			candidates = append(candidates, c)
+		}
+
+		sort.Slice(candidates, func(i, j int) bool {
+			if candidates[i].AlreadyLinked != candidates[j].AlreadyLinked {
+				return !candidates[i].AlreadyLinked
+			}
+			if len(candidates[i].Domains) != len(candidates[j].Domains) {
+				return len(candidates[i].Domains) > len(candidates[j].Domains)
+			}
+			return candidates[i].Name < candidates[j].Name
+		})
+	}
+
+	// Count total ICP records now associated with this enterprise
+	var icpTotal int64
+	_ = s.db.Model(&model.ICPRecord{}).Where("enterprise_id = ? OR company_name = ?", ent.ID, ent.Name).Count(&icpTotal).Error
+
+	return &EnterpriseDiscoverResponse{
+		EnterpriseID:   ent.ID,
+		EnterpriseName: ent.Name,
+		ICPInserted:    icpInserted,
+		ICPUpdated:     icpUpdated,
+		ICPTotal:       int(icpTotal),
+		Candidates:     candidates,
+		EngineReports:  engineReports,
+		Warnings:       warnings,
+	}, nil
+}
+
+func (s *EnterpriseService) ConfirmEnterpriseClues(user *model.User, enterpriseID uint, in ConfirmCluesInput) (*ConfirmCluesResult, error) {
+	var parent model.Enterprise
+	if err := s.db.First(&parent, enterpriseID).Error; err != nil {
+		return nil, errors.New("目标企业不存在")
+	}
+	if len(in.Items) == 0 || len(in.Items) > 100 {
+		return nil, errors.New("请选择 1 到 100 家待确认的线索企业")
+	}
+
+	res := &ConfirmCluesResult{
+		Warnings: make([]string, 0),
+	}
+	selfLower := strings.ToLower(strings.TrimSpace(parent.Name))
+
+	for _, item := range in.Items {
+		name := strings.TrimSpace(item.Name)
+		if name == "" || strings.ToLower(name) == selfLower {
+			res.Skipped++
+			continue
+		}
+
+		var child model.Enterprise
+		if err := s.db.Where("name = ?", name).First(&child).Error; err != nil {
+			created, cErr := s.CreateEnterprise(user, EnterpriseInput{
+				Name:   name,
+				Source: "cyberspace",
+				Notes:  strings.TrimSpace(item.Notes),
+			})
+			if cErr != nil {
+				res.Skipped++
+				res.Warnings = append(res.Warnings, fmt.Sprintf("%s 创建失败: %v", name, cErr))
+				continue
+			}
+			child = *created
+			res.CreatedEnterprises++
+		}
+
+		relType := strings.TrimSpace(item.RelationType)
+		if relType == "" {
+			relType = "affiliate"
+		}
+		notes := strings.TrimSpace(item.Notes)
+		if notes == "" {
+			notes = "来源: 测绘线索反查确认"
+		}
+		_, rErr := s.CreateRelation(parent.ID, child.ID, relType, item.HoldingRatio, "", notes, "cyberspace")
+		if rErr != nil {
+			res.Skipped++
+			res.Warnings = append(res.Warnings, fmt.Sprintf("%s 关联失败: %v", name, rErr))
+			continue
+		}
+		res.CreatedRelations++
+	}
+
+	return res, nil
 }
 
 func (s *EnterpriseService) ExportEnterpriseAssets(enterpriseID uint, q string, format string) ([]byte, string, string, error) {

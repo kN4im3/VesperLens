@@ -628,7 +628,11 @@ export function SearchPage() {
   }
 
   const activeFieldCount = countStructuredFields(structuredForm)
-  const effectiveTotal = result ? Math.max(result.max_provider_total ?? result.total, result.assets.length) : 0
+  const effectiveTotal = result
+    ? result.mode === 'aggregate'
+      ? Math.max(result.total, result.assets.length)
+      : Math.max(result.max_provider_total ?? result.total, result.assets.length)
+    : 0
   const totalPages = result ? Math.max(1, Math.ceil(effectiveTotal / result.page_size)) : 1
   const pageNumbers = buildPageNumbers(page, totalPages)
 
@@ -892,7 +896,7 @@ export function SearchPage() {
                 <Layers className="h-4 w-4 text-primary" />
                 {result.mode === 'aggregate' ? (
                   <span>
-                    各引擎合计 <strong className="text-sm font-semibold tabular-nums text-foreground">{result.total.toLocaleString()}</strong> 条 · 本页去重后{' '}
+                    共命中 <strong className="text-sm font-semibold tabular-nums text-foreground">{result.total.toLocaleString()}</strong> 条 · 本页{' '}
                     <strong className="font-semibold tabular-nums text-foreground">{result.assets.length}</strong> 条
                   </span>
                 ) : (

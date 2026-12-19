@@ -141,6 +141,8 @@ func NewRouter(ctx context.Context, cfg *config.Config, db *gorm.DB) *gin.Engine
 		authed.POST("/enterprises/:id/relations", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), enterpriseH.CreateRelation)
 		authed.DELETE("/enterprises/relations/:relId", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), enterpriseH.DeleteRelation)
 		authed.POST("/enterprises/:id/aggregate", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), enterpriseH.Aggregate)
+		authed.POST("/enterprises/:id/discover", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), enterpriseH.DiscoverClues)
+		authed.POST("/enterprises/:id/confirm-clues", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), enterpriseH.ConfirmClues)
 		authed.GET("/enterprises/:id/assets", enterpriseH.ListAssets)
 		authed.GET("/enterprises/:id/assets/export", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), enterpriseH.ExportAssets)
 

@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Globe, Plus, Search, Trash2, Download, Radar, ChevronLeft, ChevronRight, Database } from 'lucide-react'
+import { Globe, Plus, Search, Trash2, Download, Radar, Database } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
 import { EngineSelector, useSyncedEngineSelection } from '@/components/common/EngineSelector'
+import { PaginationBar } from '@/components/common/PaginationBar'
 import { useAuthStore } from '@/store/authStore'
 import type { ICPLookupResponse } from '@/types'
 import { Button } from '@/components/ui/button'
@@ -46,7 +47,7 @@ export function ICPPage() {
   const [filterQ, setFilterQ] = useState('')
   const [sourceFilter, setSourceFilter] = useState('all')
   const [page, setPage] = useState(1)
-  const pageSize = 50
+  const [pageSize, setPageSize] = useState(20)
 
   // Lookup state
   const [lookupKeyword, setLookupKeyword] = useState('')
@@ -74,7 +75,7 @@ export function ICPPage() {
   })
 
   const { data: icpPage, isLoading } = useQuery({
-    queryKey: ['icp-records', filterQ, sourceFilter, page],
+    queryKey: ['icp-records', filterQ, sourceFilter, page, pageSize],
     queryFn: () =>
       api.listICPRecords({
         q: filterQ,
@@ -424,34 +425,17 @@ export function ICPPage() {
           </TableBody>
         </Table>
 
-        {totalRecords > pageSize && (
-          <div className="flex items-center justify-between border-t px-4 py-2.5 text-xs text-muted-foreground">
-            <div>
-              第 <strong className="text-foreground">{page}</strong> / {totalPages} 页 · 共{' '}
-              {totalRecords.toLocaleString()} 条
-            </div>
-            <div className="flex items-center gap-1.5">
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-7 px-2 text-xs"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => p - 1)}
-              >
-                <ChevronLeft className="h-3.5 w-3.5" /> 上一页
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-7 px-2 text-xs"
-                disabled={page >= totalPages}
-                onClick={() => setPage((p) => p + 1)}
-              >
-                下一页 <ChevronRight className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          </div>
-        )}
+        <PaginationBar
+          page={page}
+          pageSize={icpPage?.page_size || pageSize}
+          total={totalRecords}
+          onPageChange={setPage}
+          onPageSizeChange={(nextSize) => {
+            setPageSize(nextSize)
+            setPage(1)
+          }}
+          disabled={isLoading}
+        />
       </Card>
 
       {/* Manual Create ICP Dialog */}
