@@ -432,6 +432,9 @@ func (s *ProviderService) CheckQuota(ctx context.Context, name string) (*provide
 }
 
 func (s *ProviderService) GetSetting(key, fallback string) string {
+	if s == nil || s.db == nil {
+		return fallback
+	}
 	var st model.SystemSetting
 	if err := s.db.Where("key = ?", key).First(&st).Error; err != nil {
 		return fallback

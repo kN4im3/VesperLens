@@ -132,6 +132,7 @@ export interface SearchResponse {
   max_provider_total?: number
   page: number
   page_size: number
+  browsable_limit?: number
   from_cache: boolean
   cached_at?: string | null
   cached_count?: number
@@ -540,6 +541,48 @@ export interface EnterpriseAggregateResponse {
   warnings?: string[]
   assets: EnterpriseAsset[]
   facets: Facets
+}
+
+export interface EnterprisesPage {
+  items: Enterprise[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface EnterpriseAssetsPage {
+  items: EnterpriseAsset[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface EnterpriseClueCandidate {
+  name: string
+  company_type: string
+  domains: string[]
+  main_licenses: string[]
+  evidence: string
+  already_enterprise_id?: number
+  already_linked: boolean
+}
+
+export interface EnterpriseDiscoverResponse {
+  enterprise_id: number
+  enterprise_name: string
+  icp_inserted: number
+  icp_updated: number
+  icp_total: number
+  candidates: EnterpriseClueCandidate[]
+  engine_reports: ICPLookupEngineReport[]
+  warnings: string[]
+}
+
+export interface ConfirmCluesResult {
+  created_enterprises: number
+  created_relations: number
+  skipped: number
+  warnings: string[]
 }
 
 export interface EnterpriseImportResult {

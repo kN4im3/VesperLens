@@ -5,6 +5,7 @@ import { Network, Play, Download, FolderPlus, Copy, ExternalLink, Database } fro
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
 import { EngineSelector, useSyncedEngineSelection } from '@/components/common/EngineSelector'
+import { PaginationBar } from '@/components/common/PaginationBar'
 import type { Asset, EnterpriseAsset } from '@/types'
 import { useAuthStore } from '@/store/authStore'
 import { Button } from '@/components/ui/button'
@@ -82,6 +83,9 @@ export function EnterpriseAggregatePage() {
   const [includeOrg, setIncludeOrg] = useState(false)
   const [forceLive, setForceLive] = useState(false)
   const [assetFilter, setAssetFilter] = useState('')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
+  const [savingToProject, setSavingToProject] = useState(false)
   const [lastSummary, setLastSummary] = useState<{
     company_count: number
     domain_count: number
@@ -113,11 +117,25 @@ export function EnterpriseAggregatePage() {
     }
   }, [paramId, enterpriseId, enterprises])
 
-  const { data: savedAssets, isFetching: assetsLoading } = useQuery({
-    queryKey: ['enterprise-assets', enterpriseId, assetFilter],
-    queryFn: () => api.listEnterpriseAssets(enterpriseId, assetFilter),
+  const { data: assetsPage, isFetching: assetsLoading } = useQuery({
+    queryKey: ['enterprise-assets', enterpriseId, assetFilter, page, pageSize],
+    queryFn: () =>
+      api.listEnterpriseAssetsPaged(enterpriseId, {
+        q: assetFilter,
+        page,
+        page_size: pageSize,
+      }),
     enabled: enterpriseId > 0,
   })
+  const savedAssets = assetsPage?.items ?? []
+  const totalAssets = assetsPage?.total ?? 0
+  const totalPages = Math.max(1, Math.ceil(totalAssets / (assetsPage?.page_size || pageSize)))
+
+  useEffect(() => {
+    if (assetsPage && page > totalPages) {
+      setPage(totalPages)
+    }
+  }, [assetsPage, page, totalPages])
 
   const selectedEnterprise = useMemo(
     () => enterprises?.find((e) => e.id === enterpriseId),
@@ -154,10 +172,16 @@ export function EnterpriseAggregatePage() {
   })
 
   const handleSaveToProject = async () => {
-    if (!targetProjectId || !savedAssets || savedAssets.length === 0) return
+    if (!targetProjectId || totalAssets === 0) return
+    setSavingToProject(true)
     try {
+      const fullList = await api.listEnterpriseAssets(enterpriseId, assetFilter)
+      if (fullList.length === 0) {
+        toast.error('当前筛选下没有可入库的资产')
+        return
+      }
       const res = await api.addProjectAssets(targetProjectId, {
-        assets: savedAssets.map(toAsset),
+        assets: fullList.map(toAsset),
         tags: projectTags || selectedEnterprise?.name || '企业聚合',
         status: 'pending',
       })
@@ -166,6 +190,8 @@ export function EnterpriseAggregatePage() {
       qc.invalidateQueries({ queryKey: ['projects'] })
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '入库失败')
+    } finally {
+      setSavingToProject(false)
     }
   }
 
@@ -197,6 +223,7 @@ export function EnterpriseAggregatePage() {
                 onChange={(e) => {
                   const id = Number(e.target.value)
                   setEnterpriseId(id)
+                  setPage(1)
                   setSearchParams(id ? { enterpriseId: String(id) } : {})
                   setLastSummary(null)
                 }}
@@ -305,7 +332,7 @@ export function EnterpriseAggregatePage() {
             </>
           ) : (
             <span>
-              当前台账已沉淀 <strong>{savedAssets?.length ?? 0}</strong> 条聚合资产
+              当前台账已沉淀 <strong>{totalAssets.toLocaleString()}</strong> 条聚合资产
             </span>
           )}
         </div>
@@ -313,11 +340,14 @@ export function EnterpriseAggregatePage() {
         <div className="flex flex-wrap items-center gap-1.5">
           <Input
             value={assetFilter}
-            onChange={(e) => setAssetFilter(e.target.value)}
+            onChange={(e) => {
+              setAssetFilter(e.target.value)
+              setPage(1)
+            }}
             placeholder="筛 IP / 域名 / 标题 / 命中来源..."
             className="h-7 w-48 text-xs"
           />
-          {canWrite && savedAssets && savedAssets.length > 0 && (
+          {canWrite && totalAssets > 0 && (
             <>
               <Button
                 variant="secondary"
@@ -495,6 +525,17 @@ export function EnterpriseAggregatePage() {
             )}
           </TableBody>
         </Table>
+        <PaginationBar
+          page={page}
+          pageSize={assetsPage?.page_size || pageSize}
+          total={totalAssets}
+          onPageChange={setPage}
+          onPageSizeChange={(nextSize) => {
+            setPageSize(nextSize)
+            setPage(1)
+          }}
+          disabled={assetsLoading}
+        />
       </Card>
 
       <AssetDetailSheet
@@ -532,8 +573,8 @@ export function EnterpriseAggregatePage() {
             <Button variant="outline" onClick={() => setProjectOpen(false)}>
               取消
             </Button>
-            <Button onClick={handleSaveToProject}>
-              确认入库 ({savedAssets?.length ?? 0} 条)
+            <Button disabled={savingToProject} onClick={handleSaveToProject}>
+              {savingToProject ? '入库中...' : `确认入库 (${totalAssets.toLocaleString()} 条)`}
             </Button>
           </DialogFooter>
         </DialogContent>

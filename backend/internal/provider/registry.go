@@ -53,79 +53,7 @@ func MergeAndDeduplicate(results []*ProviderSearchResult) []Asset {
 		for _, a := range res.Assets {
 			key := dedupKey(a)
 			if idx, exists := index[key]; exists {
-				existing := &merged[idx]
-				existing.Sources = appendUnique(existing.Sources, a.Sources...)
-				existing.Components = appendUnique(existing.Components, a.Components...)
-				if existing.Title == "" {
-					existing.Title = a.Title
-				}
-				if existing.Domain == "" {
-					existing.Domain = a.Domain
-				}
-				if existing.URL == "" {
-					existing.URL = a.URL
-				}
-				if existing.Service == "" {
-					existing.Service = a.Service
-				}
-				if existing.Product == "" {
-					existing.Product = a.Product
-				}
-				if existing.Version == "" {
-					existing.Version = a.Version
-				}
-				if existing.OS == "" {
-					existing.OS = a.OS
-				}
-				if existing.Banner == "" {
-					existing.Banner = a.Banner
-				}
-				if existing.Headers == "" {
-					existing.Headers = a.Headers
-				}
-				if existing.SSL == "" {
-					existing.SSL = a.SSL
-				}
-				if existing.ICP == "" {
-					existing.ICP = a.ICP
-				}
-				if existing.Country == "" {
-					existing.Country = a.Country
-				}
-				if existing.Province == "" {
-					existing.Province = a.Province
-				}
-				if existing.City == "" {
-					existing.City = a.City
-				}
-				if existing.ISP == "" {
-					existing.ISP = a.ISP
-				}
-				if existing.ASN == "" {
-					existing.ASN = a.ASN
-				}
-				if existing.Org == "" {
-					existing.Org = a.Org
-				}
-				if existing.StatusCode == 0 {
-					existing.StatusCode = a.StatusCode
-				}
-				// Preserve merged raw data keyed by source
-				if existing.RawData != nil && a.RawData != nil {
-					if _, wrapped := existing.RawData["_merged_sources"]; !wrapped {
-						prevSrc := "primary"
-						if len(existing.Sources) > 0 {
-							prevSrc = existing.Sources[0]
-						}
-						existing.RawData = map[string]any{
-							"_merged_sources": true,
-							prevSrc:           existing.RawData,
-						}
-					}
-					for _, src := range a.Sources {
-						existing.RawData[src] = a.RawData
-					}
-				}
+				mergeAssetInto(&merged[idx], a)
 			} else {
 				index[key] = len(merged)
 				merged = append(merged, a)
@@ -134,6 +62,113 @@ func MergeAndDeduplicate(results []*ProviderSearchResult) []Asset {
 	}
 
 	return merged
+}
+
+// MergeAndDeduplicateInterleaved merges normalized assets from multiple providers
+// by interleaving rank-by-rank (engine0[0], engine1[0], engine0[1], engine1[1], ...),
+// deduplicating by ip:port:domain so early pages fairly represent all selected engines.
+func MergeAndDeduplicateInterleaved(results []*ProviderSearchResult) []Asset {
+	maxLen := 0
+	for _, res := range results {
+		if res != nil && len(res.Assets) > maxLen {
+			maxLen = len(res.Assets)
+		}
+	}
+	index := make(map[string]int)
+	merged := make([]Asset, 0)
+
+	for rank := 0; rank < maxLen; rank++ {
+		for _, res := range results {
+			if res == nil || rank >= len(res.Assets) {
+				continue
+			}
+			a := res.Assets[rank]
+			key := dedupKey(a)
+			if idx, exists := index[key]; exists {
+				mergeAssetInto(&merged[idx], a)
+			} else {
+				index[key] = len(merged)
+				merged = append(merged, a)
+			}
+		}
+	}
+
+	return merged
+}
+
+func mergeAssetInto(existing *Asset, a Asset) {
+	existing.Sources = appendUnique(existing.Sources, a.Sources...)
+	existing.Components = appendUnique(existing.Components, a.Components...)
+	if existing.Title == "" {
+		existing.Title = a.Title
+	}
+	if existing.Domain == "" {
+		existing.Domain = a.Domain
+	}
+	if existing.URL == "" {
+		existing.URL = a.URL
+	}
+	if existing.Service == "" {
+		existing.Service = a.Service
+	}
+	if existing.Product == "" {
+		existing.Product = a.Product
+	}
+	if existing.Version == "" {
+		existing.Version = a.Version
+	}
+	if existing.OS == "" {
+		existing.OS = a.OS
+	}
+	if existing.Banner == "" {
+		existing.Banner = a.Banner
+	}
+	if existing.Headers == "" {
+		existing.Headers = a.Headers
+	}
+	if existing.SSL == "" {
+		existing.SSL = a.SSL
+	}
+	if existing.ICP == "" {
+		existing.ICP = a.ICP
+	}
+	if existing.Country == "" {
+		existing.Country = a.Country
+	}
+	if existing.Province == "" {
+		existing.Province = a.Province
+	}
+	if existing.City == "" {
+		existing.City = a.City
+	}
+	if existing.ISP == "" {
+		existing.ISP = a.ISP
+	}
+	if existing.ASN == "" {
+		existing.ASN = a.ASN
+	}
+	if existing.Org == "" {
+		existing.Org = a.Org
+	}
+	if existing.StatusCode == 0 {
+		existing.StatusCode = a.StatusCode
+	}
+	// Preserve merged raw data keyed by source
+	if existing.RawData != nil && a.RawData != nil {
+		if _, wrapped := existing.RawData["_merged_sources"]; !wrapped {
+			prevSrc := "primary"
+			if len(existing.Sources) > 0 {
+				prevSrc = existing.Sources[0]
+			}
+			existing.RawData = map[string]any{
+				"_merged_sources": true,
+				prevSrc:           existing.RawData,
+			}
+		}
+		for _, src := range a.Sources {
+			existing.RawData[src] = a.RawData
+		}
+	}
 }
 
 func dedupKey(a Asset) string {

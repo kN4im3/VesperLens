@@ -114,6 +114,9 @@ func (s *SearchService) invalidateQueryCaches(providerName, query string) {
 }
 
 func (s *SearchService) loadPool(poolKey string) (*cachedPoolPayload, bool) {
+	if s.db == nil {
+		return nil, false
+	}
 	var entry model.QueryCache
 	if err := s.db.Where("cache_key = ? AND expires_at > ?", poolKey, time.Now()).First(&entry).Error; err != nil {
 		return nil, false

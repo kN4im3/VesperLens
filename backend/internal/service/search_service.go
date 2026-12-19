@@ -26,6 +26,14 @@ type SearchService struct {
 	providerSvc *ProviderService
 	creditSvc   *CreditService
 	poolLocks   sync.Map
+	fetchPoolFn func(ctx context.Context, opts PoolFetchOptions) (*PoolFetchResult, error)
+}
+
+func (s *SearchService) fetchPoolSlice(ctx context.Context, opts PoolFetchOptions) (*PoolFetchResult, error) {
+	if s.fetchPoolFn != nil {
+		return s.fetchPoolFn(ctx, opts)
+	}
+	return s.FetchPoolSlice(ctx, opts)
 }
 
 func NewSearchService(db *gorm.DB, reg *provider.Registry, providerSvc *ProviderService, creditSvc *CreditService) *SearchService {
@@ -57,6 +65,7 @@ type SearchResponse struct {
 	MaxProviderTotal int64                           `json:"max_provider_total"`
 	Page             int                             `json:"page"`
 	PageSize         int                             `json:"page_size"`
+	BrowsableLimit   int64                           `json:"browsable_limit,omitempty"`
 	FromCache        bool                            `json:"from_cache"`
 	CachedAt         *time.Time                      `json:"cached_at,omitempty"`
 	CachedCount      int                             `json:"cached_count"`
@@ -180,78 +189,299 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 		upstreamMax = 100
 	}
 	offset := (req.Page - 1) * req.PageSize
-	fetchCap := req.PageSize
-	if fetchCap < 100 {
-		fetchCap = 100
-	}
 
 	var (
-		wg               sync.WaitGroup
-		mu               sync.Mutex
-		results          = make([]*provider.ProviderSearchResult, 0, len(targetProviders))
-		summaries        = make([]provider.ProviderSearchResult, 0, len(targetProviders))
+		summaries        []provider.ProviderSearchResult
 		warnings         []string
 		allCached        = true
 		anySuccess       = false
 		totalAcross      int64
 		maxProviderTotal int64
+		browsableLimit   int64
 		totalCachedCount int
 		earliestCachedAt *time.Time
+		assets           []provider.Asset
+		facets           provider.Facets
 	)
 
-	for _, pName := range targetProviders {
-		wg.Add(1)
-		go func(name string) {
-			defer wg.Done()
-			p, ok := s.registry.Get(name)
-			if !ok {
-				mu.Lock()
-				warnings = append(warnings, fmt.Sprintf("未知引擎: %s", name))
-				mu.Unlock()
-				return
-			}
-
+	if len(targetProviders) == 1 {
+		fetchCap := req.PageSize
+		if fetchCap < 100 {
+			fetchCap = 100
+		}
+		name := targetProviders[0]
+		p, ok := s.registry.Get(name)
+		if !ok {
+			warnings = append(warnings, fmt.Sprintf("未知引擎: %s", name))
+		} else {
 			queryStr := resolveEngineQuery(p, req.Query, req.Structured, req.ProviderQueries)
 			if queryStr == "" {
-				mu.Lock()
 				warnings = append(warnings, fmt.Sprintf("%s 查询语句为空", p.DisplayName()))
-				mu.Unlock()
-				return
-			}
-
-			poolRes, err := s.FetchPoolSlice(ctx, PoolFetchOptions{
-				ProviderName:        name,
-				Query:               queryStr,
-				SubType:             req.SubType,
-				Latest:              latest,
-				Offset:              offset,
-				Limit:               req.PageSize,
-				ForceRefresh:        req.ForceLive,
-				User:                user,
-				SourceType:          "search",
-				CheckDailyLimit:     true,
-				MaxUpstreamPageSize: upstreamMax,
-				MaxFetchCap:         fetchCap,
-			})
-			if err != nil {
-				mu.Lock()
-				warnings = append(warnings, fmt.Sprintf("%s: %v", p.DisplayName(), err))
-				summaries = append(summaries, provider.ProviderSearchResult{
-					Provider:  name,
-					QueryUsed: queryStr,
-					Error:     err.Error(),
+			} else {
+				poolRes, err := s.fetchPoolSlice(ctx, PoolFetchOptions{
+					ProviderName:        name,
+					Query:               queryStr,
+					SubType:             req.SubType,
+					Latest:              latest,
+					Offset:              offset,
+					Limit:               req.PageSize,
+					ForceRefresh:        req.ForceLive,
+					User:                user,
+					SourceType:          "search",
+					CheckDailyLimit:     true,
+					MaxUpstreamPageSize: upstreamMax,
+					MaxFetchCap:         fetchCap,
 				})
-				mu.Unlock()
-				return
+				if err != nil {
+					warnings = append(warnings, fmt.Sprintf("%s: %v", p.DisplayName(), err))
+					summaries = append(summaries, provider.ProviderSearchResult{
+						Provider:  name,
+						QueryUsed: queryStr,
+						Error:     err.Error(),
+					})
+				} else {
+					res := poolRes.Result
+					if poolRes.PartialError != "" {
+						warnings = append(warnings, fmt.Sprintf("%s: %s", p.DisplayName(), poolRes.PartialError))
+					}
+					if !poolRes.FromCache {
+						allCached = false
+					}
+					if poolRes.CachedAt != nil {
+						ts := *poolRes.CachedAt
+						earliestCachedAt = &ts
+					}
+					totalCachedCount += poolRes.CachedCount
+					anySuccess = true
+					totalAcross = res.Total
+					maxProviderTotal = res.Total
+					assets = res.Assets
+					if len(assets) > req.PageSize {
+						assets = assets[:req.PageSize]
+					}
+					facets = res.Facets
+					summaries = append(summaries, provider.ProviderSearchResult{
+						Provider:    res.Provider,
+						QueryUsed:   res.QueryUsed,
+						Total:       res.Total,
+						DurationMs:  res.DurationMs,
+						FromCache:   poolRes.FromCache,
+						CachedAt:    poolRes.CachedAt,
+						CachedCount: poolRes.CachedCount,
+						FetchedNew:  poolRes.FetchedNew,
+					})
+				}
+			}
+		}
+	} else {
+		const aggregateMaxWindow = 1000
+		const maxExpandRounds = 30
+		nEng := len(targetProviders)
+		needEnd := offset + req.PageSize
+		if needEnd > aggregateMaxWindow {
+			return nil, fmt.Errorf("多引擎聚合分页最多支持在线浏览前 %d 条去重结果，请缩小筛选条件、切换单引擎查询或使用「全量导出」", aggregateMaxWindow)
+		}
+		perEngineCap := roundUp10(needEnd + 100)
+		if perEngineCap > aggregateMaxWindow {
+			perEngineCap = aggregateMaxWindow
+		}
+		browsableLimit = aggregateMaxWindow
+
+		slotPoolRes := make([]*PoolFetchResult, nEng)
+		slotErr := make([]error, nEng)
+		slotQuery := make([]string, nEng)
+		slotExhausted := make([]bool, nEng)
+		slotUsedLive := make([]bool, nEng)
+		slotFetchedNew := make([]int, nEng)
+		slotProviders := make([]provider.Provider, nEng)
+		slotSkipReason := make([]string, nEng)
+
+		for i, name := range targetProviders {
+			p, ok := s.registry.Get(name)
+			if !ok {
+				slotSkipReason[i] = fmt.Sprintf("未知引擎: %s", name)
+				slotExhausted[i] = true
+				continue
+			}
+			slotProviders[i] = p
+			qStr := resolveEngineQuery(p, req.Query, req.Structured, req.ProviderQueries)
+			if qStr == "" {
+				slotSkipReason[i] = fmt.Sprintf("%s 查询语句为空", p.DisplayName())
+				slotExhausted[i] = true
+				continue
+			}
+			slotQuery[i] = qStr
+		}
+
+		fetchSlots := func(indices []int, slotOffset, slotLimit int, forceRefresh bool) {
+			capPerEngine := slotLimit
+			if capPerEngine < 100 {
+				capPerEngine = 100
+			}
+			var wg sync.WaitGroup
+			for _, idx := range indices {
+				wg.Add(1)
+				go func(i int) {
+					defer wg.Done()
+					poolRes, err := s.fetchPoolSlice(ctx, PoolFetchOptions{
+						ProviderName:        targetProviders[i],
+						Query:               slotQuery[i],
+						SubType:             req.SubType,
+						Latest:              latest,
+						Offset:              slotOffset,
+						Limit:               slotLimit,
+						ForceRefresh:        forceRefresh,
+						User:                user,
+						SourceType:          "search",
+						CheckDailyLimit:     true,
+						MaxUpstreamPageSize: upstreamMax,
+						MaxFetchCap:         capPerEngine,
+					})
+					if err != nil {
+						slotErr[i] = err
+						slotExhausted[i] = true
+						return
+					}
+					slotErr[i] = nil
+					slotPoolRes[i] = poolRes
+					if !poolRes.FromCache {
+						slotUsedLive[i] = true
+					}
+					slotFetchedNew[i] += poolRes.FetchedNew
+					got := len(poolRes.Result.Assets)
+					if got < slotLimit || poolRes.PartialError != "" || (poolRes.Result.Total > 0 && int64(slotOffset+got) >= poolRes.Result.Total) {
+						slotExhausted[i] = true
+					}
+				}(idx)
+			}
+			wg.Wait()
+		}
+
+		var merged []provider.Asset
+		hitPerEngineCap := false
+		perEngineNeed := roundUp10((needEnd + nEng - 1) / nEng)
+		if perEngineNeed > perEngineCap {
+			perEngineNeed = perEngineCap
+		}
+		for round := 0; round < maxExpandRounds; round++ {
+			var toFetch []int
+			for i := 0; i < nEng; i++ {
+				if slotProviders[i] == nil || slotQuery[i] == "" || slotExhausted[i] {
+					continue
+				}
+				if slotPoolRes[i] != nil && len(slotPoolRes[i].Result.Assets) >= perEngineNeed {
+					continue
+				}
+				toFetch = append(toFetch, i)
+			}
+			if len(toFetch) > 0 {
+				fetchSlots(toFetch, 0, perEngineNeed, req.ForceLive && round == 0)
 			}
 
+			activeResults := make([]*provider.ProviderSearchResult, 0, nEng)
+			rawFetchedSum := 0
+			for i := 0; i < nEng; i++ {
+				if slotPoolRes[i] != nil && slotPoolRes[i].Result != nil {
+					activeResults = append(activeResults, slotPoolRes[i].Result)
+					rawFetchedSum += len(slotPoolRes[i].Result.Assets)
+				}
+			}
+			merged = provider.MergeAndDeduplicateInterleaved(activeResults)
+			if len(merged) >= needEnd {
+				break
+			}
+			expandable := 0
+			for i := 0; i < nEng; i++ {
+				if slotProviders[i] != nil && slotQuery[i] != "" && !slotExhausted[i] {
+					expandable++
+				}
+			}
+			if expandable == 0 {
+				break
+			}
+			if perEngineNeed >= perEngineCap {
+				hitPerEngineCap = true
+				break
+			}
+			missing := needEnd - len(merged)
+			var estRawNeeded int
+			if rawFetchedSum > 0 && len(merged) > 0 && len(merged) < rawFetchedSum {
+				estRawNeeded = (missing*rawFetchedSum + len(merged) - 1) / len(merged)
+			} else if len(merged) == 0 {
+				estRawNeeded = missing * expandable
+			} else {
+				estRawNeeded = missing
+			}
+			step := roundUp10((estRawNeeded + expandable - 1) / expandable)
+			if step < 10 {
+				step = 10
+			}
+			nextNeed := perEngineNeed + step
+			if nextNeed > perEngineCap {
+				nextNeed = perEngineCap
+			}
+			if nextNeed <= perEngineNeed {
+				hitPerEngineCap = true
+				break
+			}
+			perEngineNeed = nextNeed
+			if round == maxExpandRounds-1 {
+				hitPerEngineCap = true
+			}
+		}
+
+		if hitPerEngineCap {
+			warnings = append(warnings, fmt.Sprintf("已达多引擎单引擎前缀拉取上限（%d 条），当前去重命中 %d 条；如需更多请缩小筛选条件或使用「全量导出」", perEngineCap, len(merged)))
+		}
+
+		facets = provider.ComputeFacets(merged)
+		start := offset
+		if start > len(merged) {
+			start = len(merged)
+		}
+		end := start + req.PageSize
+		if end > len(merged) {
+			end = len(merged)
+		}
+		assets = merged[start:end]
+
+		summaries = make([]provider.ProviderSearchResult, 0, nEng)
+		allSucceededExhausted := true
+		anyPartialErr := false
+		for i, name := range targetProviders {
+			if slotSkipReason[i] != "" {
+				warnings = append(warnings, slotSkipReason[i])
+				continue
+			}
+			poolRes := slotPoolRes[i]
+			if poolRes == nil || poolRes.Result == nil {
+				if slotErr[i] != nil {
+					warnings = append(warnings, fmt.Sprintf("%s: %v", slotProviders[i].DisplayName(), slotErr[i]))
+					summaries = append(summaries, provider.ProviderSearchResult{
+						Provider:  name,
+						QueryUsed: slotQuery[i],
+						Error:     slotErr[i].Error(),
+					})
+				}
+				continue
+			}
 			res := poolRes.Result
-
-			mu.Lock()
+			var partialParts []string
 			if poolRes.PartialError != "" {
-				warnings = append(warnings, fmt.Sprintf("%s: %s", p.DisplayName(), poolRes.PartialError))
+				partialParts = append(partialParts, poolRes.PartialError)
 			}
-			if !poolRes.FromCache {
+			if slotErr[i] != nil {
+				partialParts = append(partialParts, slotErr[i].Error())
+			}
+			partialMsg := strings.Join(partialParts, "; ")
+			if partialMsg != "" {
+				anyPartialErr = true
+				warnings = append(warnings, fmt.Sprintf("%s: %s", slotProviders[i].DisplayName(), partialMsg))
+			}
+			if !slotExhausted[i] {
+				allSucceededExhausted = false
+			}
+			if slotUsedLive[i] {
 				allCached = false
 			}
 			if poolRes.CachedAt != nil && (earliestCachedAt == nil || poolRes.CachedAt.Before(*earliestCachedAt)) {
@@ -264,21 +494,23 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 			if res.Total > maxProviderTotal {
 				maxProviderTotal = res.Total
 			}
-			results = append(results, res)
 			summaries = append(summaries, provider.ProviderSearchResult{
 				Provider:    res.Provider,
 				QueryUsed:   res.QueryUsed,
 				Total:       res.Total,
 				DurationMs:  res.DurationMs,
-				FromCache:   poolRes.FromCache,
+				Error:       partialMsg,
+				FromCache:   !slotUsedLive[i],
 				CachedAt:    poolRes.CachedAt,
 				CachedCount: poolRes.CachedCount,
-				FetchedNew:  poolRes.FetchedNew,
+				FetchedNew:  slotFetchedNew[i],
 			})
-			mu.Unlock()
-		}(pName)
+		}
+
+		if anySuccess && allSucceededExhausted && !anyPartialErr && !hitPerEngineCap {
+			totalAcross = int64(len(merged))
+		}
 	}
-	wg.Wait()
 
 	durationMs := time.Since(started).Milliseconds()
 	displayQuery := formatDisplayQuery(targetProviders, req.Query, req.Structured, req.ProviderQueries)
@@ -292,14 +524,8 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 		return nil, errors.New(errMsg)
 	}
 
-	var assets []provider.Asset
-	var facets provider.Facets
-	if len(results) == 1 {
-		assets = results[0].Assets
-		facets = results[0].Facets
-	} else {
-		assets = provider.MergeAndDeduplicate(results)
-		facets = provider.ComputeFacets(assets)
+	if assets == nil {
+		assets = make([]provider.Asset, 0)
 	}
 
 	s.saveHistory(user, mode, targetProviders, displayQuery, req.Page, req.PageSize, totalAcross, len(assets), allCached, durationMs, "success", "")
@@ -311,6 +537,7 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 		MaxProviderTotal: maxProviderTotal,
 		Page:             req.Page,
 		PageSize:         req.PageSize,
+		BrowsableLimit:   browsableLimit,
 		FromCache:        allCached,
 		CachedAt:         earliestCachedAt,
 		CachedCount:      totalCachedCount,
@@ -320,6 +547,13 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 		ProviderSummary:  summaries,
 		Warnings:         warnings,
 	}, nil
+}
+
+func roundUp10(n int) int {
+	if n <= 0 {
+		return 10
+	}
+	return ((n + 9) / 10) * 10
 }
 
 func (s *SearchService) resolveProviders(requested []string) []string {

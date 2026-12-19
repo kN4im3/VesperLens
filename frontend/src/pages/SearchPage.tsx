@@ -628,8 +628,16 @@ export function SearchPage() {
   }
 
   const activeFieldCount = countStructuredFields(structuredForm)
-  const effectiveTotal = result ? Math.max(result.max_provider_total ?? result.total, result.assets.length) : 0
-  const totalPages = result ? Math.max(1, Math.ceil(effectiveTotal / result.page_size)) : 1
+  const effectiveTotal = result
+    ? result.mode === 'aggregate'
+      ? Math.max(result.total, result.assets.length)
+      : Math.max(result.max_provider_total ?? result.total, result.assets.length)
+    : 0
+  const browsableTotal =
+    result?.browsable_limit && result.browsable_limit > 0
+      ? Math.min(effectiveTotal, result.browsable_limit)
+      : effectiveTotal
+  const totalPages = result ? Math.max(1, Math.ceil(browsableTotal / result.page_size)) : 1
   const pageNumbers = buildPageNumbers(page, totalPages)
 
   return (
@@ -892,7 +900,7 @@ export function SearchPage() {
                 <Layers className="h-4 w-4 text-primary" />
                 {result.mode === 'aggregate' ? (
                   <span>
-                    各引擎合计 <strong className="text-sm font-semibold tabular-nums text-foreground">{result.total.toLocaleString()}</strong> 条 · 本页去重后{' '}
+                    共命中 <strong className="text-sm font-semibold tabular-nums text-foreground">{result.total.toLocaleString()}</strong> 条 · 本页{' '}
                     <strong className="font-semibold tabular-nums text-foreground">{result.assets.length}</strong> 条
                   </span>
                 ) : (
@@ -1182,6 +1190,11 @@ export function SearchPage() {
                 <div>
                   第 <strong className="text-foreground">{page}</strong> / {totalPages.toLocaleString()} 页 · 共{' '}
                   {effectiveTotal.toLocaleString()} 条 · 每页 {result.page_size} 条
+                  {result.browsable_limit && effectiveTotal > result.browsable_limit ? (
+                    <span className="ml-1 text-amber-600 dark:text-amber-300">
+                      （在线浏览前 {result.browsable_limit.toLocaleString()} 条，更多请用全量导出）
+                    </span>
+                  ) : null}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">

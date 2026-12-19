@@ -515,3 +515,37 @@ func TestFOFAIdentityAwareFieldSelection(t *testing.T) {
 		t.Fatalf("biz-key should request product_category and lastupdatetime, got %s", seenFields[3])
 	}
 }
+
+func TestMergeAndDeduplicateInterleaved(t *testing.T) {
+	r1 := &ProviderSearchResult{
+		Provider: "quake",
+		Assets: []Asset{
+			{IP: "1.1.1.1", Port: 80, Domain: "a1.example", Title: "A1", Sources: []string{"quake"}},
+			{IP: "2.2.2.2", Port: 443, Domain: "shared.example", Sources: []string{"quake"}},
+			{IP: "1.1.1.3", Port: 80, Domain: "a3.example", Sources: []string{"quake"}},
+		},
+	}
+	r2 := &ProviderSearchResult{
+		Provider: "fofa",
+		Assets: []Asset{
+			{IP: "3.3.3.1", Port: 80, Domain: "b1.example", Title: "B1", Sources: []string{"fofa"}},
+			{IP: "2.2.2.2", Port: 443, Domain: "shared.example", Title: "Shared Title", Sources: []string{"fofa"}},
+			{IP: "3.3.3.3", Port: 80, Domain: "b3.example", Sources: []string{"fofa"}},
+		},
+	}
+
+	merged := MergeAndDeduplicateInterleaved([]*ProviderSearchResult{r1, r2})
+	if len(merged) != 5 {
+		t.Fatalf("expected 5 deduplicated interleaved assets, got %d", len(merged))
+	}
+	wantOrder := []string{"a1.example", "b1.example", "shared.example", "a3.example", "b3.example"}
+	for i, want := range wantOrder {
+		if merged[i].Domain != want {
+			t.Fatalf("merged[%d].Domain = %q, want %q", i, merged[i].Domain, want)
+		}
+	}
+	// Verify shared asset merged metadata & sources from both engines
+	if merged[2].Title != "Shared Title" || len(merged[2].Sources) != 2 {
+		t.Fatalf("expected merged shared asset metadata & 2 sources, got %+v", merged[2])
+	}
+}
