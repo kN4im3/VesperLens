@@ -124,3 +124,58 @@ func TestResolveRelationEndpointsDeepExport(t *testing.T) {
 		t.Fatalf("explicit parent: parent=%q", p)
 	}
 }
+
+func TestOrderConfirmItemsParentsBeforeChildren(t *testing.T) {
+	// Chain A(root child) -> B -> C -> D submitted out of order: B, A, C, D.
+	// Resolving parents by index while sorting in place used to yield A, C, B, D.
+	in := []ConfirmClueItem{
+		{Name: "B", ParentName: "A"},
+		{Name: "A"},
+		{Name: "C", ParentName: "B"},
+		{Name: "D", ParentName: "C"},
+	}
+	out := orderConfirmItems(in)
+	pos := map[string]int{}
+	for i, it := range out {
+		pos[it.Name] = i
+	}
+	for _, it := range out {
+		if it.ParentName != "" && pos[it.ParentName] >= pos[it.Name] {
+			t.Fatalf("%s must come after its parent %s: %v", it.Name, it.ParentName, out)
+		}
+	}
+	if in[0].Name != "B" {
+		t.Fatal("input slice must not be mutated")
+	}
+
+	// Cycles and unknown / upward parents terminate and keep submission order.
+	cyc := orderConfirmItems([]ConfirmClueItem{
+		{Name: "X", ParentName: "Y"}, {Name: "Y", ParentName: "X"},
+		{Name: "Z", ParentName: "不在批次内"}, {Name: "U", ParentName: "X", Direction: "parent"},
+	})
+	if len(cyc) != 4 {
+		t.Fatalf("lost items: %v", cyc)
+	}
+}
+
+func TestResolveRelationEndpointsKeepsExplicitEnglishNames(t *testing.T) {
+	hdr := buildHeaderIndex([]string{"母公司", "子公司", "来源"})
+	p, c := resolveRelationEndpoints(false, []string{"IBM", "Red Hat", "aiqicha"}, hdr, "默认主企业", nil)
+	if p != "IBM" || c != "Red Hat" {
+		t.Fatalf("explicit parent/child must survive: parent=%q child=%q", p, c)
+	}
+	hdr = buildHeaderIndex([]string{"parent_name", "企业名称"})
+	if p, c = resolveRelationEndpoints(false, []string{"OpenAI", "示例云计算有限公司"}, hdr, "默认主企业", nil); p != "OpenAI" || c != "示例云计算有限公司" {
+		t.Fatalf("parent_name column: parent=%q child=%q", p, c)
+	}
+	// Shareholder sheet: an explicit English target name is not dropped either.
+	hdr = buildHeaderIndex([]string{"股东名称", "子公司"})
+	if p, c = resolveRelationEndpoints(true, []string{"大股东集团", "Acme Robotics"}, hdr, "默认主企业", nil); c != "Acme Robotics" || p != "大股东集团" {
+		t.Fatalf("shareholder sheet: parent=%q child=%q", p, c)
+	}
+	// An ambiguous 来源 column holding only a platform name still falls back.
+	hdr = buildHeaderIndex([]string{"企业名称", "来源"})
+	if p, _ = resolveRelationEndpoints(false, []string{"示例云计算有限公司", "爱企查"}, hdr, "示例集团有限公司", nil); p != "示例集团有限公司" {
+		t.Fatalf("platform source must be ignored: parent=%q", p)
+	}
+}

@@ -275,12 +275,12 @@ func sheetKindOrder(kind string) int {
 	}
 }
 
-// relationSourceAliases name columns that, depending on the exporter (ENScan_GO versions,
-// 爱企查/天眼查 exports), hold either the upstream company of the row or just the data source.
-var relationSourceAliases = []string{
-	"母公司", "parent_name", "parent", "主体企业", "上级企业", "上级单位", "所属企业", "投资来源",
-	"关联来源", "信息关联", "关联信息", "来源", "from", "infrom", "投资方",
-}
+// explicitParentAliases are columns that always hold a company name; they are taken verbatim
+// (English names such as "IBM" included). ambiguousSourceAliases may instead hold only the data
+// platform an exporter pulled the row from, so they alone go through the source heuristics.
+var explicitParentAliases = []string{"母公司", "parent_name", "parent", "主体企业", "上级企业", "上级单位", "所属企业", "投资方"}
+
+var ambiguousSourceAliases = []string{"投资来源", "关联来源", "信息关联", "关联信息", "来源", "from", "infrom"}
 
 // dataSourceTokens are values of a 来源-style column that identify the data platform rather
 // than a company. Treating them as parent names created a bogus "aiqicha" enterprise that
@@ -337,9 +337,20 @@ func sanitizeRelationCompanyCell(raw string) string {
 	return ""
 }
 
+// firstCompanyCell returns the first usable company name among aliases, in order. Aliases in
+// ambiguousSourceAliases are sanitized (platform names skipped); all others are explicit
+// company fields and are returned as written.
 func firstCompanyCell(row []string, hdr map[string]int, aliases ...string) string {
+	ambiguous := make(map[string]bool, len(ambiguousSourceAliases))
+	for _, a := range ambiguousSourceAliases {
+		ambiguous[a] = true
+	}
 	for _, a := range aliases {
-		if v := sanitizeRelationCompanyCell(cellByAliases(row, hdr, a)); v != "" {
+		v := cellByAliases(row, hdr, a)
+		if ambiguous[a] {
+			v = sanitizeRelationCompanyCell(v)
+		}
+		if v != "" {
 			return v
 		}
 	}
@@ -358,7 +369,7 @@ func resolveRelationEndpoints(isShareholderSheet bool, row []string, hdr map[str
 			childName = defaultRootName
 		}
 	} else {
-		parentName = firstCompanyCell(row, hdr, relationSourceAliases...)
+		parentName = firstCompanyCell(row, hdr, append(append([]string{}, explicitParentAliases...), ambiguousSourceAliases...)...)
 		childName = cellByAliases(row, hdr, "子公司", "child_name", "child", "被投资企业", "控股企业", "关联企业", "投资企业", "分支机构", "企业名称", "公司名称")
 		if parentName == "" {
 			parentName = inferParentByName(strings.TrimSpace(childName), namePool)

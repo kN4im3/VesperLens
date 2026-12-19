@@ -2892,6 +2892,44 @@ func (s *EnterpriseService) DiscoverEnterpriseClues(ctx context.Context, user *m
 	}, nil
 }
 
+// orderConfirmItems returns items ordered so that every item comes after the batch item it
+// names as ParentName (stable otherwise). Dependency levels are computed against an immutable
+// name lookup *before* sorting: sorting mutates the slice in place, so resolving parents by
+// index inside the comparator would read shifted, unrelated items.
+func orderConfirmItems(in []ConfirmClueItem) []ConfirmClueItem {
+	byName := make(map[string]ConfirmClueItem, len(in))
+	for _, it := range in {
+		byName[strings.ToLower(strings.TrimSpace(it.Name))] = it
+	}
+	type leveled struct {
+		item  ConfirmClueItem
+		level int
+	}
+	all := make([]leveled, len(in))
+	for i, it := range in {
+		lvl, cur := 0, it
+		for lvl < len(in) { // bounded, so a parent_name cycle cannot loop forever
+			pn := strings.ToLower(strings.TrimSpace(cur.ParentName))
+			if pn == "" || strings.EqualFold(strings.TrimSpace(cur.Direction), "parent") {
+				break
+			}
+			next, ok := byName[pn]
+			if !ok {
+				break
+			}
+			lvl++
+			cur = next
+		}
+		all[i] = leveled{item: it, level: lvl}
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].level < all[j].level })
+	out := make([]ConfirmClueItem, len(all))
+	for i, l := range all {
+		out[i] = l.item
+	}
+	return out
+}
+
 func (s *EnterpriseService) ConfirmEnterpriseClues(user *model.User, enterpriseID uint, in ConfirmCluesInput) (*ConfirmCluesResult, error) {
 	var parent model.Enterprise
 	if err := s.db.First(&parent, enterpriseID).Error; err != nil {
@@ -2918,25 +2956,7 @@ func (s *EnterpriseService) ConfirmEnterpriseClues(user *model.User, enterpriseI
 	}
 
 	// Process superior units before the units that name them as parent_name.
-	items := append([]ConfirmClueItem(nil), in.Items...)
-	batchIdx := make(map[string]int, len(items))
-	for i, it := range items {
-		batchIdx[strings.ToLower(strings.TrimSpace(it.Name))] = i
-	}
-	levelOf := func(it ConfirmClueItem) int {
-		lvl := 0
-		cur := it
-		for lvl < len(items) {
-			pi, ok := batchIdx[strings.ToLower(strings.TrimSpace(cur.ParentName))]
-			if !ok || strings.TrimSpace(cur.ParentName) == "" {
-				break
-			}
-			lvl++
-			cur = items[pi]
-		}
-		return lvl
-	}
-	sort.SliceStable(items, func(i, j int) bool { return levelOf(items[i]) < levelOf(items[j]) })
+	items := orderConfirmItems(in.Items)
 
 	for _, item := range items {
 		name := strings.TrimSpace(item.Name)
