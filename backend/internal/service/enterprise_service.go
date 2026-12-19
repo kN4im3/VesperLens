@@ -2251,6 +2251,57 @@ func buildCoreKeywordQuery(engine, core string, excludes []string) string {
 	return b.String()
 }
 
+// coreBranchMarkers are the branch-style words used by the companion query below.
+var coreBranchMarkers = []string{"分公司", "分行", "支行"}
+
+// buildCoreBranchQuery is the positive-only companion of buildCoreKeywordQuery: core brand AND a
+// branch marker. Engines match field values by substring, so the negations in the main query
+// ("cert!=\"示例科技有限公司\"") also hide "示例科技有限公司深圳分公司" — exactly the second-level
+// units being looked for. This query has no negations and therefore keeps them reachable.
+func buildCoreBranchQuery(engine, core string) string {
+	safe := strings.ReplaceAll(strings.TrimSpace(core), `"`, `\"`)
+	if safe == "" {
+		return ""
+	}
+	field, and, or := "", "", ""
+	switch engine {
+	case "quake":
+		field, and, or = "icp_keywords", " AND ", " OR "
+		parts := make([]string, 0, len(coreBranchMarkers))
+		for _, m := range coreBranchMarkers {
+			parts = append(parts, fmt.Sprintf(`%s:"%s"`, field, m))
+		}
+		return fmt.Sprintf(`%s:"%s"%s(%s)`, field, safe, and, strings.Join(parts, or))
+	case "fofa":
+		field, and, or = "cert", " && ", " || "
+	case "zoomeye":
+		field, and, or = "ssl", " && ", " || "
+	default:
+		return ""
+	}
+	parts := make([]string, 0, len(coreBranchMarkers))
+	for _, m := range coreBranchMarkers {
+		parts = append(parts, fmt.Sprintf(`%s="%s"`, field, m))
+	}
+	return fmt.Sprintf(`%s="%s"%s(%s)`, field, safe, and, strings.Join(parts, or))
+}
+
+// buildCoreKeywordQueries returns every query to run for the core-brand spread of one engine:
+// the exclusion query and, only when exclusions were actually applied, the branch companion.
+func buildCoreKeywordQueries(engine, core string, excludes []string) []string {
+	main := buildCoreKeywordQuery(engine, core, excludes)
+	if main == "" {
+		return nil
+	}
+	out := []string{main}
+	if main != buildCoreKeywordQuery(engine, core, nil) {
+		if b := buildCoreBranchQuery(engine, core); b != "" {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
 // branchUnitMarkers are name endings that denote a non-independent unit (分支机构/二级单位)
 // whose registered name is "<上级单位全称><地区/序号><标记>".
 var branchUnitMarkers = []string{
@@ -2309,8 +2360,12 @@ func inferParentByName(name string, pool []string) string {
 		}
 		if matchLen == 0 && !isBranchUnitName(p) {
 			stem := stripLegalFormOnce(p)
+			// The candidate's own stem must be strictly longer than the parent's. Names that differ
+			// only by legal form ("示例科技有限公司" vs "示例科技股份有限公司") share a stem, carry no
+			// hierarchy evidence and would otherwise infer each other as parent (a cycle).
+			nameStem := stripLegalFormOnce(name)
 			// Require a reasonably specific stem so "XX科技" does not swallow unrelated firms.
-			if stem != p && utf8.RuneCountInString(stem) >= 4 && strings.HasPrefix(name, stem) && len(name) > len(stem) {
+			if stem != p && utf8.RuneCountInString(stem) >= 4 && strings.HasPrefix(nameStem, stem) && len(nameStem) > len(stem) {
 				matchLen = len(stem)
 			}
 		}
@@ -2674,131 +2729,130 @@ func (s *EnterpriseService) DiscoverEnterpriseClues(ctx context.Context, user *m
 
 		var wg sync.WaitGroup
 		var mu sync.Mutex
+		coreExcludes := append([]string{ent.Name}, graphNames...)
 		for _, pName := range activeProvs {
-			qStr := buildCoreKeywordQuery(pName, candidateCore, append([]string{ent.Name}, graphNames...))
-			if qStr == "" {
-				continue
-			}
-			limit := 50
-			if pName == "quake" {
-				limit = 100
-			}
-			wg.Add(1)
-			go func(eng, query string, lim int) {
-				defer wg.Done()
-				res, err := s.searchSvc.FetchPoolSlice(ctx, PoolFetchOptions{
-					ProviderName:        eng,
-					Query:               query,
-					SubType:             "all",
-					Latest:              true,
-					Offset:              0,
-					Limit:               lim,
-					ForceRefresh:        in.ForceLive,
-					User:                user,
-					SourceType:          "enterprise",
-					CheckDailyLimit:     true,
-					MaxUpstreamPageSize: lim,
-					MaxFetchCap:         lim,
-				})
-				if err != nil {
+			for _, qStr := range buildCoreKeywordQueries(pName, candidateCore, coreExcludes) {
+				limit := 50
+				if pName == "quake" {
+					limit = 100
+				}
+				wg.Add(1)
+				go func(eng, query string, lim int) {
+					defer wg.Done()
+					res, err := s.searchSvc.FetchPoolSlice(ctx, PoolFetchOptions{
+						ProviderName:        eng,
+						Query:               query,
+						SubType:             "all",
+						Latest:              true,
+						Offset:              0,
+						Limit:               lim,
+						ForceRefresh:        in.ForceLive,
+						User:                user,
+						SourceType:          "enterprise",
+						CheckDailyLimit:     true,
+						MaxUpstreamPageSize: lim,
+						MaxFetchCap:         lim,
+					})
+					if err != nil {
+						mu.Lock()
+						engineReports = append(engineReports, ICPLookupEngineReport{
+							Provider:  eng,
+							QueryUsed: query,
+							Error:     err.Error(),
+						})
+						warnings = append(warnings, fmt.Sprintf("%s 核心字号(%s): %v", eng, candidateCore, err))
+						mu.Unlock()
+						return
+					}
+
+					type coreFound struct {
+						comp     string
+						compType string
+						dom      string
+						mainLic  string
+						svcLic   string
+						title    string
+						evidence string
+					}
+					found := make([]coreFound, 0)
+					for _, a := range res.Result.Assets {
+						icpComp, mLic, svcLic, compType, icpDom := extractAssetICPMetadata(a)
+						comp := strings.TrimSpace(icpComp)
+						ev := fmt.Sprintf("核心字号 ICP 反查(%s)", candidateCore)
+						if comp == "" {
+							if certOrg := extractAssetCertSubjectOrg(a); certOrg != "" {
+								comp = certOrg
+								ev = fmt.Sprintf("核心字号证书反查(%s)", candidateCore)
+							}
+						}
+						if comp == "" || !strings.Contains(strings.ToLower(comp), coreLower) {
+							continue
+						}
+						dom := ""
+						for _, cand := range []string{icpDom, a.Domain, a.Host, a.URL} {
+							if c := normalizeDomainClean(cand); isValidDomainName(c) {
+								dom = c
+								break
+							}
+						}
+						found = append(found, coreFound{
+							comp:     comp,
+							compType: compType,
+							dom:      dom,
+							mainLic:  mLic,
+							svcLic:   svcLic,
+							title:    strings.TrimSpace(a.Title),
+							evidence: ev,
+						})
+					}
+
 					mu.Lock()
+					if res.FetchedNew > 0 {
+						anyLiveCore = true
+					}
+					if res.PartialError != "" {
+						warnings = append(warnings, fmt.Sprintf("%s 核心字号(%s): %s", eng, candidateCore, res.PartialError))
+					}
+					extracted := 0
+					for _, f := range found {
+						// Do not pollute icp_records with unconfirmed candidate companies; only upsert self.
+						if strings.EqualFold(f.comp, strings.TrimSpace(ent.Name)) {
+							if f.dom != "" {
+								entIDCopy := ent.ID
+								if _, isNew, uErr := s.upsertICPRecord(user, ICPRecordInput{
+									EnterpriseID:   &entIDCopy,
+									CompanyName:    ent.Name,
+									Domain:         f.dom,
+									MainLicense:    f.mainLic,
+									ServiceLicense: f.svcLic,
+									SiteName:       f.title,
+									CompanyType:    f.compType,
+									Source:         "cyberspace",
+								}); uErr == nil {
+									if isNew {
+										icpInserted++
+									} else {
+										icpUpdated++
+									}
+								}
+							}
+							continue
+						}
+						extracted++
+						coreHits++
+						addCandidate(f.comp, f.compType, f.dom, f.mainLic, f.evidence)
+					}
 					engineReports = append(engineReports, ICPLookupEngineReport{
 						Provider:  eng,
 						QueryUsed: query,
-						Error:     err.Error(),
+						RawHits:   len(res.Result.Assets),
+						Extracted: extracted,
+						FromCache: res.FromCache,
+						Error:     res.PartialError,
 					})
-					warnings = append(warnings, fmt.Sprintf("%s 核心字号(%s): %v", eng, candidateCore, err))
 					mu.Unlock()
-					return
-				}
-
-				type coreFound struct {
-					comp     string
-					compType string
-					dom      string
-					mainLic  string
-					svcLic   string
-					title    string
-					evidence string
-				}
-				found := make([]coreFound, 0)
-				for _, a := range res.Result.Assets {
-					icpComp, mLic, svcLic, compType, icpDom := extractAssetICPMetadata(a)
-					comp := strings.TrimSpace(icpComp)
-					ev := fmt.Sprintf("核心字号 ICP 反查(%s)", candidateCore)
-					if comp == "" {
-						if certOrg := extractAssetCertSubjectOrg(a); certOrg != "" {
-							comp = certOrg
-							ev = fmt.Sprintf("核心字号证书反查(%s)", candidateCore)
-						}
-					}
-					if comp == "" || !strings.Contains(strings.ToLower(comp), coreLower) {
-						continue
-					}
-					dom := ""
-					for _, cand := range []string{icpDom, a.Domain, a.Host, a.URL} {
-						if c := normalizeDomainClean(cand); isValidDomainName(c) {
-							dom = c
-							break
-						}
-					}
-					found = append(found, coreFound{
-						comp:     comp,
-						compType: compType,
-						dom:      dom,
-						mainLic:  mLic,
-						svcLic:   svcLic,
-						title:    strings.TrimSpace(a.Title),
-						evidence: ev,
-					})
-				}
-
-				mu.Lock()
-				if res.FetchedNew > 0 {
-					anyLiveCore = true
-				}
-				if res.PartialError != "" {
-					warnings = append(warnings, fmt.Sprintf("%s 核心字号(%s): %s", eng, candidateCore, res.PartialError))
-				}
-				extracted := 0
-				for _, f := range found {
-					// Do not pollute icp_records with unconfirmed candidate companies; only upsert self.
-					if strings.EqualFold(f.comp, strings.TrimSpace(ent.Name)) {
-						if f.dom != "" {
-							entIDCopy := ent.ID
-							if _, isNew, uErr := s.upsertICPRecord(user, ICPRecordInput{
-								EnterpriseID:   &entIDCopy,
-								CompanyName:    ent.Name,
-								Domain:         f.dom,
-								MainLicense:    f.mainLic,
-								ServiceLicense: f.svcLic,
-								SiteName:       f.title,
-								CompanyType:    f.compType,
-								Source:         "cyberspace",
-							}); uErr == nil {
-								if isNew {
-									icpInserted++
-								} else {
-									icpUpdated++
-								}
-							}
-						}
-						continue
-					}
-					extracted++
-					coreHits++
-					addCandidate(f.comp, f.compType, f.dom, f.mainLic, f.evidence)
-				}
-				engineReports = append(engineReports, ICPLookupEngineReport{
-					Provider:  eng,
-					QueryUsed: query,
-					RawHits:   len(res.Result.Assets),
-					Extracted: extracted,
-					FromCache: res.FromCache,
-					Error:     res.PartialError,
-				})
-				mu.Unlock()
-			}(pName, qStr, limit)
+				}(pName, qStr, limit)
+			}
 		}
 		wg.Wait()
 

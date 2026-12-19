@@ -179,3 +179,55 @@ func TestResolveRelationEndpointsKeepsExplicitEnglishNames(t *testing.T) {
 		t.Fatalf("platform source must be ignored: parent=%q", p)
 	}
 }
+
+func TestInferParentByNameRejectsSameStemLegalFormVariants(t *testing.T) {
+	// Same stem, different legal form: no hierarchy evidence, must not infer either direction.
+	pool := []string{"示例科技有限公司", "示例科技股份有限公司"}
+	if got := inferParentByName("示例科技有限公司", pool); got != "" {
+		t.Fatalf("有限公司 must not get a parent from its legal-form twin, got %q", got)
+	}
+	if got := inferParentByName("示例科技股份有限公司", pool); got != "" {
+		t.Fatalf("股份有限公司 must not get a parent from its legal-form twin, got %q", got)
+	}
+	// Group vs company with the same stem is equally ambiguous.
+	if got := inferParentByName("示例科技集团有限公司", []string{"示例科技有限公司"}); got != "" {
+		t.Fatalf("same-stem group/company must be ambiguous, got %q", got)
+	}
+	// A genuinely longer stem still resolves, in one direction only.
+	pool = append(pool, "示例科技华南有限公司")
+	if got := inferParentByName("示例科技华南有限公司", pool[:2]); got != "示例科技有限公司" && got != "示例科技股份有限公司" {
+		t.Fatalf("longer stem should still infer a parent, got %q", got)
+	}
+	for _, other := range []string{"示例科技有限公司", "示例科技股份有限公司"} {
+		if got := inferParentByName(other, []string{"示例科技华南有限公司"}); got != "" {
+			t.Fatalf("%q must not be a child of its own descendant, got %q", other, got)
+		}
+	}
+}
+
+func TestBuildCoreKeywordQueriesKeepsBranchPath(t *testing.T) {
+	excl := []string{"示例科技有限公司"}
+	for eng, wantBranch := range map[string]string{
+		"quake":   `icp_keywords:"示例" AND (icp_keywords:"分公司" OR icp_keywords:"分行" OR icp_keywords:"支行")`,
+		"fofa":    `cert="示例" && (cert="分公司" || cert="分行" || cert="支行")`,
+		"zoomeye": `ssl="示例" && (ssl="分公司" || ssl="分行" || ssl="支行")`,
+	} {
+		qs := buildCoreKeywordQueries(eng, "示例", excl)
+		if len(qs) != 2 {
+			t.Fatalf("%s: want exclusion query + branch companion, got %v", eng, qs)
+		}
+		if qs[1] != wantBranch {
+			t.Fatalf("%s branch query:\n got  %s\n want %s", eng, qs[1], wantBranch)
+		}
+		if strings.Contains(qs[1], "!=") || strings.Contains(qs[1], "NOT") {
+			t.Fatalf("%s: companion query must not negate anything: %s", eng, qs[1])
+		}
+	}
+	// No applicable exclusion -> the plain query already reaches branches; no extra credit spent.
+	if qs := buildCoreKeywordQueries("fofa", "示例", []string{"无关企业有限公司"}); len(qs) != 1 || qs[0] != `cert="示例"` {
+		t.Fatalf("expected single plain query, got %v", qs)
+	}
+	if qs := buildCoreKeywordQueries("hunter", "示例", excl); len(qs) != 0 {
+		t.Fatalf("unsupported engine: %v", qs)
+	}
+}
