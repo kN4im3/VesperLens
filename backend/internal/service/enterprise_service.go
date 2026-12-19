@@ -1515,16 +1515,16 @@ type AggregateEnterpriseOptions struct {
 }
 
 type EnterpriseAggregateResponse struct {
-	EnterpriseID   uint                      `json:"enterprise_id"`
-	EnterpriseName string                    `json:"enterprise_name"`
-	CompanyCount   int                       `json:"company_count"`
-	DomainCount    int                       `json:"domain_count"`
-	ICPCount       int                       `json:"icp_count"`
-	TotalAssets    int                       `json:"total_assets"`
-	CachedHits     int                       `json:"cached_hits"`
-	Warnings       []string                  `json:"warnings,omitempty"`
-	Assets         []model.EnterpriseAsset   `json:"assets"`
-	Facets         provider.Facets           `json:"facets"`
+	EnterpriseID   uint                    `json:"enterprise_id"`
+	EnterpriseName string                  `json:"enterprise_name"`
+	CompanyCount   int                     `json:"company_count"`
+	DomainCount    int                     `json:"domain_count"`
+	ICPCount       int                     `json:"icp_count"`
+	TotalAssets    int                     `json:"total_assets"`
+	CachedHits     int                     `json:"cached_hits"`
+	Warnings       []string                `json:"warnings,omitempty"`
+	Assets         []model.EnterpriseAsset `json:"assets"`
+	Facets         provider.Facets         `json:"facets"`
 }
 
 func buildAggregateChunkQuery(engine string, domains []string, icps []string, orgs []string) string {
@@ -1994,8 +1994,12 @@ func extractEnterpriseCoreKeyword(raw string) string {
 }
 
 func suggestRelationTypeByName(name string) string {
+	n := strings.TrimSpace(name)
+	if isBranchUnitName(n) {
+		return "branch"
+	}
 	for _, kw := range []string{"分公司", "分社", "支行", "分部", "办事处"} {
-		if strings.Contains(name, kw) {
+		if strings.Contains(n, kw) {
 			return "branch"
 		}
 	}
@@ -2193,21 +2197,128 @@ func extractAssetCertSubjectOrg(a provider.Asset) string {
 	return ""
 }
 
-func buildCoreKeywordQuery(engine, core string) string {
-	safe := strings.ReplaceAll(strings.TrimSpace(core), `"`, `\"`)
+// maxCoreQueryExcludes caps how many already-known company names are negated in a core
+// keyword query, keeping the DSL short enough for every engine's URL/query length limits.
+const maxCoreQueryExcludes = 8
+
+// buildCoreKeywordQuery builds the brand/short-name spread query. Known company names in
+// excludes (the root itself and entities already in its graph) are negated so that the
+// limited result window is not consumed by assets of companies we already know: without
+// this, the first page of `icp_keywords:"腾讯"` is almost entirely the parent company and
+// subsidiaries never surface.
+func buildCoreKeywordQuery(engine, core string, excludes []string) string {
+	esc := func(v string) string { return strings.ReplaceAll(strings.TrimSpace(v), `"`, `\"`) }
+	safe := esc(core)
 	if safe == "" {
 		return ""
 	}
+	coreLower := strings.ToLower(strings.TrimSpace(core))
+	negs := make([]string, 0, maxCoreQueryExcludes)
+	seen := map[string]bool{}
+	for _, ex := range excludes {
+		e := esc(ex)
+		lower := strings.ToLower(e)
+		// Negating the core itself (or a name not containing it) is pointless or self-defeating.
+		if e == "" || seen[lower] || lower == coreLower || !strings.Contains(lower, coreLower) {
+			continue
+		}
+		seen[lower] = true
+		negs = append(negs, e)
+		if len(negs) >= maxCoreQueryExcludes {
+			break
+		}
+	}
+	var b strings.Builder
 	switch engine {
 	case "quake":
-		return fmt.Sprintf(`icp_keywords:"%s"`, safe)
+		fmt.Fprintf(&b, `icp_keywords:"%s"`, safe)
+		for _, n := range negs {
+			fmt.Fprintf(&b, ` AND NOT icp_keywords:"%s"`, n)
+		}
 	case "fofa":
-		return fmt.Sprintf(`cert="%s"`, safe)
+		fmt.Fprintf(&b, `cert="%s"`, safe)
+		for _, n := range negs {
+			fmt.Fprintf(&b, ` && cert!="%s"`, n)
+		}
 	case "zoomeye":
-		return fmt.Sprintf(`ssl="%s"`, safe)
+		fmt.Fprintf(&b, `ssl="%s"`, safe)
+		for _, n := range negs {
+			fmt.Fprintf(&b, ` && ssl!="%s"`, n)
+		}
 	default:
 		return ""
 	}
+	return b.String()
+}
+
+// branchUnitMarkers are name endings that denote a non-independent unit (分支机构/二级单位)
+// whose registered name is "<上级单位全称><地区/序号><标记>".
+var branchUnitMarkers = []string{
+	"分公司", "分行", "支行", "分理处", "营业部", "营业所", "分部", "办事处", "分社",
+	"分院", "分所", "分中心", "分厂", "分店", "分局", "代表处", "工作站", "服务部",
+}
+
+// legalFormSuffixes are stripped (once) from a potential parent name to obtain its stem.
+var legalFormSuffixes = []string{
+	"集团股份有限公司", "集团有限责任公司", "集团有限公司", "股份有限公司", "有限责任公司", "有限公司", "集团公司", "公司",
+}
+
+func isBranchUnitName(name string) bool {
+	for _, m := range branchUnitMarkers {
+		if strings.HasSuffix(name, m) {
+			return true
+		}
+	}
+	return false
+}
+
+func stripLegalFormOnce(name string) string {
+	for _, suf := range legalFormSuffixes {
+		if strings.HasSuffix(name, suf) {
+			return strings.TrimSpace(strings.TrimSuffix(name, suf))
+		}
+	}
+	return name
+}
+
+// inferParentByName guesses the closest superior unit of name among pool using Chinese
+// registered-name conventions, so that second-level units are attached under their real
+// parent instead of being flattened onto the root:
+//
+//	"中国移动通信集团广东有限公司深圳分公司" -> "中国移动通信集团广东有限公司" (full-name prefix)
+//	"中国移动通信集团广东有限公司"         -> "中国移动通信集团有限公司"     (stem prefix)
+//
+// The longest (most specific) match wins. Returns "" when nothing in pool qualifies.
+func inferParentByName(name string, pool []string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return ""
+	}
+	best, bestLen := "", 0
+	for _, raw := range pool {
+		p := strings.TrimSpace(raw)
+		if p == "" || p == name {
+			continue
+		}
+		matchLen := 0
+		if strings.HasPrefix(name, p) {
+			// Full-name prefix only makes sense for branch-style units: "<上级全称>XX分公司".
+			if isBranchUnitName(strings.TrimPrefix(name, p)) {
+				matchLen = len(p)
+			}
+		}
+		if matchLen == 0 && !isBranchUnitName(p) {
+			stem := stripLegalFormOnce(p)
+			// Require a reasonably specific stem so "XX科技" does not swallow unrelated firms.
+			if stem != p && utf8.RuneCountInString(stem) >= 4 && strings.HasPrefix(name, stem) && len(name) > len(stem) {
+				matchLen = len(stem)
+			}
+		}
+		if matchLen > bestLen {
+			best, bestLen = p, matchLen
+		}
+	}
+	return best
 }
 
 type DiscoverEnterpriseCluesInput struct {
@@ -2224,8 +2335,11 @@ type EnterpriseClueCandidate struct {
 	MainLicenses          []string `json:"main_licenses"`
 	Evidence              string   `json:"evidence"`
 	SuggestedRelationType string   `json:"suggested_relation_type,omitempty"`
-	AlreadyEnterpriseID   *uint    `json:"already_enterprise_id,omitempty"`
-	AlreadyLinked         bool     `json:"already_linked"`
+	// SuggestedParentName is set when the candidate looks like a second-level unit of another
+	// candidate or of an entity already in the root's graph (e.g. "XX公司深圳分公司").
+	SuggestedParentName string `json:"suggested_parent_name,omitempty"`
+	AlreadyEnterpriseID *uint  `json:"already_enterprise_id,omitempty"`
+	AlreadyLinked       bool   `json:"already_linked"`
 }
 
 type EnterpriseDiscoverResponse struct {
@@ -2241,9 +2355,12 @@ type EnterpriseDiscoverResponse struct {
 }
 
 type ConfirmClueItem struct {
-	Name         string   `json:"name"`
-	RelationType string   `json:"relation_type"`
-	Direction    string   `json:"direction"` // child (default) | parent
+	Name         string `json:"name"`
+	RelationType string `json:"relation_type"`
+	Direction    string `json:"direction"` // child (default) | parent
+	// ParentName optionally attaches a child under another unit of the root's graph (or another
+	// item of the same batch) instead of directly under the root. Ignored for direction=parent.
+	ParentName   string   `json:"parent_name,omitempty"`
 	HoldingRatio float64  `json:"holding_ratio"`
 	Notes        string   `json:"notes"`
 	Domains      []string `json:"domains,omitempty"`
@@ -2262,6 +2379,47 @@ type ConfirmCluesResult struct {
 	Warnings           []string `json:"warnings"`
 }
 
+// enterpriseGraphNames returns the names of every enterprise connected to rootID in the
+// relation graph (excluding the root, nearest first) and, separately, only its descendants.
+func (s *EnterpriseService) enterpriseGraphNames(rootID uint) (all []string, descendants []string) {
+	var allRels []model.EnterpriseRelation
+	if err := s.db.Find(&allRels).Error; err != nil || len(allRels) == 0 {
+		return nil, nil
+	}
+	depthMap, _ := buildEquityGraphTraversal(rootID, allRels, 5, 0, "both")
+	ids := make([]uint, 0, len(depthMap))
+	for id := range depthMap {
+		if id != rootID {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var ents []model.Enterprise
+	_ = s.db.Select("id", "name").Where("id IN ?", ids).Find(&ents).Error
+	abs := func(v int) int {
+		if v < 0 {
+			return -v
+		}
+		return v
+	}
+	sort.Slice(ents, func(i, j int) bool {
+		di, dj := abs(depthMap[ents[i].ID]), abs(depthMap[ents[j].ID])
+		if di != dj {
+			return di < dj
+		}
+		return ents[i].ID < ents[j].ID
+	})
+	for _, e := range ents {
+		all = append(all, e.Name)
+		if depthMap[e.ID] > 0 {
+			descendants = append(descendants, e.Name)
+		}
+	}
+	return all, descendants
+}
+
 func (s *EnterpriseService) DiscoverEnterpriseClues(ctx context.Context, user *model.User, enterpriseID uint, in DiscoverEnterpriseCluesInput) (*EnterpriseDiscoverResponse, error) {
 	started := time.Now()
 	var ent model.Enterprise
@@ -2273,6 +2431,12 @@ func (s *EnterpriseService) DiscoverEnterpriseClues(ctx context.Context, user *m
 	if len(activeProvs) == 0 {
 		return nil, errors.New("请至少选择一个已启用的测绘引擎，或前往【测绘引擎】完成 API Key 配置")
 	}
+
+	// Everything already reachable from the root (any depth, either direction). Used to mark
+	// candidates already in the graph (so a known 二级单位 is not re-linked directly under the
+	// root, flattening the hierarchy), to negate known names in the core query, and as the
+	// pool for second-level parent inference.
+	graphNames, descendantNames := s.enterpriseGraphNames(ent.ID)
 
 	lookupRes, lookupErr := s.LookupICP(ctx, user, ent.Name, "cyberspace", activeProvs, in.ForceLive)
 	engineReports := make([]ICPLookupEngineReport, 0)
@@ -2511,7 +2675,7 @@ func (s *EnterpriseService) DiscoverEnterpriseClues(ctx context.Context, user *m
 		var wg sync.WaitGroup
 		var mu sync.Mutex
 		for _, pName := range activeProvs {
-			qStr := buildCoreKeywordQuery(pName, candidateCore)
+			qStr := buildCoreKeywordQuery(pName, candidateCore, append([]string{ent.Name}, graphNames...))
 			if qStr == "" {
 				continue
 			}
@@ -2668,17 +2832,15 @@ func (s *EnterpriseService) DiscoverEnterpriseClues(ctx context.Context, user *m
 			entByLower[strings.ToLower(strings.TrimSpace(e.Name))] = e.ID
 		}
 
-		var rels []model.EnterpriseRelation
-		_ = s.db.Where("parent_id = ? OR child_id = ?", ent.ID, ent.ID).Find(&rels).Error
-		linkedSet := make(map[uint]bool, len(rels))
-		for _, r := range rels {
-			if r.ParentID == ent.ID {
-				linkedSet[r.ChildID] = true
-			}
-			if r.ChildID == ent.ID {
-				linkedSet[r.ParentID] = true
-			}
+		linkedLower := make(map[string]bool, len(graphNames))
+		for _, n := range graphNames {
+			linkedLower[strings.ToLower(strings.TrimSpace(n))] = true
 		}
+		// Superior units a candidate may hang under: the root's descendants plus other candidates.
+		parentPool := make([]string, 0, len(descendantNames)+len(candNames)+1)
+		parentPool = append(parentPool, ent.Name)
+		parentPool = append(parentPool, descendantNames...)
+		parentPool = append(parentPool, candNames...)
 
 		for key, agg := range candMap {
 			sort.Strings(agg.domains)
@@ -2694,7 +2856,10 @@ func (s *EnterpriseService) DiscoverEnterpriseClues(ctx context.Context, user *m
 			if id, ok := entByLower[key]; ok {
 				idCopy := id
 				c.AlreadyEnterpriseID = &idCopy
-				c.AlreadyLinked = linkedSet[id]
+				c.AlreadyLinked = linkedLower[key]
+			}
+			if p := inferParentByName(agg.name, parentPool); p != "" && !strings.EqualFold(p, ent.Name) {
+				c.SuggestedParentName = p
 			}
 			candidates = append(candidates, c)
 		}
@@ -2741,7 +2906,39 @@ func (s *EnterpriseService) ConfirmEnterpriseClues(user *model.User, enterpriseI
 	}
 	selfLower := strings.ToLower(strings.TrimSpace(parent.Name))
 
-	for _, item := range in.Items {
+	// Units a child may be attached under: the root and its current descendants, plus every
+	// item linked under them earlier in this batch.
+	attachable := map[string]uint{selfLower: parent.ID}
+	if _, desc := s.enterpriseGraphNames(parent.ID); len(desc) > 0 {
+		var descEnts []model.Enterprise
+		_ = s.db.Select("id", "name").Where("name IN ?", desc).Find(&descEnts).Error
+		for _, e := range descEnts {
+			attachable[strings.ToLower(strings.TrimSpace(e.Name))] = e.ID
+		}
+	}
+
+	// Process superior units before the units that name them as parent_name.
+	items := append([]ConfirmClueItem(nil), in.Items...)
+	batchIdx := make(map[string]int, len(items))
+	for i, it := range items {
+		batchIdx[strings.ToLower(strings.TrimSpace(it.Name))] = i
+	}
+	levelOf := func(it ConfirmClueItem) int {
+		lvl := 0
+		cur := it
+		for lvl < len(items) {
+			pi, ok := batchIdx[strings.ToLower(strings.TrimSpace(cur.ParentName))]
+			if !ok || strings.TrimSpace(cur.ParentName) == "" {
+				break
+			}
+			lvl++
+			cur = items[pi]
+		}
+		return lvl
+	}
+	sort.SliceStable(items, func(i, j int) bool { return levelOf(items[i]) < levelOf(items[j]) })
+
+	for _, item := range items {
 		name := strings.TrimSpace(item.Name)
 		if name == "" || strings.ToLower(name) == selfLower {
 			res.Skipped++
@@ -2773,14 +2970,24 @@ func (s *EnterpriseService) ConfirmEnterpriseClues(user *model.User, enterpriseI
 			notes = "来源: 测绘线索反查确认"
 		}
 		parentID, childID := parent.ID, child.ID
-		if strings.EqualFold(strings.TrimSpace(item.Direction), "parent") {
+		isUpward := strings.EqualFold(strings.TrimSpace(item.Direction), "parent")
+		if isUpward {
 			parentID, childID = child.ID, parent.ID
+		} else if pn := strings.ToLower(strings.TrimSpace(item.ParentName)); pn != "" && pn != selfLower {
+			if pid, ok := attachable[pn]; ok && pid != child.ID {
+				parentID = pid
+			} else {
+				res.Warnings = append(res.Warnings, fmt.Sprintf("%s 的上级单位「%s」不在当前企业图谱中，已直接挂载到 %s", name, strings.TrimSpace(item.ParentName), parent.Name))
+			}
 		}
 		_, rErr := s.CreateRelation(parentID, childID, relType, item.HoldingRatio, "", notes, "cyberspace")
 		if rErr != nil {
 			res.Skipped++
 			res.Warnings = append(res.Warnings, fmt.Sprintf("%s 关联失败: %v", name, rErr))
 			continue
+		}
+		if !isUpward {
+			attachable[strings.ToLower(strings.TrimSpace(child.Name))] = child.ID
 		}
 		// First link any unlinked ICP records whose company_name already matches this enterprise.
 		_ = s.db.Model(&model.ICPRecord{}).

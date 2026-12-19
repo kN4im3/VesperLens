@@ -569,6 +569,8 @@ export interface EnterpriseClueCandidate {
   main_licenses: string[]
   evidence: string
   suggested_relation_type?: string
+  /** 推断出的上级单位（二级单位挂载到该企业下，而不是直接挂到根企业） */
+  suggested_parent_name?: string
   already_enterprise_id?: number
   already_linked: boolean
 }
