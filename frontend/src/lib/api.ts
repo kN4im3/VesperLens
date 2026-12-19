@@ -405,8 +405,15 @@ export const api = {
     request<Enterprise>(`/enterprises/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
   deleteEnterprise: (id: number) =>
     request<{ deleted: boolean }>(`/enterprises/${id}`, { method: 'DELETE' }),
-  getEquityGraph: (id: number, depth = 3, minRatio = 0) =>
-    request<EquityGraphResponse>(`/enterprises/${id}/graph?depth=${depth}&min_ratio=${minRatio}`),
+  getEquityGraph: (
+    id: number,
+    depth = 3,
+    minRatio = 0,
+    direction: 'both' | 'down' | 'up' = 'both'
+  ) =>
+    request<EquityGraphResponse>(
+      `/enterprises/${id}/graph?depth=${depth}&min_ratio=${minRatio}&direction=${direction}`
+    ),
   createEnterpriseRelation: (
     parentId: number,
     payload: {
@@ -475,7 +482,13 @@ export const api = {
   confirmEnterpriseClues: (
     enterpriseId: number,
     payload: {
-      items: { name: string; relation_type: string; holding_ratio?: number; notes?: string }[]
+      items: {
+        name: string
+        relation_type: string
+        direction?: 'child' | 'parent'
+        holding_ratio?: number
+        notes?: string
+      }[]
     }
   ) =>
     request<ConfirmCluesResult>(`/enterprises/${enterpriseId}/confirm-clues`, {

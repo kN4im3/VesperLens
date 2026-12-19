@@ -245,6 +245,7 @@ type Enterprise struct {
 	Notes           string    `gorm:"type:text" json:"notes"`
 	Source          string    `gorm:"size:32;not null;default:'manual'" json:"source"`
 	CreatedBy       string    `gorm:"size:64" json:"created_by"`
+	ParentCount     int64     `gorm:"-" json:"parent_count"`
 	SubsidiaryCount int64     `gorm:"-" json:"subsidiary_count"`
 	ICPCount        int64     `gorm:"-" json:"icp_count"`
 	AssetCount      int64     `gorm:"-" json:"asset_count"`

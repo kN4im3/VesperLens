@@ -414,6 +414,7 @@ export interface Enterprise {
   notes: string
   source: string
   created_by: string
+  parent_count?: number
   subsidiary_count: number
   icp_count: number
   asset_count: number
@@ -467,9 +468,13 @@ export interface EquityGraphNode {
   id: number
   name: string
   credit_code: string
+  legal_person?: string
+  reg_capital?: string
   status: string
   region: string
   depth: number
+  parent_count?: number
+  subsidiary_count?: number
   icp_count: number
   asset_count: number
 }

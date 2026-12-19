@@ -237,10 +237,17 @@ func (s *EnterpriseService) upsertImportedEnterprise(user *model.User, in Enterp
 
 func classifyImportSheet(sheetName string, hdr map[string]int) string {
 	lowerSheet := strings.ToLower(sheetName)
-	isRelationSheet := (hasHeaderAlias(hdr, "母公司", "parent_name", "parent", "关联企业", "被投资企业", "投资企业", "子公司", "child_name", "控股企业") ||
-		strings.Contains(lowerSheet, "关系") || strings.Contains(lowerSheet, "投资") || strings.Contains(lowerSheet, "控股") || strings.Contains(lowerSheet, "分支")) &&
-		hasHeaderAlias(hdr, "子公司", "child_name", "child", "被投资企业", "关联企业", "投资企业", "控股企业")
-	if isRelationSheet {
+	sheetLooksRelation := strings.Contains(lowerSheet, "关系") ||
+		strings.Contains(lowerSheet, "投资") ||
+		strings.Contains(lowerSheet, "控股") ||
+		strings.Contains(lowerSheet, "分支") ||
+		strings.Contains(lowerSheet, "股东") ||
+		strings.Contains(lowerSheet, "子公司")
+	hasParentCol := hasHeaderAlias(hdr, "母公司", "parent_name", "parent", "主体企业", "关联来源", "来源", "from", "投资方", "股东名称", "股东")
+	hasChildCol := hasHeaderAlias(hdr, "子公司", "child_name", "child", "被投资企业", "关联企业", "投资企业", "控股企业", "分支机构")
+	hasAnyEntityCol := hasChildCol || hasHeaderAlias(hdr, "企业名称", "公司名称", "name", "股东名称", "股东")
+
+	if (hasParentCol && hasChildCol) || (sheetLooksRelation && hasAnyEntityCol) {
 		return "relation"
 	}
 	if hasHeaderAlias(hdr, "域名", "domain", "备案号", "网站备案/许可证号", "service_license", "main_license") ||
@@ -265,6 +272,23 @@ func sheetKindOrder(kind string) int {
 	default:
 		return 3
 	}
+}
+
+func resolveRelationEndpoints(isShareholderSheet bool, row []string, hdr map[string]int, defaultRootName string) (parentName, childName string) {
+	if isShareholderSheet {
+		parentName = cellByAliases(row, hdr, "股东名称", "股东", "投资方", "母公司", "parent_name", "parent")
+		childName = cellByAliases(row, hdr, "主体企业", "关联来源", "来源", "from", "被投资企业", "子公司", "child_name", "child", "企业名称", "公司名称")
+		if childName == "" {
+			childName = defaultRootName
+		}
+	} else {
+		parentName = cellByAliases(row, hdr, "母公司", "parent_name", "parent", "主体企业", "关联来源", "来源", "from", "投资方")
+		childName = cellByAliases(row, hdr, "子公司", "child_name", "child", "被投资企业", "控股企业", "关联企业", "投资企业", "分支机构", "企业名称", "公司名称")
+		if parentName == "" {
+			parentName = defaultRootName
+		}
+	}
+	return strings.TrimSpace(parentName), strings.TrimSpace(childName)
 }
 
 func (s *EnterpriseService) ImportSpreadsheet(user *model.User, filename string, data []byte) (*EnterpriseImportResult, error) {
@@ -298,20 +322,21 @@ func (s *EnterpriseService) ImportSpreadsheet(user *model.User, filename string,
 	})
 
 	res := &EnterpriseImportResult{}
+	defaultRootName := ""
 
 	for _, item := range ordered {
 		sheetName := item.sheet.Name
 		rows := item.sheet.Rows
 		hdr := item.hdr
 		lowerSheet := strings.ToLower(sheetName)
+		isShareholderSheet := strings.Contains(lowerSheet, "股东")
 		res.SheetsProcessed = append(res.SheetsProcessed, sheetName)
 
 		for _, row := range rows[1:] {
 			switch item.kind {
 			case "relation":
-				parentName := cellByAliases(row, hdr, "母公司", "parent_name", "parent", "主体企业", "关联来源")
-				childName := cellByAliases(row, hdr, "子公司", "child_name", "child", "被投资企业", "控股企业", "关联企业", "企业名称")
-				if parentName == "" || childName == "" {
+				parentName, childName := resolveRelationEndpoints(isShareholderSheet, row, hdr, defaultRootName)
+				if parentName == "" || childName == "" || strings.EqualFold(parentName, childName) {
 					res.Skipped++
 					continue
 				}
@@ -377,6 +402,9 @@ func (s *EnterpriseService) ImportSpreadsheet(user *model.User, filename string,
 				if name == "" {
 					res.Skipped++
 					continue
+				}
+				if defaultRootName == "" {
+					defaultRootName = name
 				}
 				created, err := s.upsertImportedEnterprise(user, EnterpriseInput{
 					Name:        name,
