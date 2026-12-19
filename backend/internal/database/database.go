@@ -134,6 +134,9 @@ func seedDefaults(db *gorm.DB, cfg *config.Config) error {
 		"max_export_rows":    "2000",
 		"icp_api_url":        "",
 		"icp_api_header":     "Authorization",
+		"reg_api_invest_url": "",
+		"reg_api_branch_url": "",
+		"reg_api_header":     "Authorization",
 	}
 	for k, v := range defaultSettings {
 		var s model.SystemSetting

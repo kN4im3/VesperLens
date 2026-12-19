@@ -32,6 +32,7 @@ import type {
   Enterprise,
   EnterpriseDiscoverResponse,
   EnterpriseImportResult,
+  RegistryExpandResult,
 } from '@/types'
 import { useAuthStore } from '@/store/authStore'
 import { Button } from '@/components/ui/button'
@@ -309,6 +310,38 @@ export function EnterprisesPage() {
     },
     onError: (e: Error) => toast.error(e.message),
   })
+
+  const [regTarget, setRegTarget] = useState<{ id: number; name: string } | null>(null)
+  const [regDepth, setRegDepth] = useState(2)
+  const [regMinRatio, setRegMinRatio] = useState(0)
+  const [regInvest, setRegInvest] = useState(true)
+  const [regBranch, setRegBranch] = useState(true)
+  const [regResult, setRegResult] = useState<RegistryExpandResult | null>(null)
+
+  const registryMutation = useMutation({
+    mutationFn: (vars: { id: number }) =>
+      api.registryExpandEnterprise(vars.id, {
+        max_depth: regDepth,
+        min_ratio: regMinRatio,
+        types: [...(regInvest ? (['invest'] as const) : []), ...(regBranch ? (['branch'] as const) : [])],
+      }),
+    onSuccess: (res) => {
+      setRegResult(res)
+      toast.success(
+        `工商穿透完成：新增企业 ${res.companies_created} 家，写入关系 ${res.relations_written} 条（请求 ${res.requests} 次）`
+      )
+      qc.invalidateQueries({ queryKey: ['enterprises'] })
+      qc.invalidateQueries({ queryKey: ['enterprises-paged'] })
+      qc.invalidateQueries({ queryKey: ['equity-graph'] })
+      qc.invalidateQueries({ queryKey: ['enterprise-detail'] })
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const openRegistryModal = (id: number, name: string) => {
+    setRegTarget({ id, name })
+    setRegResult(null)
+  }
 
   const openDiscoverModal = (id: number, name: string) => {
     const nextSeq = discoverReqSeqRef.current + 1
@@ -624,6 +657,17 @@ export function EnterprisesPage() {
                               <Radar className="h-3.5 w-3.5" /> 发现线索
                             </Button>
                           )}
+                          {canWrite && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 px-2 text-xs text-primary"
+                              title="通过工商数据接口递归查询对外投资与分支机构"
+                              onClick={() => openRegistryModal(e.id, e.name)}
+                            >
+                              <Network className="h-3.5 w-3.5" /> 工商穿透
+                            </Button>
+                          )}
                           <Button
                             variant="ghost"
                             size="sm"
@@ -790,6 +834,19 @@ export function EnterprisesPage() {
                       }}
                     >
                       <Radar className="h-3.5 w-3.5" /> 测绘发现线索
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-8 text-xs"
+                      onClick={() => {
+                        const rootEnt = (allEnterprises ?? enterprises).find(
+                          (x) => x.id === effectiveRootId
+                        )
+                        if (rootEnt) openRegistryModal(rootEnt.id, rootEnt.name)
+                      }}
+                    >
+                      <Network className="h-3.5 w-3.5" /> 工商穿透
                     </Button>
                     <Button
                       size="sm"
@@ -1257,6 +1314,118 @@ export function EnterprisesPage() {
               下载标准模板
             </Button>
             <Button onClick={() => setImportOpen(false)}>关闭</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Registry API: recursive 对外投资 / 分支机构 expansion */}
+      <Dialog
+        open={regTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !registryMutation.isPending) {
+            setRegTarget(null)
+            setRegResult(null)
+          }
+        }}
+      >
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Network className="h-4 w-4 text-primary" /> 工商穿透：子公司 / 二级单位 / 分支机构
+            </DialogTitle>
+            <DialogDescription>
+              通过「系统设置」中配置的工商数据接口，从「{regTarget?.name}」出发逐级查询对外投资与分支机构，直接写入股权图谱（来源标记为「工商接口」）。会消耗接口额度，单次最多 60 次请求、100 家企业。
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 text-xs">
+            <div className="flex flex-wrap items-center gap-4 rounded-lg border bg-muted/25 p-3">
+              <label className="flex items-center gap-2">
+                穿透层数
+                <select
+                  value={regDepth}
+                  onChange={(e) => setRegDepth(Number(e.target.value))}
+                  className="h-7 rounded-md border bg-background px-2"
+                >
+                  {[1, 2, 3, 4].map((d) => (
+                    <option key={d} value={d}>
+                      {d} 层
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex items-center gap-2">
+                仅继续深挖持股 ≥
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={regMinRatio}
+                  onChange={(e) => setRegMinRatio(Number(e.target.value) || 0)}
+                  className="h-7 w-16 bg-background text-xs"
+                />
+                %
+              </label>
+              <label className="flex items-center gap-1.5">
+                <input type="checkbox" checked={regInvest} onChange={(e) => setRegInvest(e.target.checked)} />
+                对外投资
+              </label>
+              <label className="flex items-center gap-1.5">
+                <input type="checkbox" checked={regBranch} onChange={(e) => setRegBranch(e.target.checked)} />
+                分支机构
+              </label>
+            </div>
+
+            {regResult && (
+              <div className="space-y-2">
+                <div className="flex flex-wrap gap-2">
+                  <Badge variant="secondary">新增企业 {regResult.companies_created}</Badge>
+                  <Badge variant="secondary">写入关系 {regResult.relations_written}</Badge>
+                  <Badge variant="outline">已存在保留 {regResult.relations_kept}</Badge>
+                  <Badge variant="outline">跳过 {regResult.skipped}</Badge>
+                  <Badge variant="outline">请求 {regResult.requests} 次</Badge>
+                  {regResult.truncated && <Badge variant="destructive">结果不完整</Badge>}
+                </div>
+                {regResult.warnings.length > 0 && (
+                  <ul className="list-disc space-y-0.5 pl-4 text-amber-600">
+                    {regResult.warnings.slice(0, 6).map((w) => (
+                      <li key={w}>{w}</li>
+                    ))}
+                  </ul>
+                )}
+                <div className="max-h-60 space-y-1 overflow-y-auto rounded-lg border p-2">
+                  {regResult.edges.length === 0 ? (
+                    <div className="py-4 text-center text-muted-foreground">接口未返回任何下级企业</div>
+                  ) : (
+                    regResult.edges.map((ed, i) => (
+                      <div
+                        key={`${ed.parent}>${ed.child}>${i}`}
+                        className="flex items-center gap-1.5"
+                        style={{ paddingLeft: `${(ed.depth - 1) * 14}px` }}
+                      >
+                        <Badge variant="outline" className="text-[10px]">
+                          {ed.relation_type === 'branch' ? '分支' : `投资${ed.holding_ratio > 0 ? ` ${ed.holding_ratio}%` : ''}`}
+                        </Badge>
+                        <span className="truncate" title={`${ed.parent} → ${ed.child}`}>
+                          {ed.child}
+                        </span>
+                        {ed.new_company && <Badge className="text-[10px]">新</Badge>}
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" disabled={registryMutation.isPending} onClick={() => { setRegTarget(null); setRegResult(null) }}>
+              关闭
+            </Button>
+            <Button
+              disabled={registryMutation.isPending || (!regInvest && !regBranch) || !regTarget}
+              onClick={() => regTarget && registryMutation.mutate({ id: regTarget.id })}
+            >
+              {registryMutation.isPending ? '穿透查询中...' : regResult ? '重新穿透' : '开始穿透'}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

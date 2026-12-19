@@ -4,6 +4,7 @@ import type {
   AuditLog,
   BatchSearchResponse,
   ConfirmCluesResult,
+  RegistryExpandResult,
   CreditLogsPage,
   CreditSummary,
   DashboardStats,
@@ -481,6 +482,20 @@ export const api = {
     }
   ) =>
     request<EnterpriseDiscoverResponse>(`/enterprises/${enterpriseId}/discover`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  registryExpandEnterprise: (
+    enterpriseId: number,
+    payload: {
+      max_depth?: number
+      min_ratio?: number
+      types?: ('invest' | 'branch')[]
+      max_companies?: number
+      max_requests?: number
+    }
+  ) =>
+    request<RegistryExpandResult>(`/enterprises/${enterpriseId}/registry-expand`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

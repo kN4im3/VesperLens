@@ -451,6 +451,7 @@ func (s *ProviderService) GetSettingInt(key string, fallback int) int {
 }
 
 var icpTokenAAD = []byte("cyberlens/setting/icp_api_token")
+var regTokenAAD = []byte("cyberlens/setting/reg_api_token")
 
 func (s *ProviderService) GetAllSettings() (map[string]string, error) {
 	var list []model.SystemSetting
@@ -458,19 +459,20 @@ func (s *ProviderService) GetAllSettings() (map[string]string, error) {
 		return nil, err
 	}
 	out := make(map[string]string, len(list))
-	tokenSet := false
+	tokenSet, regTokenSet := false, false
 	for _, item := range list {
 		if item.Key == "icp_api_token_enc" {
 			tokenSet = strings.TrimSpace(item.Value) != ""
 			continue
 		}
+		if item.Key == "reg_api_token_enc" {
+			regTokenSet = strings.TrimSpace(item.Value) != ""
+			continue
+		}
 		out[item.Key] = item.Value
 	}
-	if tokenSet {
-		out["icp_api_token_set"] = "true"
-	} else {
-		out["icp_api_token_set"] = "false"
-	}
+	out["icp_api_token_set"] = strconv.FormatBool(tokenSet)
+	out["reg_api_token_set"] = strconv.FormatBool(regTokenSet)
 	return out, nil
 }
 
@@ -491,6 +493,56 @@ func (s *ProviderService) GetICPAPIConfig() (urlTemplate, headerName, token, pro
 	return
 }
 
+// RegistryAPIConfig is the external 工商/企业关系 data API (investments and branches).
+type RegistryAPIConfig struct {
+	InvestURL  string // template with {keyword} and optional {page}
+	BranchURL  string // template with {keyword} and optional {page}
+	HeaderName string
+	Token      string
+	ProxyURL   string
+}
+
+func (c RegistryAPIConfig) Configured() bool { return c.InvestURL != "" || c.BranchURL != "" }
+
+func (s *ProviderService) GetRegistryAPIConfig() RegistryAPIConfig {
+	cfg := RegistryAPIConfig{
+		InvestURL:  strings.TrimSpace(s.GetSetting("reg_api_invest_url", "")),
+		BranchURL:  strings.TrimSpace(s.GetSetting("reg_api_branch_url", "")),
+		HeaderName: strings.TrimSpace(s.GetSetting("reg_api_header", "Authorization")),
+		ProxyURL:   strings.TrimSpace(s.GetSetting("proxy_url", "")),
+	}
+	if cfg.HeaderName == "" {
+		cfg.HeaderName = "Authorization"
+	}
+	if enc := strings.TrimSpace(s.GetSetting("reg_api_token_enc", "")); enc != "" {
+		if plain, err := crypto.DecryptWithAAD(s.cfg.EncryptionKey, enc, regTokenAAD); err == nil {
+			cfg.Token = plain
+		}
+	}
+	return cfg
+}
+
+// saveEncryptedToken stores (or clears with "__CLEAR__") an API token encrypted under aad.
+func (s *ProviderService) saveEncryptedToken(prefix, value string, aad []byte, label string) error {
+	switch value {
+	case "":
+		return nil
+	case "__CLEAR__":
+		if err := s.db.Save(&model.SystemSetting{Key: prefix + "_enc", Value: ""}).Error; err != nil {
+			return err
+		}
+		return s.db.Save(&model.SystemSetting{Key: prefix + "_masked", Value: ""}).Error
+	}
+	enc, err := crypto.EncryptWithAAD(s.cfg.EncryptionKey, value, aad)
+	if err != nil {
+		return fmt.Errorf("加密 %s 失败: %w", label, err)
+	}
+	if err := s.db.Save(&model.SystemSetting{Key: prefix + "_enc", Value: enc}).Error; err != nil {
+		return err
+	}
+	return s.db.Save(&model.SystemSetting{Key: prefix + "_masked", Value: crypto.MaskSecret(value)}).Error
+}
+
 func (s *ProviderService) SaveSettings(values map[string]string) error {
 	allowedKeys := map[string]bool{
 		"proxy_url":          true,
@@ -502,6 +554,10 @@ func (s *ProviderService) SaveSettings(values map[string]string) error {
 		"icp_api_url":        true,
 		"icp_api_header":     true,
 		"icp_api_token":      true,
+		"reg_api_invest_url": true,
+		"reg_api_branch_url": true,
+		"reg_api_header":     true,
+		"reg_api_token":      true,
 	}
 	for k, v := range values {
 		if !allowedKeys[k] {
@@ -509,27 +565,14 @@ func (s *ProviderService) SaveSettings(values map[string]string) error {
 		}
 		trimmed := strings.TrimSpace(v)
 		if k == "icp_api_token" {
-			switch trimmed {
-			case "":
-				continue
-			case "__CLEAR__":
-				if err := s.db.Save(&model.SystemSetting{Key: "icp_api_token_enc", Value: ""}).Error; err != nil {
-					return err
-				}
-				if err := s.db.Save(&model.SystemSetting{Key: "icp_api_token_masked", Value: ""}).Error; err != nil {
-					return err
-				}
-			default:
-				enc, err := crypto.EncryptWithAAD(s.cfg.EncryptionKey, trimmed, icpTokenAAD)
-				if err != nil {
-					return fmt.Errorf("加密 ICP 接口 Token 失败: %w", err)
-				}
-				if err := s.db.Save(&model.SystemSetting{Key: "icp_api_token_enc", Value: enc}).Error; err != nil {
-					return err
-				}
-				if err := s.db.Save(&model.SystemSetting{Key: "icp_api_token_masked", Value: crypto.MaskSecret(trimmed)}).Error; err != nil {
-					return err
-				}
+			if err := s.saveEncryptedToken("icp_api_token", trimmed, icpTokenAAD, "ICP 接口 Token"); err != nil {
+				return err
+			}
+			continue
+		}
+		if k == "reg_api_token" {
+			if err := s.saveEncryptedToken("reg_api_token", trimmed, regTokenAAD, "工商接口 Token"); err != nil {
+				return err
 			}
 			continue
 		}
