@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"cyberlens/internal/model"
 	"cyberlens/internal/provider"
@@ -1859,38 +1861,394 @@ func (s *EnterpriseService) ListEnterpriseAssetsPaged(enterpriseID uint, q strin
 
 // --- Cyberspace Enterprise Clue Discovery (Option A: existing engines only) ---
 
+var (
+	parenQualifierRe   = regexp.MustCompile(`[（(][^（）()]{1,20}[）)]`)
+	sslSubjectEndRe    = regexp.MustCompile(`(?i)\n\s*(?:issuer:|validity|subject public key info|x509v3|\s*$)`)
+	sslSubjectOrgTxtRe = regexp.MustCompile(`(?i)(?:^|\n)\s*Organization\s*:\s*([^\n]+)`)
+
+	// Ordered longest-first; NEVER include 中国 / 国家 / 中华 so state-owned brands remain intact.
+	cnRegionPrefixes = []string{
+		"内蒙古自治区", "广西壮族自治区", "西藏自治区", "宁夏回族自治区", "新疆维吾尔自治区",
+		"黑龙江省", "内蒙古", "黑龙江",
+		"北京市", "天津市", "上海市", "重庆市",
+		"河北省", "山西省", "辽宁省", "吉林省", "江苏省", "浙江省", "安徽省", "福建省",
+		"江西省", "山东省", "河南省", "湖北省", "湖南省", "广东省", "海南省", "四川省",
+		"贵州省", "云南省", "陕西省", "甘肃省", "青海省", "台湾省",
+		"深圳市", "广州市", "杭州市", "南京市", "苏州市", "无锡市", "宁波市", "温州市",
+		"成都市", "武汉市", "西安市", "郑州市", "长沙市", "合肥市", "福州市", "厦门市",
+		"青岛市", "济南市", "大连市", "沈阳市", "哈尔滨市", "长春市", "石家庄市", "太原市",
+		"南昌市", "昆明市", "贵阳市", "南宁市", "海口市", "兰州市", "银川市", "西宁市", "乌鲁木齐市",
+		"呼和浩特市", "拉萨市", "珠海市", "佛山市", "东莞市", "中山市", "常州市", "南通市",
+		"北京", "天津", "上海", "重庆",
+		"河北", "山西", "辽宁", "吉林", "江苏", "浙江", "安徽", "福建",
+		"江西", "山东", "河南", "湖北", "湖南", "广东", "广西", "海南",
+		"四川", "贵州", "云南", "西藏", "陕西", "甘肃", "青海", "宁夏", "新疆",
+		"深圳", "广州", "杭州", "南京", "苏州", "无锡", "宁波", "温州",
+		"成都", "武汉", "西安", "郑州", "长沙", "合肥", "福州", "厦门",
+		"青岛", "济南", "大连", "沈阳", "哈尔滨", "长春", "石家庄", "太原",
+		"南昌", "昆明", "贵阳", "南宁", "海口", "兰州", "银川", "西宁", "乌鲁木齐",
+		"呼和浩特", "拉萨", "珠海", "佛山", "东莞", "中山", "常州", "南通",
+	}
+
+	legalSuffixes = []string{
+		"股份有限公司", "有限责任公司", "集团有限公司", "股份公司",
+		"有限公司", "集团公司", "控股", "集团", "公司",
+		"Co., Ltd.", "Co.,Ltd.", "Limited", "Corp.", "Corporation", "Inc.", "LLC", "Ltd.", "Ltd",
+	}
+
+	industrySuffixes = []string{
+		"计算机系统", "信息科技", "信息技术", "网络科技", "网络技术", "数字科技", "数字技术",
+		"电子科技", "通信技术", "软件技术", "技术服务", "咨询服务", "网络信息", "电子商务",
+		"通信", "科技", "技术", "信息", "网络", "软件", "电子", "数字",
+	}
+
+	genericBrandStopWords = map[string]bool{
+		"科技": true, "信息": true, "网络": true, "技术": true, "集团": true, "公司": true,
+		"软件": true, "电子": true, "通信": true, "数字": true, "投资": true, "控股": true,
+		"有限": true, "股份": true, "实业": true, "发展": true, "建设": true, "服务": true,
+		"管理": true, "咨询": true, "商业": true, "贸易": true, "工程": true, "企业": true,
+	}
+)
+
+func containsHan(s string) bool {
+	for _, r := range s {
+		if unicode.Is(unicode.Han, r) {
+			return true
+		}
+	}
+	return false
+}
+
+func isValidCoreKeyword(kw string) bool {
+	trimmed := strings.TrimSpace(kw)
+	if trimmed == "" {
+		return false
+	}
+	runeLen := utf8.RuneCountInString(trimmed)
+	if runeLen > 40 {
+		return false
+	}
+	if genericBrandStopWords[trimmed] {
+		return false
+	}
+	if containsHan(trimmed) {
+		return runeLen >= 2
+	}
+	return runeLen >= 3
+}
+
+func extractEnterpriseCoreKeyword(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	// Strip parenthetical qualifiers like （中国） or (北京) only if >= 2 runes remain.
+	if stripped := strings.TrimSpace(parenQualifierRe.ReplaceAllString(s, "")); utf8.RuneCountInString(stripped) >= 2 {
+		s = stripped
+	}
+	// Strip at most 1 regional prefix (never 中国/国家/中华).
+	for _, p := range cnRegionPrefixes {
+		if strings.HasPrefix(s, p) {
+			rest := strings.TrimSpace(strings.TrimPrefix(s, p))
+			if utf8.RuneCountInString(rest) >= 2 {
+				s = rest
+				break
+			}
+		}
+	}
+	// Iteratively strip trailing legal forms and industry descriptors while preserving core length.
+	for i := 0; i < 6; i++ {
+		changed := false
+		for _, suf := range legalSuffixes {
+			if len(s) >= len(suf) && strings.EqualFold(s[len(s)-len(suf):], suf) {
+				rest := strings.TrimRight(strings.TrimSpace(s[:len(s)-len(suf)]), " ,.-_")
+				if isValidCoreKeyword(rest) || (containsHan(rest) && utf8.RuneCountInString(rest) >= 2) {
+					s = rest
+					changed = true
+					break
+				}
+			}
+		}
+		if changed {
+			continue
+		}
+		for _, suf := range industrySuffixes {
+			if strings.HasSuffix(s, suf) {
+				rest := strings.TrimSpace(strings.TrimSuffix(s, suf))
+				if isValidCoreKeyword(rest) {
+					s = rest
+					changed = true
+					break
+				}
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+	s = strings.TrimSpace(s)
+	if !isValidCoreKeyword(s) {
+		return ""
+	}
+	return s
+}
+
+func suggestRelationTypeByName(name string) string {
+	for _, kw := range []string{"分公司", "分社", "支行", "分部", "办事处"} {
+		if strings.Contains(name, kw) {
+			return "branch"
+		}
+	}
+	return "affiliate"
+}
+
+func isUsableCertOrg(val string) bool {
+	s := strings.TrimSpace(strings.Trim(val, `"'`))
+	if s == "" || strings.Contains(s, "://") {
+		return false
+	}
+	rLen := utf8.RuneCountInString(s)
+	if rLen < 2 || rLen > 80 {
+		return false
+	}
+	if _, err := netip.ParseAddr(s); err == nil {
+		return false
+	}
+	if isValidDomainName(normalizeDomainClean(s)) {
+		return false
+	}
+	return true
+}
+
+func firstOrgFromAny(v any) string {
+	switch tv := v.(type) {
+	case string:
+		if isUsableCertOrg(tv) {
+			return strings.TrimSpace(tv)
+		}
+	case []any:
+		for _, it := range tv {
+			if s, ok := it.(string); ok && isUsableCertOrg(s) {
+				return strings.TrimSpace(s)
+			}
+		}
+	case []string:
+		for _, s := range tv {
+			if isUsableCertOrg(s) {
+				return strings.TrimSpace(s)
+			}
+		}
+	}
+	return ""
+}
+
+func extractMapNested(root map[string]any, path ...string) map[string]any {
+	cur := root
+	for _, k := range path {
+		if cur == nil {
+			return nil
+		}
+		next, ok := cur[k].(map[string]any)
+		if !ok {
+			return nil
+		}
+		cur = next
+	}
+	return cur
+}
+
+func parseDNOrgValue(block string) string {
+	n := len(block)
+	inQuotes := false
+	for i := 0; i < n; i++ {
+		ch := block[i]
+		if inQuotes {
+			if ch == '\\' && i+1 < n {
+				i++
+				continue
+			}
+			if ch == '"' {
+				inQuotes = false
+			}
+			continue
+		}
+		if ch == '"' {
+			inQuotes = true
+			continue
+		}
+		if ch != 'O' && ch != 'o' {
+			continue
+		}
+		// Must start at a DN attribute boundary.
+		if i > 0 {
+			prev := block[i-1]
+			if prev != ',' && prev != '/' && prev != ';' && prev != ' ' && prev != '\t' && prev != '\n' {
+				continue
+			}
+		}
+		j := i + 1
+		for j < n && (block[j] == ' ' || block[j] == '\t') {
+			j++
+		}
+		if j >= n || block[j] != '=' {
+			continue
+		}
+		j++
+		for j < n && (block[j] == ' ' || block[j] == '\t') {
+			j++
+		}
+		if j >= n {
+			return ""
+		}
+
+		var buf strings.Builder
+		if block[j] == '"' {
+			j++
+			for j < n {
+				c := block[j]
+				if c == '\\' && j+1 < n {
+					buf.WriteByte(block[j+1])
+					j += 2
+					continue
+				}
+				if c == '"' {
+					break
+				}
+				buf.WriteByte(c)
+				j++
+			}
+		} else {
+			for j < n {
+				c := block[j]
+				if c == '\\' && j+1 < n {
+					buf.WriteByte(block[j+1])
+					j += 2
+					continue
+				}
+				if c == ',' || c == '/' || c == ';' || c == '\n' {
+					break
+				}
+				buf.WriteByte(c)
+				j++
+			}
+		}
+		if val := strings.TrimSpace(buf.String()); val != "" {
+			return val
+		}
+	}
+	return ""
+}
+
+func extractAssetCertSubjectOrg(a provider.Asset) string {
+	if a.RawData != nil {
+		// Quake: service.tls.certificate.parsed.subject.organization
+		if subj := extractMapNested(a.RawData, "service", "tls", "certificate", "parsed", "subject"); subj != nil {
+			if o := firstOrgFromAny(subj["organization"]); o != "" {
+				return o
+			}
+			if o := firstOrgFromAny(subj["O"]); o != "" {
+				return o
+			}
+		}
+		// ZoomEye: ssl.cert.subject.O / organization
+		if subj := extractMapNested(a.RawData, "ssl", "cert", "subject"); subj != nil {
+			if o := firstOrgFromAny(subj["O"]); o != "" {
+				return o
+			}
+			if o := firstOrgFromAny(subj["organization"]); o != "" {
+				return o
+			}
+		}
+		// ZoomEye alternate: ssl.subject.O / organization
+		if subj := extractMapNested(a.RawData, "ssl", "subject"); subj != nil {
+			if o := firstOrgFromAny(subj["O"]); o != "" {
+				return o
+			}
+			if o := firstOrgFromAny(subj["organization"]); o != "" {
+				return o
+			}
+		}
+	}
+
+	// Fallback: parse ONLY the Subject: block in a.SSL text (never Issuer:).
+	sslText := strings.ReplaceAll(a.SSL, "\r\n", "\n")
+	if sslText == "" {
+		return ""
+	}
+	lowerSSL := strings.ToLower(sslText)
+	idx := strings.Index(lowerSSL, "subject:")
+	if idx < 0 {
+		return ""
+	}
+	block := sslText[idx+len("subject:"):]
+	if loc := sslSubjectEndRe.FindStringIndex(block); loc != nil {
+		block = block[:loc[0]]
+	}
+	if org := parseDNOrgValue(block); isUsableCertOrg(org) {
+		return strings.TrimSpace(strings.Trim(org, `"'`))
+	}
+	if m := sslSubjectOrgTxtRe.FindStringSubmatch(block); len(m) > 1 && isUsableCertOrg(m[1]) {
+		return strings.TrimSpace(strings.Trim(m[1], `"'`))
+	}
+	return ""
+}
+
+func buildCoreKeywordQuery(engine, core string) string {
+	safe := strings.ReplaceAll(strings.TrimSpace(core), `"`, `\"`)
+	if safe == "" {
+		return ""
+	}
+	switch engine {
+	case "quake":
+		return fmt.Sprintf(`icp_keywords:"%s"`, safe)
+	case "fofa":
+		return fmt.Sprintf(`cert="%s"`, safe)
+	case "zoomeye":
+		return fmt.Sprintf(`ssl="%s"`, safe)
+	default:
+		return ""
+	}
+}
+
 type DiscoverEnterpriseCluesInput struct {
-	Providers []string `json:"providers"`
-	ForceLive bool     `json:"force_live"`
+	Providers   []string `json:"providers"`
+	ForceLive   bool     `json:"force_live"`
+	CoreKeyword string   `json:"core_keyword"`
+	DisableCore bool     `json:"disable_core"`
 }
 
 type EnterpriseClueCandidate struct {
-	Name                string   `json:"name"`
-	CompanyType         string   `json:"company_type"`
-	Domains             []string `json:"domains"`
-	MainLicenses        []string `json:"main_licenses"`
-	Evidence            string   `json:"evidence"`
-	AlreadyEnterpriseID *uint    `json:"already_enterprise_id,omitempty"`
-	AlreadyLinked       bool     `json:"already_linked"`
+	Name                  string   `json:"name"`
+	CompanyType           string   `json:"company_type"`
+	Domains               []string `json:"domains"`
+	MainLicenses          []string `json:"main_licenses"`
+	Evidence              string   `json:"evidence"`
+	SuggestedRelationType string   `json:"suggested_relation_type,omitempty"`
+	AlreadyEnterpriseID   *uint    `json:"already_enterprise_id,omitempty"`
+	AlreadyLinked         bool     `json:"already_linked"`
 }
 
 type EnterpriseDiscoverResponse struct {
-	EnterpriseID   uint                      `json:"enterprise_id"`
-	EnterpriseName string                    `json:"enterprise_name"`
-	ICPInserted    int                       `json:"icp_inserted"`
-	ICPUpdated     int                       `json:"icp_updated"`
-	ICPTotal       int                       `json:"icp_total"`
-	Candidates     []EnterpriseClueCandidate `json:"candidates"`
-	EngineReports  []ICPLookupEngineReport   `json:"engine_reports"`
-	Warnings       []string                  `json:"warnings"`
+	EnterpriseID    uint                      `json:"enterprise_id"`
+	EnterpriseName  string                    `json:"enterprise_name"`
+	CoreKeywordUsed string                    `json:"core_keyword_used,omitempty"`
+	ICPInserted     int                       `json:"icp_inserted"`
+	ICPUpdated      int                       `json:"icp_updated"`
+	ICPTotal        int                       `json:"icp_total"`
+	Candidates      []EnterpriseClueCandidate `json:"candidates"`
+	EngineReports   []ICPLookupEngineReport   `json:"engine_reports"`
+	Warnings        []string                  `json:"warnings"`
 }
 
 type ConfirmClueItem struct {
-	Name         string  `json:"name"`
-	RelationType string  `json:"relation_type"`
-	Direction    string  `json:"direction"` // child (default) | parent
-	HoldingRatio float64 `json:"holding_ratio"`
-	Notes        string  `json:"notes"`
+	Name         string   `json:"name"`
+	RelationType string   `json:"relation_type"`
+	Direction    string   `json:"direction"` // child (default) | parent
+	HoldingRatio float64  `json:"holding_ratio"`
+	Notes        string   `json:"notes"`
+	Domains      []string `json:"domains,omitempty"`
+	MainLicense  string   `json:"main_license,omitempty"`
+	CompanyType  string   `json:"company_type,omitempty"`
 }
 
 type ConfirmCluesInput struct {
@@ -2130,6 +2488,172 @@ func (s *EnterpriseService) DiscoverEnterpriseClues(ctx context.Context, user *m
 		}
 	}
 
+	// Core brand / short-name discovery across existing engines + local tables
+	coreKeywordUsed := ""
+	coreInput := strings.TrimSpace(in.CoreKeyword)
+	candidateCore := ""
+	if coreInput != "" {
+		if isValidCoreKeyword(coreInput) {
+			candidateCore = coreInput
+		} else {
+			warnings = append(warnings, fmt.Sprintf("核心字号「%s」过短或过于宽泛，已跳过字号扩散反查", coreInput))
+		}
+	} else if !in.DisableCore {
+		candidateCore = extractEnterpriseCoreKeyword(ent.Name)
+	}
+
+	if candidateCore != "" && !strings.EqualFold(candidateCore, strings.TrimSpace(ent.Name)) {
+		coreKeywordUsed = candidateCore
+		coreLower := strings.ToLower(candidateCore)
+		anyLiveCore := false
+		coreHits := 0
+
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		for _, pName := range activeProvs {
+			qStr := buildCoreKeywordQuery(pName, candidateCore)
+			if qStr == "" {
+				continue
+			}
+			limit := 50
+			if pName == "quake" {
+				limit = 100
+			}
+			wg.Add(1)
+			go func(eng, query string, lim int) {
+				defer wg.Done()
+				res, err := s.searchSvc.FetchPoolSlice(ctx, PoolFetchOptions{
+					ProviderName:        eng,
+					Query:               query,
+					SubType:             "all",
+					Latest:              true,
+					Offset:              0,
+					Limit:               lim,
+					ForceRefresh:        in.ForceLive,
+					User:                user,
+					SourceType:          "enterprise",
+					CheckDailyLimit:     true,
+					MaxUpstreamPageSize: lim,
+					MaxFetchCap:         lim,
+				})
+				if err != nil {
+					mu.Lock()
+					engineReports = append(engineReports, ICPLookupEngineReport{
+						Provider:  eng,
+						QueryUsed: query,
+						Error:     err.Error(),
+					})
+					warnings = append(warnings, fmt.Sprintf("%s 核心字号(%s): %v", eng, candidateCore, err))
+					mu.Unlock()
+					return
+				}
+
+				type coreFound struct {
+					comp     string
+					compType string
+					dom      string
+					mainLic  string
+					svcLic   string
+					title    string
+					evidence string
+				}
+				found := make([]coreFound, 0)
+				for _, a := range res.Result.Assets {
+					icpComp, mLic, svcLic, compType, icpDom := extractAssetICPMetadata(a)
+					comp := strings.TrimSpace(icpComp)
+					ev := fmt.Sprintf("核心字号 ICP 反查(%s)", candidateCore)
+					if comp == "" {
+						if certOrg := extractAssetCertSubjectOrg(a); certOrg != "" {
+							comp = certOrg
+							ev = fmt.Sprintf("核心字号证书反查(%s)", candidateCore)
+						}
+					}
+					if comp == "" || !strings.Contains(strings.ToLower(comp), coreLower) {
+						continue
+					}
+					dom := ""
+					for _, cand := range []string{icpDom, a.Domain, a.Host, a.URL} {
+						if c := normalizeDomainClean(cand); isValidDomainName(c) {
+							dom = c
+							break
+						}
+					}
+					found = append(found, coreFound{
+						comp:     comp,
+						compType: compType,
+						dom:      dom,
+						mainLic:  mLic,
+						svcLic:   svcLic,
+						title:    strings.TrimSpace(a.Title),
+						evidence: ev,
+					})
+				}
+
+				mu.Lock()
+				if res.FetchedNew > 0 {
+					anyLiveCore = true
+				}
+				if res.PartialError != "" {
+					warnings = append(warnings, fmt.Sprintf("%s 核心字号(%s): %s", eng, candidateCore, res.PartialError))
+				}
+				extracted := 0
+				for _, f := range found {
+					// Do not pollute icp_records with unconfirmed candidate companies; only upsert self.
+					if strings.EqualFold(f.comp, strings.TrimSpace(ent.Name)) {
+						if f.dom != "" {
+							entIDCopy := ent.ID
+							if _, isNew, uErr := s.upsertICPRecord(user, ICPRecordInput{
+								EnterpriseID:   &entIDCopy,
+								CompanyName:    ent.Name,
+								Domain:         f.dom,
+								MainLicense:    f.mainLic,
+								ServiceLicense: f.svcLic,
+								SiteName:       f.title,
+								CompanyType:    f.compType,
+								Source:         "cyberspace",
+							}); uErr == nil {
+								if isNew {
+									icpInserted++
+								} else {
+									icpUpdated++
+								}
+							}
+						}
+						continue
+					}
+					extracted++
+					coreHits++
+					addCandidate(f.comp, f.compType, f.dom, f.mainLic, f.evidence)
+				}
+				engineReports = append(engineReports, ICPLookupEngineReport{
+					Provider:  eng,
+					QueryUsed: query,
+					RawHits:   len(res.Result.Assets),
+					Extracted: extracted,
+					FromCache: res.FromCache,
+					Error:     res.PartialError,
+				})
+				mu.Unlock()
+			}(pName, qStr, limit)
+		}
+		wg.Wait()
+
+		s.searchSvc.saveHistory(user, "enterprise", activeProvs, fmt.Sprintf("企业字号反查: %s (%s)", ent.Name, candidateCore), 1, 100, int64(coreHits), coreHits, !anyLiveCore, time.Since(started).Milliseconds(), "success", strings.Join(warnings, "; "))
+
+		// Local 0-credit matching in ICP records and enterprise inventory
+		likeCore := "%" + candidateCore + "%"
+		var localICPs []model.ICPRecord
+		_ = s.db.Where("company_name ILIKE ?", likeCore).Limit(500).Find(&localICPs).Error
+		for _, r := range localICPs {
+			addCandidate(r.CompanyName, r.CompanyType, r.Domain, r.MainLicense, "本地 ICP 台账匹配")
+		}
+		var localEnts []model.Enterprise
+		_ = s.db.Where("name ILIKE ? AND id <> ?", likeCore, ent.ID).Limit(200).Find(&localEnts).Error
+		for _, e := range localEnts {
+			addCandidate(e.Name, "", e.Website, "", "本地企业清单匹配")
+		}
+	}
+
 	// Annotate existing enterprises & relations (either direction)
 	candidates := make([]EnterpriseClueCandidate, 0, len(candMap))
 	if len(candMap) > 0 {
@@ -2160,11 +2684,12 @@ func (s *EnterpriseService) DiscoverEnterpriseClues(ctx context.Context, user *m
 			sort.Strings(agg.domains)
 			sort.Strings(agg.licenses)
 			c := EnterpriseClueCandidate{
-				Name:         agg.name,
-				CompanyType:  agg.companyType,
-				Domains:      agg.domains,
-				MainLicenses: agg.licenses,
-				Evidence:     strings.Join(agg.evidences, " / "),
+				Name:                  agg.name,
+				CompanyType:           agg.companyType,
+				Domains:               agg.domains,
+				MainLicenses:          agg.licenses,
+				Evidence:              strings.Join(agg.evidences, " / "),
+				SuggestedRelationType: suggestRelationTypeByName(agg.name),
 			}
 			if id, ok := entByLower[key]; ok {
 				idCopy := id
@@ -2190,14 +2715,15 @@ func (s *EnterpriseService) DiscoverEnterpriseClues(ctx context.Context, user *m
 	_ = s.db.Model(&model.ICPRecord{}).Where("enterprise_id = ? OR company_name = ?", ent.ID, ent.Name).Count(&icpTotal).Error
 
 	return &EnterpriseDiscoverResponse{
-		EnterpriseID:   ent.ID,
-		EnterpriseName: ent.Name,
-		ICPInserted:    icpInserted,
-		ICPUpdated:     icpUpdated,
-		ICPTotal:       int(icpTotal),
-		Candidates:     candidates,
-		EngineReports:  engineReports,
-		Warnings:       warnings,
+		EnterpriseID:    ent.ID,
+		EnterpriseName:  ent.Name,
+		CoreKeywordUsed: coreKeywordUsed,
+		ICPInserted:     icpInserted,
+		ICPUpdated:      icpUpdated,
+		ICPTotal:        int(icpTotal),
+		Candidates:      candidates,
+		EngineReports:   engineReports,
+		Warnings:        warnings,
 	}, nil
 }
 
@@ -2255,6 +2781,58 @@ func (s *EnterpriseService) ConfirmEnterpriseClues(user *model.User, enterpriseI
 			res.Skipped++
 			res.Warnings = append(res.Warnings, fmt.Sprintf("%s 关联失败: %v", name, rErr))
 			continue
+		}
+		// First link any unlinked ICP records whose company_name already matches this enterprise.
+		_ = s.db.Model(&model.ICPRecord{}).
+			Where("enterprise_id IS NULL AND company_name = ?", child.Name).
+			Update("enterprise_id", child.ID).Error
+
+		// Associate up to 50 valid discovered domains without creating duplicate empty-license rows.
+		if len(item.Domains) > 0 {
+			entIDCopy := child.ID
+			mainLic := strings.TrimSpace(item.MainLicense)
+			compType := strings.TrimSpace(item.CompanyType)
+			limit := len(item.Domains)
+			if limit > 50 {
+				limit = 50
+			}
+			for _, rawDom := range item.Domains[:limit] {
+				dom := normalizeDomainClean(rawDom)
+				if !isValidDomainName(dom) {
+					continue
+				}
+				var existing []model.ICPRecord
+				_ = s.db.Where("domain = ?", dom).Find(&existing).Error
+				if len(existing) > 0 {
+					for i := range existing {
+						rec := &existing[i]
+						if rec.EnterpriseID != nil {
+							continue
+						}
+						if rec.CompanyName != "" && !strings.EqualFold(strings.TrimSpace(rec.CompanyName), strings.TrimSpace(child.Name)) {
+							continue
+						}
+						rec.EnterpriseID = &entIDCopy
+						rec.CompanyName = child.Name
+						if rec.MainLicense == "" && mainLic != "" {
+							rec.MainLicense = mainLic
+						}
+						if rec.CompanyType == "" && compType != "" {
+							rec.CompanyType = compType
+						}
+						_ = s.db.Save(rec).Error
+					}
+					continue
+				}
+				_, _, _ = s.upsertICPRecord(user, ICPRecordInput{
+					EnterpriseID: &entIDCopy,
+					CompanyName:  child.Name,
+					Domain:       dom,
+					MainLicense:  mainLic,
+					CompanyType:  compType,
+					Source:       "cyberspace",
+				})
+			}
 		}
 		res.CreatedRelations++
 	}

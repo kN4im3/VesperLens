@@ -473,7 +473,12 @@ export const api = {
   },
   discoverEnterpriseClues: (
     enterpriseId: number,
-    payload: { providers?: string[]; force_live?: boolean }
+    payload: {
+      providers?: string[]
+      force_live?: boolean
+      core_keyword?: string
+      disable_core?: boolean
+    }
   ) =>
     request<EnterpriseDiscoverResponse>(`/enterprises/${enterpriseId}/discover`, {
       method: 'POST',
@@ -488,6 +493,9 @@ export const api = {
         direction?: 'child' | 'parent'
         holding_ratio?: number
         notes?: string
+        domains?: string[]
+        main_license?: string
+        company_type?: string
       }[]
     }
   ) =>
