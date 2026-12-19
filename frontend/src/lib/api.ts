@@ -491,6 +491,7 @@ export const api = {
         name: string
         relation_type: string
         direction?: 'child' | 'parent'
+        parent_name?: string
         holding_ratio?: number
         notes?: string
         domains?: string[]

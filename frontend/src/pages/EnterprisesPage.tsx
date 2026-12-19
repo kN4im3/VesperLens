@@ -82,7 +82,7 @@ export function EnterprisesPage() {
   const [discoverCoreKeyword, setDiscoverCoreKeyword] = useState('')
   const [discoverResult, setDiscoverResult] = useState<EnterpriseDiscoverResponse | null>(null)
   const [selectedClues, setSelectedClues] = useState<
-    Map<string, { relation_type: string; direction: 'child' | 'parent' }>
+    Map<string, { relation_type: string; direction: 'child' | 'parent'; parent_name?: string }>
   >(new Map())
   const [activeDiscoverSeq, setActiveDiscoverSeq] = useState(0)
   const discoverReqSeqRef = useRef(0)
@@ -365,12 +365,13 @@ export function EnterprisesPage() {
         return
       }
       setDiscoverResult(res)
-      const nextSel = new Map<string, { relation_type: string; direction: 'child' | 'parent' }>()
+      const nextSel = new Map<string, { relation_type: string; direction: 'child' | 'parent'; parent_name?: string }>()
       for (const c of res.candidates) {
         if (!c.already_linked) {
           nextSel.set(c.name, {
             relation_type: c.suggested_relation_type || 'affiliate',
             direction: 'child',
+            parent_name: c.suggested_parent_name || undefined,
           })
         }
       }
@@ -400,6 +401,7 @@ export function EnterprisesPage() {
         name: string
         relation_type: string
         direction: 'child' | 'parent'
+        parent_name?: string
         domains?: string[]
         main_license?: string
         company_type?: string
@@ -440,7 +442,23 @@ export function EnterprisesPage() {
     setSelectedClues((prev) => {
       const next = new Map(prev)
       if (next.has(name)) next.delete(name)
-      else next.set(name, { relation_type: 'affiliate', direction: 'child' })
+      else {
+        const cand = discoverResult?.candidates.find((c) => c.name === name)
+        next.set(name, {
+          relation_type: cand?.suggested_relation_type || 'affiliate',
+          direction: 'child',
+          parent_name: cand?.suggested_parent_name || undefined,
+        })
+      }
+      return next
+    })
+  }
+
+  const updateClueParent = (name: string, parentName: string) => {
+    setSelectedClues((prev) => {
+      const next = new Map(prev)
+      const cur = next.get(name)
+      if (cur) next.set(name, { ...cur, parent_name: parentName || undefined })
       return next
     })
   }
@@ -1430,6 +1448,11 @@ export function EnterprisesPage() {
                                     已在清单中
                                   </Badge>
                                 ) : null}
+                                {!cand.already_linked && cand.suggested_parent_name && (
+                                  <Badge variant="outline" className="text-[10px]">
+                                    二级单位
+                                  </Badge>
+                                )}
                               </div>
                               <div className="text-[11px] text-muted-foreground">
                                 {cand.evidence}
@@ -1458,6 +1481,19 @@ export function EnterprisesPage() {
                                 <option value="child">下级子公司/关联</option>
                                 <option value="parent">上级控股公司</option>
                               </select>
+                              {selection.direction === 'child' && cand.suggested_parent_name && (
+                                <select
+                                  value={selection.parent_name ?? ''}
+                                  onChange={(e) => updateClueParent(cand.name, e.target.value)}
+                                  className="h-7 max-w-[14rem] truncate rounded-md border bg-background px-2 text-xs"
+                                  title="挂载到的上级单位"
+                                >
+                                  <option value={cand.suggested_parent_name}>
+                                    挂到: {cand.suggested_parent_name}
+                                  </option>
+                                  <option value="">挂到: {validDiscoverResult.enterprise_name}</option>
+                                </select>
+                              )}
                               <select
                                 value={selection.relation_type}
                                 onChange={(e) => updateClueRelType(cand.name, e.target.value)}
@@ -1495,6 +1531,7 @@ export function EnterprisesPage() {
                       name,
                       relation_type: sel.relation_type,
                       direction: sel.direction,
+                      parent_name: sel.direction === 'child' ? sel.parent_name : undefined,
                       domains: cand?.domains,
                       main_license: cand?.main_licenses?.[0],
                       company_type: cand?.company_type,

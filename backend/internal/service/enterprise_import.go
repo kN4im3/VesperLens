@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"cyberlens/internal/model"
 
@@ -274,21 +275,138 @@ func sheetKindOrder(kind string) int {
 	}
 }
 
-func resolveRelationEndpoints(isShareholderSheet bool, row []string, hdr map[string]int, defaultRootName string) (parentName, childName string) {
+// explicitParentAliases are columns that always hold a company name; they are taken verbatim
+// (English names such as "IBM" included). ambiguousSourceAliases may instead hold only the data
+// platform an exporter pulled the row from, so they alone go through the source heuristics.
+var explicitParentAliases = []string{"母公司", "parent_name", "parent", "主体企业", "上级企业", "上级单位", "所属企业", "投资方"}
+
+var ambiguousSourceAliases = []string{"投资来源", "关联来源", "信息关联", "关联信息", "来源", "from", "infrom"}
+
+// dataSourceTokens are values of a 来源-style column that identify the data platform rather
+// than a company. Treating them as parent names created a bogus "aiqicha" enterprise that
+// owned every imported subsidiary.
+var dataSourceTokens = []string{
+	"aiqicha", "爱企查", "tianyancha", "天眼查", "tyc", "qcc", "企查查", "qichacha", "kuaicha", "快查",
+	"xiaolanben", "小蓝本", "xlb", "riskbird", "风鸟", "qimai", "七麦", "chinaz", "站长之家", "enscan",
+	"beian", "miit", "工信部", "all", "api",
+}
+
+var relationLabelPrefixes = []string{"对外投资", "控股企业", "分支机构", "分支信息", "投资信息", "股东信息", "投资", "控股", "分支", "股东"}
+
+// sanitizeRelationCompanyCell keeps a 来源/关联 cell only when it actually names a company,
+// stripping exporter decorations such as "aiqicha:对外投资 XX有限公司".
+func sanitizeRelationCompanyCell(raw string) string {
+	v := strings.TrimSpace(raw)
+	if v == "" {
+		return ""
+	}
+	// Take the last segment of "source | label | company"-style values.
+	for _, sep := range []string{"|", "｜", "->", "→", ">", ":", "："} {
+		if idx := strings.LastIndex(v, sep); idx >= 0 {
+			v = strings.TrimSpace(v[idx+len(sep):])
+		}
+	}
+	for _, lbl := range relationLabelPrefixes {
+		// Only strip a label that is separated from the name ("对外投资 XX公司"), never the
+		// leading characters of a real name such as "投资控股有限公司".
+		if rest := strings.TrimPrefix(v, lbl); rest != v && strings.TrimLeft(rest, " \t\u3000") != rest {
+			if r := strings.TrimSpace(rest); r != "" {
+				v = r
+			}
+			break
+		}
+	}
+	lower := strings.ToLower(v)
+	for _, tok := range dataSourceTokens {
+		if lower == tok {
+			return ""
+		}
+	}
+	if containsHan(v) {
+		if utf8.RuneCountInString(v) < 4 {
+			return ""
+		}
+		return v
+	}
+	// Non-Chinese names must at least look like an organisation.
+	for _, kw := range []string{"ltd", "limited", "inc", "corp", "co.", "llc", "gmbh", "group", "company", "university"} {
+		if strings.Contains(lower, kw) {
+			return v
+		}
+	}
+	return ""
+}
+
+// firstCompanyCell returns the first usable company name among aliases, in order. Aliases in
+// ambiguousSourceAliases are sanitized (platform names skipped); all others are explicit
+// company fields and are returned as written.
+func firstCompanyCell(row []string, hdr map[string]int, aliases ...string) string {
+	ambiguous := make(map[string]bool, len(ambiguousSourceAliases))
+	for _, a := range ambiguousSourceAliases {
+		ambiguous[a] = true
+	}
+	for _, a := range aliases {
+		v := cellByAliases(row, hdr, a)
+		if ambiguous[a] {
+			v = sanitizeRelationCompanyCell(v)
+		}
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// resolveRelationEndpoints maps one relation row to (parent, child). When a non-shareholder row
+// carries no usable parent column (typical for ENScan 对外投资/控股企业/分支机构 sheets), the
+// parent is inferred from namePool by registered-name convention (so a deep export's
+// "XX子公司深圳分公司" lands under "XX子公司"), falling back to defaultRootName.
+func resolveRelationEndpoints(isShareholderSheet bool, row []string, hdr map[string]int, defaultRootName string, namePool []string) (parentName, childName string) {
 	if isShareholderSheet {
 		parentName = cellByAliases(row, hdr, "股东名称", "股东", "投资方", "母公司", "parent_name", "parent")
-		childName = cellByAliases(row, hdr, "主体企业", "关联来源", "来源", "from", "被投资企业", "子公司", "child_name", "child", "企业名称", "公司名称")
+		childName = firstCompanyCell(row, hdr, "主体企业", "关联来源", "信息关联", "来源", "from", "被投资企业", "子公司", "child_name", "child", "企业名称", "公司名称")
 		if childName == "" {
 			childName = defaultRootName
 		}
 	} else {
-		parentName = cellByAliases(row, hdr, "母公司", "parent_name", "parent", "主体企业", "关联来源", "来源", "from", "投资方")
+		parentName = firstCompanyCell(row, hdr, append(append([]string{}, explicitParentAliases...), ambiguousSourceAliases...)...)
 		childName = cellByAliases(row, hdr, "子公司", "child_name", "child", "被投资企业", "控股企业", "关联企业", "投资企业", "分支机构", "企业名称", "公司名称")
+		if parentName == "" {
+			parentName = inferParentByName(strings.TrimSpace(childName), namePool)
+		}
 		if parentName == "" {
 			parentName = defaultRootName
 		}
 	}
 	return strings.TrimSpace(parentName), strings.TrimSpace(childName)
+}
+
+// collectImportNamePool gathers every company name of the workbook (enterprise sheets and the
+// child column of relation sheets) for second-level parent inference.
+func collectImportNamePool(sheets []parsedSheet, kinds map[string]string, hdrs map[string]map[string]int) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0)
+	for _, sh := range sheets {
+		kind := kinds[sh.Name]
+		hdr := hdrs[sh.Name]
+		if (kind != "enterprise" && kind != "relation") || strings.Contains(strings.ToLower(sh.Name), "股东") {
+			continue
+		}
+		for _, row := range sh.Rows[1:] {
+			var n string
+			if kind == "enterprise" {
+				n = cellByAliases(row, hdr, "企业名称", "公司名称", "name")
+			} else {
+				n = cellByAliases(row, hdr, "子公司", "child_name", "child", "被投资企业", "控股企业", "关联企业", "投资企业", "分支机构", "企业名称", "公司名称")
+			}
+			n = strings.TrimSpace(n)
+			if n != "" && !seen[n] {
+				seen[n] = true
+				out = append(out, n)
+			}
+		}
+	}
+	return out
 }
 
 func (s *EnterpriseService) ImportSpreadsheet(user *model.User, filename string, data []byte) (*EnterpriseImportResult, error) {
@@ -320,6 +438,15 @@ func (s *EnterpriseService) ImportSpreadsheet(user *model.User, filename string,
 	sort.SliceStable(ordered, func(i, j int) bool {
 		return sheetKindOrder(ordered[i].kind) < sheetKindOrder(ordered[j].kind)
 	})
+	kinds := make(map[string]string, len(ordered))
+	hdrs := make(map[string]map[string]int, len(ordered))
+	poolSheets := make([]parsedSheet, 0, len(ordered))
+	for _, it := range ordered {
+		kinds[it.sheet.Name] = it.kind
+		hdrs[it.sheet.Name] = it.hdr
+		poolSheets = append(poolSheets, it.sheet)
+	}
+	namePool := collectImportNamePool(poolSheets, kinds, hdrs)
 
 	res := &EnterpriseImportResult{}
 	defaultRootName := ""
@@ -335,7 +462,7 @@ func (s *EnterpriseService) ImportSpreadsheet(user *model.User, filename string,
 		for _, row := range rows[1:] {
 			switch item.kind {
 			case "relation":
-				parentName, childName := resolveRelationEndpoints(isShareholderSheet, row, hdr, defaultRootName)
+				parentName, childName := resolveRelationEndpoints(isShareholderSheet, row, hdr, defaultRootName, namePool)
 				if parentName == "" || childName == "" || strings.EqualFold(parentName, childName) {
 					res.Skipped++
 					continue
