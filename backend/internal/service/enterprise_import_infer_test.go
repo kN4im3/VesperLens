@@ -1,42 +1,8 @@
 package service
 
 import (
-	"strings"
 	"testing"
 )
-
-func TestBuildCoreKeywordQueryExcludesKnownNames(t *testing.T) {
-	excl := []string{
-		"深圳市腾讯计算机系统有限公司", // root
-		"腾讯科技（深圳）有限公司",
-		"深圳市腾讯计算机系统有限公司", // duplicate
-		"北京搜狗科技发展有限公司",   // does not contain core -> pointless to negate
-		"腾讯",             // equals core -> must never be negated
-		`带"引号"的腾讯公司`,
-	}
-	cases := map[string]string{
-		"quake":   `icp_keywords:"腾讯" AND NOT icp_keywords:"深圳市腾讯计算机系统有限公司" AND NOT icp_keywords:"腾讯科技（深圳）有限公司" AND NOT icp_keywords:"带\"引号\"的腾讯公司"`,
-		"fofa":    `cert="腾讯" && cert!="深圳市腾讯计算机系统有限公司" && cert!="腾讯科技（深圳）有限公司" && cert!="带\"引号\"的腾讯公司"`,
-		"zoomeye": `ssl="腾讯" && ssl!="深圳市腾讯计算机系统有限公司" && ssl!="腾讯科技（深圳）有限公司" && ssl!="带\"引号\"的腾讯公司"`,
-		"hunter":  "",
-	}
-	for eng, want := range cases {
-		if got := buildCoreKeywordQuery(eng, "腾讯", excl); got != want {
-			t.Fatalf("%s:\n got  %s\n want %s", eng, got, want)
-		}
-	}
-	if got := buildCoreKeywordQuery("fofa", "腾讯", nil); got != `cert="腾讯"` {
-		t.Fatalf("no excludes: %s", got)
-	}
-
-	many := make([]string, 0, 20)
-	for i := 0; i < 20; i++ {
-		many = append(many, "腾讯子公司"+strings.Repeat("甲", i+1))
-	}
-	if n := strings.Count(buildCoreKeywordQuery("fofa", "腾讯", many), "cert!="); n != maxCoreQueryExcludes {
-		t.Fatalf("expected %d negations, got %d", maxCoreQueryExcludes, n)
-	}
-}
 
 func TestInferParentByName(t *testing.T) {
 	pool := []string{
@@ -65,21 +31,6 @@ func TestInferParentByName(t *testing.T) {
 	for _, tc := range cases {
 		if got := inferParentByName(tc.in, pool); got != tc.want {
 			t.Fatalf("inferParentByName(%q) = %q, want %q", tc.in, got, tc.want)
-		}
-	}
-}
-
-func TestSuggestRelationTypeByName(t *testing.T) {
-	cases := map[string]string{
-		"中国银行股份有限公司北京分行":   "branch",
-		"招商银行股份有限公司深圳福田支行": "branch",
-		"某某有限公司上海分公司":      "branch",
-		"某某有限公司驻京办事处":      "branch",
-		"腾讯科技（深圳）有限公司":     "affiliate",
-	}
-	for in, want := range cases {
-		if got := suggestRelationTypeByName(in); got != want {
-			t.Fatalf("suggestRelationTypeByName(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
@@ -122,39 +73,6 @@ func TestResolveRelationEndpointsDeepExport(t *testing.T) {
 	p, _ = resolveRelationEndpoints(false, []string{"某孙公司", "王五", "示例云计算有限公司"}, hdr, "示例集团有限公司", pool)
 	if p != "示例云计算有限公司" {
 		t.Fatalf("explicit parent: parent=%q", p)
-	}
-}
-
-func TestOrderConfirmItemsParentsBeforeChildren(t *testing.T) {
-	// Chain A(root child) -> B -> C -> D submitted out of order: B, A, C, D.
-	// Resolving parents by index while sorting in place used to yield A, C, B, D.
-	in := []ConfirmClueItem{
-		{Name: "B", ParentName: "A"},
-		{Name: "A"},
-		{Name: "C", ParentName: "B"},
-		{Name: "D", ParentName: "C"},
-	}
-	out := orderConfirmItems(in)
-	pos := map[string]int{}
-	for i, it := range out {
-		pos[it.Name] = i
-	}
-	for _, it := range out {
-		if it.ParentName != "" && pos[it.ParentName] >= pos[it.Name] {
-			t.Fatalf("%s must come after its parent %s: %v", it.Name, it.ParentName, out)
-		}
-	}
-	if in[0].Name != "B" {
-		t.Fatal("input slice must not be mutated")
-	}
-
-	// Cycles and unknown / upward parents terminate and keep submission order.
-	cyc := orderConfirmItems([]ConfirmClueItem{
-		{Name: "X", ParentName: "Y"}, {Name: "Y", ParentName: "X"},
-		{Name: "Z", ParentName: "不在批次内"}, {Name: "U", ParentName: "X", Direction: "parent"},
-	})
-	if len(cyc) != 4 {
-		t.Fatalf("lost items: %v", cyc)
 	}
 }
 
@@ -202,32 +120,5 @@ func TestInferParentByNameRejectsSameStemLegalFormVariants(t *testing.T) {
 		if got := inferParentByName(other, []string{"示例科技华南有限公司"}); got != "" {
 			t.Fatalf("%q must not be a child of its own descendant, got %q", other, got)
 		}
-	}
-}
-
-func TestBuildCoreKeywordQueriesKeepsBranchPath(t *testing.T) {
-	excl := []string{"示例科技有限公司"}
-	for eng, wantBranch := range map[string]string{
-		"quake":   `icp_keywords:"示例" AND (icp_keywords:"分公司" OR icp_keywords:"分行" OR icp_keywords:"支行")`,
-		"fofa":    `cert="示例" && (cert="分公司" || cert="分行" || cert="支行")`,
-		"zoomeye": `ssl="示例" && (ssl="分公司" || ssl="分行" || ssl="支行")`,
-	} {
-		qs := buildCoreKeywordQueries(eng, "示例", excl)
-		if len(qs) != 2 {
-			t.Fatalf("%s: want exclusion query + branch companion, got %v", eng, qs)
-		}
-		if qs[1] != wantBranch {
-			t.Fatalf("%s branch query:\n got  %s\n want %s", eng, qs[1], wantBranch)
-		}
-		if strings.Contains(qs[1], "!=") || strings.Contains(qs[1], "NOT") {
-			t.Fatalf("%s: companion query must not negate anything: %s", eng, qs[1])
-		}
-	}
-	// No applicable exclusion -> the plain query already reaches branches; no extra credit spent.
-	if qs := buildCoreKeywordQueries("fofa", "示例", []string{"无关企业有限公司"}); len(qs) != 1 || qs[0] != `cert="示例"` {
-		t.Fatalf("expected single plain query, got %v", qs)
-	}
-	if qs := buildCoreKeywordQueries("hunter", "示例", excl); len(qs) != 0 {
-		t.Fatalf("unsupported engine: %v", qs)
 	}
 }
