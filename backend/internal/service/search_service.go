@@ -65,6 +65,7 @@ type SearchResponse struct {
 	MaxProviderTotal int64                           `json:"max_provider_total"`
 	Page             int                             `json:"page"`
 	PageSize         int                             `json:"page_size"`
+	BrowsableLimit   int64                           `json:"browsable_limit,omitempty"`
 	FromCache        bool                            `json:"from_cache"`
 	CachedAt         *time.Time                      `json:"cached_at,omitempty"`
 	CachedCount      int                             `json:"cached_count"`
@@ -196,6 +197,7 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 		anySuccess       = false
 		totalAcross      int64
 		maxProviderTotal int64
+		browsableLimit   int64
 		totalCachedCount int
 		earliestCachedAt *time.Time
 		assets           []provider.Asset
@@ -272,9 +274,18 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 			}
 		}
 	} else {
-		const aggregatePrefixCap = 500
+		const aggregateMaxWindow = 1000
+		const maxExpandRounds = 30
 		nEng := len(targetProviders)
 		needEnd := offset + req.PageSize
+		if needEnd > aggregateMaxWindow {
+			return nil, fmt.Errorf("多引擎聚合分页最多支持在线浏览前 %d 条去重结果，请缩小筛选条件、切换单引擎查询或使用「全量导出」", aggregateMaxWindow)
+		}
+		perEngineCap := roundUp10(needEnd + 100)
+		if perEngineCap > aggregateMaxWindow {
+			perEngineCap = aggregateMaxWindow
+		}
+		browsableLimit = aggregateMaxWindow
 
 		slotPoolRes := make([]*PoolFetchResult, nEng)
 		slotErr := make([]error, nEng)
@@ -331,6 +342,7 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 						slotExhausted[i] = true
 						return
 					}
+					slotErr[i] = nil
 					slotPoolRes[i] = poolRes
 					if !poolRes.FromCache {
 						slotUsedLive[i] = true
@@ -346,96 +358,92 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 		}
 
 		var merged []provider.Asset
-		if needEnd <= aggregatePrefixCap {
-			perEngineNeed := roundUp10((needEnd + nEng - 1) / nEng)
-			if perEngineNeed > needEnd {
-				perEngineNeed = needEnd
-			}
-			for round := 0; round < 4; round++ {
-				var toFetch []int
-				for i := 0; i < nEng; i++ {
-					if slotProviders[i] == nil || slotQuery[i] == "" || slotExhausted[i] {
-						continue
-					}
-					if slotPoolRes[i] != nil && len(slotPoolRes[i].Result.Assets) >= perEngineNeed {
-						continue
-					}
-					toFetch = append(toFetch, i)
-				}
-				if len(toFetch) > 0 {
-					fetchSlots(toFetch, 0, perEngineNeed, req.ForceLive && round == 0)
-				}
-
-				activeResults := make([]*provider.ProviderSearchResult, 0, nEng)
-				for i := 0; i < nEng; i++ {
-					if slotPoolRes[i] != nil && slotPoolRes[i].Result != nil {
-						activeResults = append(activeResults, slotPoolRes[i].Result)
-					}
-				}
-				merged = provider.MergeAndDeduplicateInterleaved(activeResults)
-				if len(merged) >= needEnd {
-					break
-				}
-				expandable := 0
-				for i := 0; i < nEng; i++ {
-					if slotProviders[i] != nil && slotQuery[i] != "" && !slotExhausted[i] {
-						expandable++
-					}
-				}
-				if expandable == 0 {
-					break
-				}
-				missing := needEnd - len(merged)
-				step := roundUp10((missing + expandable - 1) / expandable)
-				perEngineNeed += step
-				if perEngineNeed > aggregatePrefixCap {
-					perEngineNeed = aggregatePrefixCap
-				}
-			}
-
-			facets = provider.ComputeFacets(merged)
-			start := offset
-			if start > len(merged) {
-				start = len(merged)
-			}
-			end := start + req.PageSize
-			if end > len(merged) {
-				end = len(merged)
-			}
-			assets = merged[start:end]
-		} else {
-			rawPerEng := (req.PageSize + nEng - 1) / nEng
-			perEngSize := 10
-			for _, opt := range []int{10, 20, 50, 100} {
-				if opt >= rawPerEng {
-					perEngSize = opt
-					break
-				}
-			}
-			if perEngSize > upstreamMax {
-				perEngSize = upstreamMax
-			}
+		hitPerEngineCap := false
+		perEngineNeed := roundUp10((needEnd + nEng - 1) / nEng)
+		if perEngineNeed > perEngineCap {
+			perEngineNeed = perEngineCap
+		}
+		for round := 0; round < maxExpandRounds; round++ {
 			var toFetch []int
 			for i := 0; i < nEng; i++ {
-				if slotProviders[i] != nil && slotQuery[i] != "" {
-					toFetch = append(toFetch, i)
+				if slotProviders[i] == nil || slotQuery[i] == "" || slotExhausted[i] {
+					continue
 				}
+				if slotPoolRes[i] != nil && len(slotPoolRes[i].Result.Assets) >= perEngineNeed {
+					continue
+				}
+				toFetch = append(toFetch, i)
 			}
-			fetchSlots(toFetch, (req.Page-1)*perEngSize, perEngSize, req.ForceLive)
+			if len(toFetch) > 0 {
+				fetchSlots(toFetch, 0, perEngineNeed, req.ForceLive && round == 0)
+			}
 
 			activeResults := make([]*provider.ProviderSearchResult, 0, nEng)
+			rawFetchedSum := 0
 			for i := 0; i < nEng; i++ {
 				if slotPoolRes[i] != nil && slotPoolRes[i].Result != nil {
 					activeResults = append(activeResults, slotPoolRes[i].Result)
+					rawFetchedSum += len(slotPoolRes[i].Result.Assets)
 				}
 			}
 			merged = provider.MergeAndDeduplicateInterleaved(activeResults)
-			facets = provider.ComputeFacets(merged)
-			assets = merged
-			if len(assets) > req.PageSize {
-				assets = assets[:req.PageSize]
+			if len(merged) >= needEnd {
+				break
+			}
+			expandable := 0
+			for i := 0; i < nEng; i++ {
+				if slotProviders[i] != nil && slotQuery[i] != "" && !slotExhausted[i] {
+					expandable++
+				}
+			}
+			if expandable == 0 {
+				break
+			}
+			if perEngineNeed >= perEngineCap {
+				hitPerEngineCap = true
+				break
+			}
+			missing := needEnd - len(merged)
+			var estRawNeeded int
+			if rawFetchedSum > 0 && len(merged) > 0 && len(merged) < rawFetchedSum {
+				estRawNeeded = (missing*rawFetchedSum + len(merged) - 1) / len(merged)
+			} else if len(merged) == 0 {
+				estRawNeeded = missing * expandable
+			} else {
+				estRawNeeded = missing
+			}
+			step := roundUp10((estRawNeeded + expandable - 1) / expandable)
+			if step < 10 {
+				step = 10
+			}
+			nextNeed := perEngineNeed + step
+			if nextNeed > perEngineCap {
+				nextNeed = perEngineCap
+			}
+			if nextNeed <= perEngineNeed {
+				hitPerEngineCap = true
+				break
+			}
+			perEngineNeed = nextNeed
+			if round == maxExpandRounds-1 {
+				hitPerEngineCap = true
 			}
 		}
+
+		if hitPerEngineCap {
+			warnings = append(warnings, fmt.Sprintf("已达多引擎单引擎前缀拉取上限（%d 条），当前去重命中 %d 条；如需更多请缩小筛选条件或使用「全量导出」", perEngineCap, len(merged)))
+		}
+
+		facets = provider.ComputeFacets(merged)
+		start := offset
+		if start > len(merged) {
+			start = len(merged)
+		}
+		end := start + req.PageSize
+		if end > len(merged) {
+			end = len(merged)
+		}
+		assets = merged[start:end]
 
 		summaries = make([]provider.ProviderSearchResult, 0, nEng)
 		allSucceededExhausted := true
@@ -445,23 +453,30 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 				warnings = append(warnings, slotSkipReason[i])
 				continue
 			}
-			if slotErr[i] != nil {
-				warnings = append(warnings, fmt.Sprintf("%s: %v", slotProviders[i].DisplayName(), slotErr[i]))
-				summaries = append(summaries, provider.ProviderSearchResult{
-					Provider:  name,
-					QueryUsed: slotQuery[i],
-					Error:     slotErr[i].Error(),
-				})
-				continue
-			}
 			poolRes := slotPoolRes[i]
 			if poolRes == nil || poolRes.Result == nil {
+				if slotErr[i] != nil {
+					warnings = append(warnings, fmt.Sprintf("%s: %v", slotProviders[i].DisplayName(), slotErr[i]))
+					summaries = append(summaries, provider.ProviderSearchResult{
+						Provider:  name,
+						QueryUsed: slotQuery[i],
+						Error:     slotErr[i].Error(),
+					})
+				}
 				continue
 			}
 			res := poolRes.Result
+			var partialParts []string
 			if poolRes.PartialError != "" {
+				partialParts = append(partialParts, poolRes.PartialError)
+			}
+			if slotErr[i] != nil {
+				partialParts = append(partialParts, slotErr[i].Error())
+			}
+			partialMsg := strings.Join(partialParts, "; ")
+			if partialMsg != "" {
 				anyPartialErr = true
-				warnings = append(warnings, fmt.Sprintf("%s: %s", slotProviders[i].DisplayName(), poolRes.PartialError))
+				warnings = append(warnings, fmt.Sprintf("%s: %s", slotProviders[i].DisplayName(), partialMsg))
 			}
 			if !slotExhausted[i] {
 				allSucceededExhausted = false
@@ -484,6 +499,7 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 				QueryUsed:   res.QueryUsed,
 				Total:       res.Total,
 				DurationMs:  res.DurationMs,
+				Error:       partialMsg,
 				FromCache:   !slotUsedLive[i],
 				CachedAt:    poolRes.CachedAt,
 				CachedCount: poolRes.CachedCount,
@@ -491,7 +507,7 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 			})
 		}
 
-		if needEnd <= aggregatePrefixCap && anySuccess && allSucceededExhausted && !anyPartialErr {
+		if anySuccess && allSucceededExhausted && !anyPartialErr && !hitPerEngineCap {
 			totalAcross = int64(len(merged))
 		}
 	}
@@ -521,6 +537,7 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 		MaxProviderTotal: maxProviderTotal,
 		Page:             req.Page,
 		PageSize:         req.PageSize,
+		BrowsableLimit:   browsableLimit,
 		FromCache:        allCached,
 		CachedAt:         earliestCachedAt,
 		CachedCount:      totalCachedCount,

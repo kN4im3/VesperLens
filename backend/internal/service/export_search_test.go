@@ -242,3 +242,230 @@ func TestMultiEngineSearchPaginationExactPageSize(t *testing.T) {
 		t.Fatalf("expected 15 unique assets across pages 1 and 2, got %d", len(seen))
 	}
 }
+
+func TestMultiEngineSearchPaginationBeyond500Contiguous(t *testing.T) {
+	reg := provider.NewRegistry()
+	svc := NewSearchService(nil, reg, nil, nil)
+
+	// 2 disjoint engines, 400 items each (800 unique total)
+	makeItems := func(prefix, src string, n int) []provider.Asset {
+		out := make([]provider.Asset, 0, n)
+		for i := 0; i < n; i++ {
+			out = append(out, provider.Asset{
+				IP:      fmt.Sprintf("%s.%d.%d", prefix, i/250, i%250),
+				Port:    443,
+				Domain:  fmt.Sprintf("%s-%d.example", src, i),
+				Sources: []string{src},
+			})
+		}
+		return out
+	}
+	datasets := map[string][]provider.Asset{
+		"quake": makeItems("10.1", "quake", 400),
+		"fofa":  makeItems("10.2", "fofa", 400),
+	}
+
+	svc.fetchPoolFn = func(ctx context.Context, opts PoolFetchOptions) (*PoolFetchResult, error) {
+		all := datasets[opts.ProviderName]
+		start := opts.Offset
+		if start > len(all) {
+			start = len(all)
+		}
+		end := opts.Offset + opts.Limit
+		if end > len(all) {
+			end = len(all)
+		}
+		slice := make([]provider.Asset, end-start)
+		copy(slice, all[start:end])
+		return &PoolFetchResult{
+			Result: &provider.ProviderSearchResult{
+				Provider:  opts.ProviderName,
+				QueryUsed: opts.Query,
+				Total:     int64(len(all)),
+				Assets:    slice,
+				Facets:    provider.ComputeFacets(slice),
+			},
+			FromCache:   false,
+			CachedCount: end,
+			FetchedNew:  end - start,
+		}, nil
+	}
+
+	p10, err := svc.Search(context.Background(), nil, SearchRequest{
+		Mode:      "aggregate",
+		Providers: []string{"quake", "fofa"},
+		Query:     `domain="example"`,
+		Page:      10,
+		PageSize:  50,
+	})
+	if err != nil {
+		t.Fatalf("page 10 search failed: %v", err)
+	}
+	if len(p10.Assets) != 50 {
+		t.Fatalf("expected 50 assets on page 10, got %d", len(p10.Assets))
+	}
+	if p10.BrowsableLimit != 1000 {
+		t.Fatalf("expected BrowsableLimit=1000, got %d", p10.BrowsableLimit)
+	}
+
+	p11, err := svc.Search(context.Background(), nil, SearchRequest{
+		Mode:      "aggregate",
+		Providers: []string{"quake", "fofa"},
+		Query:     `domain="example"`,
+		Page:      11,
+		PageSize:  50,
+	})
+	if err != nil {
+		t.Fatalf("page 11 search failed: %v", err)
+	}
+	if len(p11.Assets) != 50 {
+		t.Fatalf("expected 50 assets on page 11, got %d", len(p11.Assets))
+	}
+
+	// Verify exact contiguous interleaved ranges:
+	// Page 10 (offsets 450..499) -> quake-225..249 & fofa-225..249
+	// Page 11 (offsets 500..549) -> quake-250..274 & fofa-250..274
+	if p10.Assets[0].Domain != "quake-225.example" || p10.Assets[49].Domain != "fofa-249.example" {
+		t.Fatalf("unexpected page 10 boundaries: first=%s last=%s", p10.Assets[0].Domain, p10.Assets[49].Domain)
+	}
+	if p11.Assets[0].Domain != "quake-250.example" || p11.Assets[49].Domain != "fofa-274.example" {
+		t.Fatalf("unexpected page 11 boundaries (skipped rows?): first=%s last=%s", p11.Assets[0].Domain, p11.Assets[49].Domain)
+	}
+
+	seen := make(map[string]bool)
+	for _, a := range append(p10.Assets, p11.Assets...) {
+		if seen[a.Domain] {
+			t.Fatalf("duplicate domain across page 10 and page 11: %s", a.Domain)
+		}
+		seen[a.Domain] = true
+	}
+
+	// Exceeding aggregateMaxWindow (1000) must return an explicit error
+	if _, err := svc.Search(context.Background(), nil, SearchRequest{
+		Mode:      "aggregate",
+		Providers: []string{"quake", "fofa"},
+		Query:     `domain="example"`,
+		Page:      11,
+		PageSize:  100,
+	}); err == nil {
+		t.Fatal("expected error when needEnd exceeds 1000 aggregate window")
+	}
+}
+
+func TestMultiEngineSearchPaginationHeavyOverlapAndCap(t *testing.T) {
+	reg := provider.NewRegistry()
+
+	// Case 1: 2 engines returning identical 600 ordered assets; page 5 with page_size=100 (needEnd=500)
+	// must return a full 100 items (not stop early after 4 rounds).
+	svc := NewSearchService(nil, reg, nil, nil)
+	makeShared := func(src string, n int) []provider.Asset {
+		out := make([]provider.Asset, 0, n)
+		for i := 0; i < n; i++ {
+			out = append(out, provider.Asset{
+				IP:      fmt.Sprintf("192.0.%d.%d", i/250, i%250),
+				Port:    80,
+				Domain:  fmt.Sprintf("shared-%d.example", i),
+				Sources: []string{src},
+			})
+		}
+		return out
+	}
+	sharedData := map[string][]provider.Asset{
+		"quake": makeShared("quake", 600),
+		"fofa":  makeShared("fofa", 600),
+	}
+	svc.fetchPoolFn = func(ctx context.Context, opts PoolFetchOptions) (*PoolFetchResult, error) {
+		all := sharedData[opts.ProviderName]
+		end := opts.Offset + opts.Limit
+		if end > len(all) {
+			end = len(all)
+		}
+		start := opts.Offset
+		if start > len(all) {
+			start = len(all)
+		}
+		slice := make([]provider.Asset, end-start)
+		copy(slice, all[start:end])
+		return &PoolFetchResult{
+			Result: &provider.ProviderSearchResult{
+				Provider:  opts.ProviderName,
+				QueryUsed: opts.Query,
+				Total:     int64(len(all)),
+				Assets:    slice,
+				Facets:    provider.ComputeFacets(slice),
+			},
+			CachedCount: end,
+			FetchedNew:  end - start,
+		}, nil
+	}
+
+	p5, err := svc.Search(context.Background(), nil, SearchRequest{
+		Mode:      "aggregate",
+		Providers: []string{"quake", "fofa"},
+		Query:     `domain="example"`,
+		Page:      5,
+		PageSize:  100,
+	})
+	if err != nil {
+		t.Fatalf("heavy-overlap page 5 search failed: %v", err)
+	}
+	if len(p5.Assets) != 100 {
+		t.Fatalf("expected full 100 assets on page 5 under heavy overlap, got %d", len(p5.Assets))
+	}
+	if p5.Assets[0].Domain != "shared-400.example" || p5.Assets[99].Domain != "shared-499.example" {
+		t.Fatalf("unexpected page 5 slice: first=%s last=%s", p5.Assets[0].Domain, p5.Assets[99].Domain)
+	}
+
+	// Case 2: Degenerate engines returning only duplicates with Total=5000 must hit perEngineCap,
+	// terminate cleanly, and emit an explicit warning.
+	svcCap := NewSearchService(nil, reg, nil, nil)
+	svcCap.fetchPoolFn = func(ctx context.Context, opts PoolFetchOptions) (*PoolFetchResult, error) {
+		slice := make([]provider.Asset, opts.Limit)
+		for i := 0; i < opts.Limit; i++ {
+			slice[i] = provider.Asset{
+				IP:      "203.0.113.1",
+				Port:    443,
+				Domain:  "only-dup.example",
+				Sources: []string{opts.ProviderName},
+			}
+		}
+		return &PoolFetchResult{
+			Result: &provider.ProviderSearchResult{
+				Provider:  opts.ProviderName,
+				QueryUsed: opts.Query,
+				Total:     5000,
+				Assets:    slice,
+				Facets:    provider.ComputeFacets(slice),
+			},
+			CachedCount: opts.Limit,
+			FetchedNew:  opts.Limit,
+		}, nil
+	}
+
+	capRes, err := svcCap.Search(context.Background(), nil, SearchRequest{
+		Mode:      "aggregate",
+		Providers: []string{"quake", "fofa"},
+		Query:     `domain="example"`,
+		Page:      1,
+		PageSize:  10,
+	})
+	if err != nil {
+		t.Fatalf("degenerate cap search failed: %v", err)
+	}
+	if len(capRes.Assets) != 1 {
+		t.Fatalf("expected 1 unique asset, got %d", len(capRes.Assets))
+	}
+	if capRes.Total == 1 {
+		t.Fatalf("expected Total NOT to be claimed exact when perEngineCap was hit, got %d", capRes.Total)
+	}
+	foundCapWarn := false
+	for _, w := range capRes.Warnings {
+		if strings.Contains(w, "上限") {
+			foundCapWarn = true
+			break
+		}
+	}
+	if !foundCapWarn {
+		t.Fatalf("expected explicit prefix cap warning, got warnings=%v", capRes.Warnings)
+	}
+}

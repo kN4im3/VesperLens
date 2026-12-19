@@ -74,6 +74,9 @@ export function EnterprisesPage() {
   const [discoverForceLive, setDiscoverForceLive] = useState(false)
   const [discoverResult, setDiscoverResult] = useState<EnterpriseDiscoverResponse | null>(null)
   const [selectedClues, setSelectedClues] = useState<Map<string, string>>(new Map())
+  const [activeDiscoverSeq, setActiveDiscoverSeq] = useState(0)
+  const discoverReqSeqRef = useRef(0)
+  const activeDiscoverTargetIdRef = useRef<number | null>(null)
   const {
     selected: discoverProviders,
     toggle: toggleDiscoverProv,
@@ -255,21 +258,52 @@ export function EnterprisesPage() {
   })
 
   const openDiscoverModal = (id: number, name: string) => {
+    const nextSeq = discoverReqSeqRef.current + 1
+    discoverReqSeqRef.current = nextSeq
+    activeDiscoverTargetIdRef.current = id
+    setActiveDiscoverSeq(nextSeq)
     setDiscoverTarget({ id, name })
     setDiscoverResult(null)
     setSelectedClues(new Map())
     setDiscoverOpen(true)
   }
 
+  const handleDiscoverOpenChange = (open: boolean) => {
+    if (!open) {
+      const nextSeq = discoverReqSeqRef.current + 1
+      discoverReqSeqRef.current = nextSeq
+      activeDiscoverTargetIdRef.current = null
+      setActiveDiscoverSeq(nextSeq)
+      setDiscoverTarget(null)
+      setDiscoverResult(null)
+      setSelectedClues(new Map())
+    }
+    setDiscoverOpen(open)
+  }
+
   const discoverMutation = useMutation({
-    mutationFn: () => {
-      if (!discoverTarget) throw new Error('未选择企业')
-      return api.discoverEnterpriseClues(discoverTarget.id, {
-        providers: discoverProviders,
-        force_live: discoverForceLive,
-      })
-    },
-    onSuccess: (res) => {
+    mutationFn: (vars: {
+      enterpriseId: number
+      requestSeq: number
+      providers: string[]
+      forceLive: boolean
+    }) =>
+      api.discoverEnterpriseClues(vars.enterpriseId, {
+        providers: vars.providers,
+        force_live: vars.forceLive,
+      }),
+    onSuccess: (res, vars) => {
+      qc.invalidateQueries({ queryKey: ['icp-records'] })
+      qc.invalidateQueries({ queryKey: ['enterprises'] })
+      qc.invalidateQueries({ queryKey: ['enterprises-paged'] })
+      qc.invalidateQueries({ queryKey: ['credit-summary'] })
+      if (
+        vars.requestSeq !== discoverReqSeqRef.current ||
+        activeDiscoverTargetIdRef.current !== vars.enterpriseId ||
+        res.enterprise_id !== vars.enterpriseId
+      ) {
+        return
+      }
       setDiscoverResult(res)
       const nextSel = new Map<string, string>()
       for (const c of res.candidates) {
@@ -284,24 +318,24 @@ export function EnterprisesPage() {
       if (res.warnings?.length > 0) {
         toast.warning(res.warnings.join('；'))
       }
-      qc.invalidateQueries({ queryKey: ['icp-records'] })
-      qc.invalidateQueries({ queryKey: ['enterprises'] })
-      qc.invalidateQueries({ queryKey: ['enterprises-paged'] })
-      qc.invalidateQueries({ queryKey: ['credit-summary'] })
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error, vars) => {
+      if (
+        vars.requestSeq !== discoverReqSeqRef.current ||
+        activeDiscoverTargetIdRef.current !== vars.enterpriseId
+      ) {
+        return
+      }
+      toast.error(e.message)
+    },
   })
 
   const confirmCluesMutation = useMutation({
-    mutationFn: () => {
-      if (!discoverTarget) throw new Error('未选择企业')
-      const items = Array.from(selectedClues.entries()).map(([name, relation_type]) => ({
-        name,
-        relation_type,
-      }))
-      return api.confirmEnterpriseClues(discoverTarget.id, { items })
-    },
-    onSuccess: (res) => {
+    mutationFn: (vars: {
+      enterpriseId: number
+      items: { name: string; relation_type: string }[]
+    }) => api.confirmEnterpriseClues(vars.enterpriseId, { items: vars.items }),
+    onSuccess: (res, vars) => {
       toast.success(
         `确认入库：新建企业 ${res.created_enterprises} 家，建立关联 ${res.created_relations} 条` +
           (res.skipped > 0 ? `，跳过 ${res.skipped} 条` : '')
@@ -309,13 +343,26 @@ export function EnterprisesPage() {
       if (res.warnings?.length > 0) {
         toast.warning(res.warnings.join('；'))
       }
-      setDiscoverOpen(false)
+      if (activeDiscoverTargetIdRef.current === vars.enterpriseId) {
+        handleDiscoverOpenChange(false)
+      }
       qc.invalidateQueries({ queryKey: ['enterprises'] })
       qc.invalidateQueries({ queryKey: ['enterprises-paged'] })
       qc.invalidateQueries({ queryKey: ['equity-graph'] })
     },
     onError: (e: Error) => toast.error(e.message),
   })
+
+  const isDiscoveringCurrent =
+    discoverMutation.isPending &&
+    discoverTarget !== null &&
+    discoverMutation.variables?.enterpriseId === discoverTarget.id &&
+    discoverMutation.variables?.requestSeq === activeDiscoverSeq
+
+  const validDiscoverResult =
+    discoverResult && discoverTarget && discoverResult.enterprise_id === discoverTarget.id
+      ? discoverResult
+      : null
 
   const toggleClue = (name: string) => {
     setSelectedClues((prev) => {
@@ -939,7 +986,7 @@ export function EnterprisesPage() {
       </Dialog>
 
       {/* Option A: Cyberspace Enterprise Clue Discovery Dialog */}
-      <Dialog open={discoverOpen} onOpenChange={setDiscoverOpen}>
+      <Dialog open={discoverOpen} onOpenChange={handleDiscoverOpenChange}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
@@ -977,28 +1024,42 @@ export function EnterprisesPage() {
                 <Button
                   size="sm"
                   className="h-8 text-xs"
-                  disabled={discoverProviders.length === 0 || discoverMutation.isPending}
-                  onClick={() => discoverMutation.mutate()}
+                  disabled={!discoverTarget || discoverProviders.length === 0 || isDiscoveringCurrent}
+                  onClick={() => {
+                    if (!discoverTarget) return
+                    const reqSeq = discoverReqSeqRef.current + 1
+                    discoverReqSeqRef.current = reqSeq
+                    activeDiscoverTargetIdRef.current = discoverTarget.id
+                    setActiveDiscoverSeq(reqSeq)
+                    setDiscoverResult(null)
+                    setSelectedClues(new Map())
+                    discoverMutation.mutate({
+                      enterpriseId: discoverTarget.id,
+                      requestSeq: reqSeq,
+                      providers: discoverProviders,
+                      forceLive: discoverForceLive,
+                    })
+                  }}
                 >
                   <Search className="h-3.5 w-3.5" />
-                  {discoverMutation.isPending ? '反查中...' : '开始测绘反查'}
+                  {isDiscoveringCurrent ? '反查中...' : '开始测绘反查'}
                 </Button>
               </div>
             </div>
 
-            {discoverResult && (
+            {validDiscoverResult && (
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                   <span>
-                    ICP 新增 <strong className="text-foreground">{discoverResult.icp_inserted}</strong>{' '}
-                    / 更新 <strong className="text-foreground">{discoverResult.icp_updated}</strong>{' '}
-                    · 本企业累计备案 <strong className="text-foreground">{discoverResult.icp_total}</strong> 条
+                    ICP 新增 <strong className="text-foreground">{validDiscoverResult.icp_inserted}</strong>{' '}
+                    / 更新 <strong className="text-foreground">{validDiscoverResult.icp_updated}</strong>{' '}
+                    · 本企业累计备案 <strong className="text-foreground">{validDiscoverResult.icp_total}</strong> 条
                   </span>
                 </div>
 
-                {discoverResult.engine_reports.length > 0 && (
+                {validDiscoverResult.engine_reports.length > 0 && (
                   <div className="flex flex-wrap gap-2">
-                    {discoverResult.engine_reports.map((rep, idx) => (
+                    {validDiscoverResult.engine_reports.map((rep, idx) => (
                       <div
                         key={`${rep.provider}-${idx}`}
                         title={rep.query_used ? `查询语句: ${rep.query_used}` : undefined}
@@ -1033,13 +1094,13 @@ export function EnterprisesPage() {
                   </div>
                 )}
 
-                {discoverResult.candidates.length === 0 ? (
+                {validDiscoverResult.candidates.length === 0 ? (
                   <div className="rounded-lg border border-dashed py-8 text-center text-muted-foreground">
                     未发现其他同主体关联企业名称；若需完整工商股权穿透数据，可使用「导入 ENScan / Excel」。
                   </div>
                 ) : (
                   <div className="max-h-72 space-y-1.5 overflow-y-auto rounded-lg border p-2">
-                    {discoverResult.candidates.map((cand) => {
+                    {validDiscoverResult.candidates.map((cand) => {
                       const checked = selectedClues.has(cand.name)
                       const currentRel = selectedClues.get(cand.name) || 'affiliate'
                       return (
@@ -1108,13 +1169,24 @@ export function EnterprisesPage() {
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDiscoverOpen(false)}>
+            <Button variant="outline" onClick={() => handleDiscoverOpenChange(false)}>
               关闭
             </Button>
-            {discoverResult && discoverResult.candidates.length > 0 && (
+            {validDiscoverResult && validDiscoverResult.candidates.length > 0 && (
               <Button
                 disabled={selectedClues.size === 0 || confirmCluesMutation.isPending}
-                onClick={() => confirmCluesMutation.mutate()}
+                onClick={() => {
+                  const items = Array.from(selectedClues.entries()).map(
+                    ([name, relation_type]) => ({
+                      name,
+                      relation_type,
+                    })
+                  )
+                  confirmCluesMutation.mutate({
+                    enterpriseId: validDiscoverResult.enterprise_id,
+                    items,
+                  })
+                }}
               >
                 {confirmCluesMutation.isPending
                   ? '入库中...'

@@ -132,6 +132,7 @@ export interface SearchResponse {
   max_provider_total?: number
   page: number
   page_size: number
+  browsable_limit?: number
   from_cache: boolean
   cached_at?: string | null
   cached_count?: number
