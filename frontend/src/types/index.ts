@@ -568,6 +568,7 @@ export interface EnterpriseClueCandidate {
   domains: string[]
   main_licenses: string[]
   evidence: string
+  suggested_relation_type?: string
   already_enterprise_id?: number
   already_linked: boolean
 }
@@ -575,6 +576,7 @@ export interface EnterpriseClueCandidate {
 export interface EnterpriseDiscoverResponse {
   enterprise_id: number
   enterprise_name: string
+  core_keyword_used?: string
   icp_inserted: number
   icp_updated: number
   icp_total: number
