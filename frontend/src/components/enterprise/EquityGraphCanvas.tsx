@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ZoomIn, ZoomOut, Maximize2, Radar, Link2, Upload } from 'lucide-react'
+import { ZoomIn, ZoomOut, Maximize2, Link2, Upload } from 'lucide-react'
 import type { EquityGraphEdge, EquityGraphNode, EquityGraphResponse } from '@/types'
 import { Button } from '@/components/ui/button'
 
@@ -238,7 +238,6 @@ export interface EquityGraphCanvasProps {
   canWrite?: boolean
   onSelectNode: (nodeId: number) => void
   onSetRoot: (nodeId: number) => void
-  onDiscover?: () => void
   onAddRelation?: () => void
   onImport?: () => void
 }
@@ -248,7 +247,6 @@ export function EquityGraphCanvas({
   canWrite,
   onSelectNode,
   onSetRoot,
-  onDiscover,
   onAddRelation,
   onImport,
 }: EquityGraphCanvasProps) {
@@ -678,15 +676,10 @@ export function EquityGraphCanvas({
       {onlyRoot && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed bg-muted/20 px-4 py-3 text-xs text-muted-foreground">
           <div>
-            当前企业暂未建立上下游关联关系。可使用右侧入口导入 ENScan 股权表、通过测绘发现同主体备案企业，或手工添加上级控股/下级子公司。
+            当前企业暂未建立上下游关联关系。可使用右侧入口导入 ENScan 股权表，或手工添加上级控股/下级子公司。
           </div>
           {canWrite && (
             <div className="flex flex-wrap items-center gap-2">
-              {onDiscover && (
-                <Button variant="outline" size="sm" className="h-7 text-xs" onClick={onDiscover}>
-                  <Radar className="h-3.5 w-3.5" /> 测绘发现线索
-                </Button>
-              )}
               {onImport && (
                 <Button variant="outline" size="sm" className="h-7 text-xs" onClick={onImport}>
                   <Upload className="h-3.5 w-3.5" /> 导入 ENScan / Excel

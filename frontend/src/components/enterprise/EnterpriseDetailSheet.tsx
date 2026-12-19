@@ -38,7 +38,6 @@ export interface EnterpriseDetailSheetProps {
   onOpenChange: (open: boolean) => void
   onSelectEnterprise: (id: number) => void
   onSetGraphRoot: (id: number) => void
-  onDiscover: (id: number, name: string) => void
   onAddRelation: (targetId: number, direction: 'child' | 'parent') => void
   onDeleteRelation: (relId: number) => void
 }
@@ -50,7 +49,6 @@ export function EnterpriseDetailSheet({
   onOpenChange,
   onSelectEnterprise,
   onSetGraphRoot,
-  onDiscover,
   onAddRelation,
   onDeleteRelation,
 }: EnterpriseDetailSheetProps) {
@@ -107,16 +105,6 @@ export function EnterpriseDetailSheet({
                 >
                   <GitFork className="h-3.5 w-3.5" /> 设为图谱中心
                 </Button>
-                {canWrite && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-7 text-xs text-primary"
-                    onClick={() => onDiscover(ent.id, ent.name)}
-                  >
-                    <Radar className="h-3.5 w-3.5" /> 发现线索
-                  </Button>
-                )}
                 <Button
                   size="sm"
                   className="h-7 text-xs"
@@ -305,7 +293,7 @@ export function EnterpriseDetailSheet({
               <TabsContent value="icp" className="mt-4 space-y-2">
                 {icps.length === 0 ? (
                   <div className="rounded-lg border border-dashed py-10 text-center text-xs text-muted-foreground">
-                    暂无关联的 ICP 备案记录，可点击上方「发现线索」反查备案信息
+                    暂无关联的 ICP 备案记录，可在「ICP 备案」页面反查或导入
                   </div>
                 ) : (
                   <div className="space-y-1.5">

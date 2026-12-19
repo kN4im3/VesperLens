@@ -14,7 +14,6 @@ import {
   Unlink,
   ArrowDownRight,
   ArrowUpRight,
-  Radar,
   Database,
   Search,
   Eye,
@@ -23,14 +22,11 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
-import { extractCoreBrandKeyword } from '@/lib/enterprise'
-import { EngineSelector, useSyncedEngineSelection } from '@/components/common/EngineSelector'
 import { PaginationBar } from '@/components/common/PaginationBar'
 import { EquityGraphCanvas } from '@/components/enterprise/EquityGraphCanvas'
 import { EnterpriseDetailSheet } from '@/components/enterprise/EnterpriseDetailSheet'
 import type {
   Enterprise,
-  EnterpriseDiscoverResponse,
   EnterpriseImportResult,
 } from '@/types'
 import { useAuthStore } from '@/store/authStore'
@@ -38,7 +34,6 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
@@ -75,28 +70,9 @@ export function EnterprisesPage() {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
 
-  // Clue discovery modal state (Option A: existing cyberspace engines only)
-  const [discoverOpen, setDiscoverOpen] = useState(false)
-  const [discoverTarget, setDiscoverTarget] = useState<{ id: number; name: string } | null>(null)
-  const [discoverForceLive, setDiscoverForceLive] = useState(false)
-  const [discoverCoreKeyword, setDiscoverCoreKeyword] = useState('')
-  const [discoverResult, setDiscoverResult] = useState<EnterpriseDiscoverResponse | null>(null)
-  const [selectedClues, setSelectedClues] = useState<
-    Map<string, { relation_type: string; direction: 'child' | 'parent'; parent_name?: string }>
-  >(new Map())
-  const [activeDiscoverSeq, setActiveDiscoverSeq] = useState(0)
-  const discoverReqSeqRef = useRef(0)
-  const activeDiscoverTargetIdRef = useRef<number | null>(null)
-
   // Enterprise detail drawer state
   const [detailEnterpriseId, setDetailEnterpriseId] = useState<number | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
-  const {
-    selected: discoverProviders,
-    toggle: toggleDiscoverProv,
-    enabledMap,
-    providersLoaded,
-  } = useSyncedEngineSelection()
 
   // Create / Edit Enterprise Dialog
   const [entDialogOpen, setEntDialogOpen] = useState(false)
@@ -310,177 +286,6 @@ export function EnterprisesPage() {
     onError: (e: Error) => toast.error(e.message),
   })
 
-  const openDiscoverModal = (id: number, name: string) => {
-    const nextSeq = discoverReqSeqRef.current + 1
-    discoverReqSeqRef.current = nextSeq
-    activeDiscoverTargetIdRef.current = id
-    setActiveDiscoverSeq(nextSeq)
-    setDiscoverTarget({ id, name })
-    setDiscoverCoreKeyword(extractCoreBrandKeyword(name))
-    setDiscoverResult(null)
-    setSelectedClues(new Map())
-    setDiscoverOpen(true)
-  }
-
-  const handleDiscoverOpenChange = (open: boolean) => {
-    if (!open) {
-      const nextSeq = discoverReqSeqRef.current + 1
-      discoverReqSeqRef.current = nextSeq
-      activeDiscoverTargetIdRef.current = null
-      setActiveDiscoverSeq(nextSeq)
-      setDiscoverTarget(null)
-      setDiscoverCoreKeyword('')
-      setDiscoverResult(null)
-      setSelectedClues(new Map())
-    }
-    setDiscoverOpen(open)
-  }
-
-  const discoverMutation = useMutation({
-    mutationFn: (vars: {
-      enterpriseId: number
-      requestSeq: number
-      providers: string[]
-      forceLive: boolean
-      coreKeyword: string
-    }) => {
-      const kw = vars.coreKeyword.trim()
-      return api.discoverEnterpriseClues(vars.enterpriseId, {
-        providers: vars.providers,
-        force_live: vars.forceLive,
-        core_keyword: kw,
-        disable_core: kw === '',
-      })
-    },
-    onSuccess: (res, vars) => {
-      qc.invalidateQueries({ queryKey: ['icp-records'] })
-      qc.invalidateQueries({ queryKey: ['enterprises'] })
-      qc.invalidateQueries({ queryKey: ['enterprises-paged'] })
-      qc.invalidateQueries({ queryKey: ['credit-summary'] })
-      if (
-        vars.requestSeq !== discoverReqSeqRef.current ||
-        activeDiscoverTargetIdRef.current !== vars.enterpriseId ||
-        res.enterprise_id !== vars.enterpriseId
-      ) {
-        return
-      }
-      setDiscoverResult(res)
-      const nextSel = new Map<string, { relation_type: string; direction: 'child' | 'parent'; parent_name?: string }>()
-      for (const c of res.candidates) {
-        if (!c.already_linked) {
-          nextSel.set(c.name, {
-            relation_type: c.suggested_relation_type || 'affiliate',
-            direction: 'child',
-            parent_name: c.suggested_parent_name || undefined,
-          })
-        }
-      }
-      setSelectedClues(nextSel)
-      toast.success(
-        `反查完成：ICP +${res.icp_inserted} / 更新 ${res.icp_updated}，发现候选企业 ${res.candidates.length} 家`
-      )
-      if (res.warnings?.length > 0) {
-        toast.warning(res.warnings.join('；'))
-      }
-    },
-    onError: (e: Error, vars) => {
-      if (
-        vars.requestSeq !== discoverReqSeqRef.current ||
-        activeDiscoverTargetIdRef.current !== vars.enterpriseId
-      ) {
-        return
-      }
-      toast.error(e.message)
-    },
-  })
-
-  const confirmCluesMutation = useMutation({
-    mutationFn: (vars: {
-      enterpriseId: number
-      items: {
-        name: string
-        relation_type: string
-        direction: 'child' | 'parent'
-        parent_name?: string
-        domains?: string[]
-        main_license?: string
-        company_type?: string
-      }[]
-    }) => api.confirmEnterpriseClues(vars.enterpriseId, { items: vars.items }),
-    onSuccess: (res, vars) => {
-      toast.success(
-        `确认入库：新建企业 ${res.created_enterprises} 家，建立关联 ${res.created_relations} 条` +
-          (res.skipped > 0 ? `，跳过 ${res.skipped} 条` : '')
-      )
-      if (res.warnings?.length > 0) {
-        toast.warning(res.warnings.join('；'))
-      }
-      if (activeDiscoverTargetIdRef.current === vars.enterpriseId) {
-        handleDiscoverOpenChange(false)
-      }
-      qc.invalidateQueries({ queryKey: ['enterprises'] })
-      qc.invalidateQueries({ queryKey: ['enterprises-paged'] })
-      qc.invalidateQueries({ queryKey: ['equity-graph'] })
-      qc.invalidateQueries({ queryKey: ['enterprise-detail'] })
-      qc.invalidateQueries({ queryKey: ['icp-records'] })
-    },
-    onError: (e: Error) => toast.error(e.message),
-  })
-
-  const isDiscoveringCurrent =
-    discoverMutation.isPending &&
-    discoverTarget !== null &&
-    discoverMutation.variables?.enterpriseId === discoverTarget.id &&
-    discoverMutation.variables?.requestSeq === activeDiscoverSeq
-
-  const validDiscoverResult =
-    discoverResult && discoverTarget && discoverResult.enterprise_id === discoverTarget.id
-      ? discoverResult
-      : null
-
-  const toggleClue = (name: string) => {
-    setSelectedClues((prev) => {
-      const next = new Map(prev)
-      if (next.has(name)) next.delete(name)
-      else {
-        const cand = discoverResult?.candidates.find((c) => c.name === name)
-        next.set(name, {
-          relation_type: cand?.suggested_relation_type || 'affiliate',
-          direction: 'child',
-          parent_name: cand?.suggested_parent_name || undefined,
-        })
-      }
-      return next
-    })
-  }
-
-  const updateClueParent = (name: string, parentName: string) => {
-    setSelectedClues((prev) => {
-      const next = new Map(prev)
-      const cur = next.get(name)
-      if (cur) next.set(name, { ...cur, parent_name: parentName || undefined })
-      return next
-    })
-  }
-
-  const updateClueRelType = (name: string, rel: string) => {
-    setSelectedClues((prev) => {
-      const next = new Map(prev)
-      const cur = next.get(name)
-      if (cur) next.set(name, { ...cur, relation_type: rel })
-      return next
-    })
-  }
-
-  const updateClueDirection = (name: string, dir: 'child' | 'parent') => {
-    setSelectedClues((prev) => {
-      const next = new Map(prev)
-      const cur = next.get(name)
-      if (cur) next.set(name, { ...cur, direction: dir })
-      return next
-    })
-  }
-
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -613,17 +418,6 @@ export function EnterprisesPage() {
                           >
                             <Eye className="h-3.5 w-3.5" /> 详情
                           </Button>
-                          {canWrite && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-7 px-2 text-xs text-primary"
-                              title="使用测绘引擎反查 ICP 与同主体关联企业线索"
-                              onClick={() => openDiscoverModal(e.id, e.name)}
-                            >
-                              <Radar className="h-3.5 w-3.5" /> 发现线索
-                            </Button>
-                          )}
                           <Button
                             variant="ghost"
                             size="sm"
@@ -779,19 +573,6 @@ export function EnterprisesPage() {
                       <Upload className="h-3.5 w-3.5" /> 导入 ENScan / Excel
                     </Button>
                     <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-8 text-xs"
-                      onClick={() => {
-                        const rootEnt = (allEnterprises ?? enterprises).find(
-                          (x) => x.id === effectiveRootId
-                        )
-                        if (rootEnt) openDiscoverModal(rootEnt.id, rootEnt.name)
-                      }}
-                    >
-                      <Radar className="h-3.5 w-3.5" /> 测绘发现线索
-                    </Button>
-                    <Button
                       size="sm"
                       className="h-8 text-xs"
                       onClick={() => openAddRelationModal(effectiveRootId, 'child')}
@@ -834,12 +615,6 @@ export function EnterprisesPage() {
               canWrite={canWrite}
               onSelectNode={(id) => openEnterpriseDetail(id)}
               onSetRoot={(id) => setGraphRootId(id)}
-              onDiscover={() => {
-                const rootEnt = (allEnterprises ?? enterprises).find(
-                  (x) => x.id === effectiveRootId
-                )
-                if (rootEnt) openDiscoverModal(rootEnt.id, rootEnt.name)
-              }}
               onAddRelation={() => openAddRelationModal(effectiveRootId, 'child')}
               onImport={() => {
                 setImportResult(null)
@@ -1261,297 +1036,6 @@ export function EnterprisesPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Option A: Cyberspace Enterprise Clue Discovery Dialog */}
-      <Dialog open={discoverOpen} onOpenChange={handleDiscoverOpenChange}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Radar className="h-4 w-4 text-primary" /> 测绘发现关联企业线索
-            </DialogTitle>
-            <DialogDescription>
-              基于现有测绘引擎反查「{discoverTarget?.name}」的 ICP 备案、同主体备案号，并用核心字号扩散反查同名系分公司/二级单位（含证书 Subject O 与本地台账），仅由人工确认后入库关联。
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-3 text-xs">
-            <div className="space-y-2.5 rounded-lg border bg-muted/25 p-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <Label htmlFor="discover-core-keyword" className="shrink-0 text-xs text-muted-foreground">
-                  核心字号 / 简称:
-                </Label>
-                <Input
-                  id="discover-core-keyword"
-                  value={discoverCoreKeyword}
-                  onChange={(e) => setDiscoverCoreKeyword(e.target.value)}
-                  placeholder="留空则仅按企业全称与同主体备案号反查"
-                  className="h-8 min-w-[180px] flex-1 bg-background text-xs"
-                />
-                {discoverTarget && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 px-2 text-xs text-muted-foreground"
-                    onClick={() =>
-                      setDiscoverCoreKeyword(extractCoreBrandKeyword(discoverTarget.name))
-                    }
-                  >
-                    重置
-                  </Button>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-muted-foreground">反查引擎:</span>
-                  <EngineSelector
-                    compact
-                    selected={discoverProviders}
-                    onToggle={toggleDiscoverProv}
-                    enabledMap={enabledMap}
-                    providersLoaded={providersLoaded}
-                  />
-                </div>
-
-                <div className="flex items-center gap-3">
-                  <div className="flex items-center gap-1.5">
-                    <Switch
-                      id="discover-force-live"
-                      checked={discoverForceLive}
-                      onCheckedChange={setDiscoverForceLive}
-                    />
-                    <Label htmlFor="discover-force-live" className="text-xs cursor-pointer">
-                      刷新最新
-                    </Label>
-                  </div>
-                  <Button
-                    size="sm"
-                    className="h-8 text-xs"
-                    disabled={!discoverTarget || discoverProviders.length === 0 || isDiscoveringCurrent}
-                    onClick={() => {
-                      if (!discoverTarget) return
-                      const reqSeq = discoverReqSeqRef.current + 1
-                      discoverReqSeqRef.current = reqSeq
-                      activeDiscoverTargetIdRef.current = discoverTarget.id
-                      setActiveDiscoverSeq(reqSeq)
-                      setDiscoverResult(null)
-                      setSelectedClues(new Map())
-                      discoverMutation.mutate({
-                        enterpriseId: discoverTarget.id,
-                        requestSeq: reqSeq,
-                        providers: discoverProviders,
-                        forceLive: discoverForceLive,
-                        coreKeyword: discoverCoreKeyword,
-                      })
-                    }}
-                  >
-                    <Search className="h-3.5 w-3.5" />
-                    {isDiscoveringCurrent ? '反查中...' : '开始测绘反查'}
-                  </Button>
-                </div>
-              </div>
-              <div className="text-[11px] text-muted-foreground">
-                提示：填核心字号（如「腾讯」「中国移动」）可挖出同名系子公司与二级单位；留空仅查企业全称与同备案号。测绘数据不含持股比例及不同名称的控股子公司。
-              </div>
-            </div>
-
-            {validDiscoverResult && (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  <span>
-                    ICP 新增 <strong className="text-foreground">{validDiscoverResult.icp_inserted}</strong>{' '}
-                    / 更新 <strong className="text-foreground">{validDiscoverResult.icp_updated}</strong>{' '}
-                    · 本企业累计备案 <strong className="text-foreground">{validDiscoverResult.icp_total}</strong> 条
-                  </span>
-                  {validDiscoverResult.core_keyword_used && (
-                    <Badge variant="outline" className="text-[10px]">
-                      字号扩散: {validDiscoverResult.core_keyword_used}
-                    </Badge>
-                  )}
-                </div>
-
-                {validDiscoverResult.engine_reports.length > 0 && (
-                  <div className="flex flex-wrap gap-2">
-                    {validDiscoverResult.engine_reports.map((rep, idx) => (
-                      <div
-                        key={`${rep.provider}-${idx}`}
-                        title={rep.query_used ? `查询语句: ${rep.query_used}` : undefined}
-                        className="inline-flex items-center gap-1.5 rounded-md border bg-background px-2 py-1 text-[11px]"
-                      >
-                        <Badge
-                          variant={
-                            rep.provider === 'quake'
-                              ? 'quake'
-                              : rep.provider === 'fofa'
-                              ? 'fofa'
-                              : 'zoomeye'
-                          }
-                          className="text-[10px]"
-                        >
-                          {rep.provider}
-                        </Badge>
-                        {rep.error ? (
-                          <span className="max-w-[180px] truncate text-destructive">{rep.error}</span>
-                        ) : (
-                          <span>
-                            命中 {rep.raw_hits} · 提取 {rep.extracted}
-                          </span>
-                        )}
-                        {rep.from_cache && (
-                          <Badge variant="success" className="gap-0.5 text-[10px]">
-                            <Database className="h-2.5 w-2.5" /> 缓存
-                          </Badge>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {validDiscoverResult.candidates.length === 0 ? (
-                  <div className="rounded-lg border border-dashed py-8 text-center text-muted-foreground">
-                    未发现其他同主体关联企业名称；若需完整工商股权穿透数据，可使用「导入 ENScan / Excel」。
-                  </div>
-                ) : (
-                  <div className="max-h-72 space-y-1.5 overflow-y-auto rounded-lg border p-2">
-                    {validDiscoverResult.candidates.map((cand) => {
-                      const selection = selectedClues.get(cand.name)
-                      const checked = Boolean(selection)
-                      return (
-                        <div
-                          key={cand.name}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-card px-3 py-2"
-                        >
-                          <label className="flex min-w-0 flex-1 items-start gap-2.5 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              disabled={cand.already_linked}
-                              onChange={() => toggleClue(cand.name)}
-                              className="mt-1 h-3.5 w-3.5 accent-primary"
-                            />
-                            <div className="min-w-0 space-y-0.5">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-medium text-sm text-foreground">
-                                  {cand.name}
-                                </span>
-                                {cand.company_type && (
-                                  <Badge variant="outline" className="text-[10px]">
-                                    {cand.company_type}
-                                  </Badge>
-                                )}
-                                {cand.already_linked ? (
-                                  <Badge variant="secondary" className="text-[10px]">
-                                    已关联
-                                  </Badge>
-                                ) : cand.already_enterprise_id ? (
-                                  <Badge variant="outline" className="text-[10px]">
-                                    已在清单中
-                                  </Badge>
-                                ) : null}
-                                {!cand.already_linked && cand.suggested_parent_name && (
-                                  <Badge variant="outline" className="text-[10px]">
-                                    二级单位
-                                  </Badge>
-                                )}
-                              </div>
-                              <div className="text-[11px] text-muted-foreground">
-                                {cand.evidence}
-                                {cand.domains.length > 0 && (
-                                  <>
-                                    {' · '}域名: <span className="font-mono">{cand.domains.slice(0, 3).join(', ')}</span>
-                                    {cand.domains.length > 3 ? ` 等 ${cand.domains.length} 个` : ''}
-                                  </>
-                                )}
-                              </div>
-                            </div>
-                          </label>
-
-                          {!cand.already_linked && selection && (
-                            <div className="flex items-center gap-1.5">
-                              <select
-                                value={selection.direction}
-                                onChange={(e) =>
-                                  updateClueDirection(
-                                    cand.name,
-                                    e.target.value as 'child' | 'parent'
-                                  )
-                                }
-                                className="h-7 rounded-md border bg-background px-2 text-xs"
-                              >
-                                <option value="child">下级子公司/关联</option>
-                                <option value="parent">上级控股公司</option>
-                              </select>
-                              {selection.direction === 'child' && cand.suggested_parent_name && (
-                                <select
-                                  value={selection.parent_name ?? ''}
-                                  onChange={(e) => updateClueParent(cand.name, e.target.value)}
-                                  className="h-7 max-w-[14rem] truncate rounded-md border bg-background px-2 text-xs"
-                                  title="挂载到的上级单位"
-                                >
-                                  <option value={cand.suggested_parent_name}>
-                                    挂到: {cand.suggested_parent_name}
-                                  </option>
-                                  <option value="">挂到: {validDiscoverResult.enterprise_name}</option>
-                                </select>
-                              )}
-                              <select
-                                value={selection.relation_type}
-                                onChange={(e) => updateClueRelType(cand.name, e.target.value)}
-                                className="h-7 rounded-md border bg-background px-2 text-xs"
-                              >
-                                <option value="affiliate">关联企业</option>
-                                <option value="investment">对外投资</option>
-                                <option value="branch">分支机构</option>
-                              </select>
-                            </div>
-                          )}
-                        </div>
-                      )
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => handleDiscoverOpenChange(false)}>
-              关闭
-            </Button>
-            {validDiscoverResult && validDiscoverResult.candidates.length > 0 && (
-              <Button
-                disabled={selectedClues.size === 0 || confirmCluesMutation.isPending}
-                onClick={() => {
-                  const candByName = new Map(
-                    validDiscoverResult.candidates.map((c) => [c.name, c])
-                  )
-                  const items = Array.from(selectedClues.entries()).map(([name, sel]) => {
-                    const cand = candByName.get(name)
-                    return {
-                      name,
-                      relation_type: sel.relation_type,
-                      direction: sel.direction,
-                      parent_name: sel.direction === 'child' ? sel.parent_name : undefined,
-                      domains: cand?.domains,
-                      main_license: cand?.main_licenses?.[0],
-                      company_type: cand?.company_type,
-                    }
-                  })
-                  confirmCluesMutation.mutate({
-                    enterpriseId: validDiscoverResult.enterprise_id,
-                    items,
-                  })
-                }}
-              >
-                {confirmCluesMutation.isPending
-                  ? '入库中...'
-                  : `确认入库并关联 (${selectedClues.size})`}
-              </Button>
-            )}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
       <EnterpriseDetailSheet
         enterpriseId={detailEnterpriseId}
         open={detailOpen}
@@ -1562,7 +1046,6 @@ export function EnterprisesPage() {
           setGraphRootId(id)
           setTab('graph')
         }}
-        onDiscover={(id, name) => openDiscoverModal(id, name)}
         onAddRelation={(targetId, direction) => openAddRelationModal(targetId, direction)}
         onDeleteRelation={(relId) => deleteRelMutation.mutate(relId)}
       />

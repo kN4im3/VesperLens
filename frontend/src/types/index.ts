@@ -562,38 +562,6 @@ export interface EnterpriseAssetsPage {
   page_size: number
 }
 
-export interface EnterpriseClueCandidate {
-  name: string
-  company_type: string
-  domains: string[]
-  main_licenses: string[]
-  evidence: string
-  suggested_relation_type?: string
-  /** 推断出的上级单位（二级单位挂载到该企业下，而不是直接挂到根企业） */
-  suggested_parent_name?: string
-  already_enterprise_id?: number
-  already_linked: boolean
-}
-
-export interface EnterpriseDiscoverResponse {
-  enterprise_id: number
-  enterprise_name: string
-  core_keyword_used?: string
-  icp_inserted: number
-  icp_updated: number
-  icp_total: number
-  candidates: EnterpriseClueCandidate[]
-  engine_reports: ICPLookupEngineReport[]
-  warnings: string[]
-}
-
-export interface ConfirmCluesResult {
-  created_enterprises: number
-  created_relations: number
-  skipped: number
-  warnings: string[]
-}
-
 export interface EnterpriseImportResult {
   enterprises_created: number
   relations_created: number

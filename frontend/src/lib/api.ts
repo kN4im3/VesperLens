@@ -3,7 +3,6 @@ import type {
   Asset,
   AuditLog,
   BatchSearchResponse,
-  ConfirmCluesResult,
   CreditLogsPage,
   CreditSummary,
   DashboardStats,
@@ -12,7 +11,6 @@ import type {
   EnterpriseAsset,
   EnterpriseAssetsPage,
   EnterpriseDetail,
-  EnterpriseDiscoverResponse,
   EnterpriseImportResult,
   EnterprisesPage,
   EquityGraphResponse,
@@ -471,39 +469,6 @@ export const api = {
     if (params.q) qs.set('q', params.q)
     return request<EnterpriseAssetsPage>(`/enterprises/${enterpriseId}/assets?${qs.toString()}`)
   },
-  discoverEnterpriseClues: (
-    enterpriseId: number,
-    payload: {
-      providers?: string[]
-      force_live?: boolean
-      core_keyword?: string
-      disable_core?: boolean
-    }
-  ) =>
-    request<EnterpriseDiscoverResponse>(`/enterprises/${enterpriseId}/discover`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  confirmEnterpriseClues: (
-    enterpriseId: number,
-    payload: {
-      items: {
-        name: string
-        relation_type: string
-        direction?: 'child' | 'parent'
-        parent_name?: string
-        holding_ratio?: number
-        notes?: string
-        domains?: string[]
-        main_license?: string
-        company_type?: string
-      }[]
-    }
-  ) =>
-    request<ConfirmCluesResult>(`/enterprises/${enterpriseId}/confirm-clues`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
   exportEnterpriseAssets: (
     enterpriseId: number,
     format: 'xlsx' | 'csv' | 'json' | 'ip_port' | 'urls',
