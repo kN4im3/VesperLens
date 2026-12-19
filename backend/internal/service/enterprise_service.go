@@ -1864,8 +1864,7 @@ func (s *EnterpriseService) ListEnterpriseAssetsPaged(enterpriseID uint, q strin
 var (
 	parenQualifierRe   = regexp.MustCompile(`[（(][^（）()]{1,20}[）)]`)
 	sslSubjectEndRe    = regexp.MustCompile(`(?i)\n\s*(?:issuer:|validity|subject public key info|x509v3|\s*$)`)
-	sslSubjectOrgKVRe  = regexp.MustCompile(`(?i)(?:^|[,/;\s])O\s*=\s*"?([^,/"\n;]+)"?`)
-	sslSubjectOrgTxtRe = regexp.MustCompile(`(?i)Organization\s*:\s*([^\n,;]+)`)
+	sslSubjectOrgTxtRe = regexp.MustCompile(`(?i)(?:^|\n)\s*Organization\s*:\s*([^\n]+)`)
 
 	// Ordered longest-first; NEVER include 中国 / 国家 / 中华 so state-owned brands remain intact.
 	cnRegionPrefixes = []string{
@@ -2058,6 +2057,88 @@ func extractMapNested(root map[string]any, path ...string) map[string]any {
 	return cur
 }
 
+func parseDNOrgValue(block string) string {
+	n := len(block)
+	inQuotes := false
+	for i := 0; i < n; i++ {
+		ch := block[i]
+		if inQuotes {
+			if ch == '\\' && i+1 < n {
+				i++
+				continue
+			}
+			if ch == '"' {
+				inQuotes = false
+			}
+			continue
+		}
+		if ch == '"' {
+			inQuotes = true
+			continue
+		}
+		if ch != 'O' && ch != 'o' {
+			continue
+		}
+		// Must start at a DN attribute boundary.
+		if i > 0 {
+			prev := block[i-1]
+			if prev != ',' && prev != '/' && prev != ';' && prev != ' ' && prev != '\t' && prev != '\n' {
+				continue
+			}
+		}
+		j := i + 1
+		for j < n && (block[j] == ' ' || block[j] == '\t') {
+			j++
+		}
+		if j >= n || block[j] != '=' {
+			continue
+		}
+		j++
+		for j < n && (block[j] == ' ' || block[j] == '\t') {
+			j++
+		}
+		if j >= n {
+			return ""
+		}
+
+		var buf strings.Builder
+		if block[j] == '"' {
+			j++
+			for j < n {
+				c := block[j]
+				if c == '\\' && j+1 < n {
+					buf.WriteByte(block[j+1])
+					j += 2
+					continue
+				}
+				if c == '"' {
+					break
+				}
+				buf.WriteByte(c)
+				j++
+			}
+		} else {
+			for j < n {
+				c := block[j]
+				if c == '\\' && j+1 < n {
+					buf.WriteByte(block[j+1])
+					j += 2
+					continue
+				}
+				if c == ',' || c == '/' || c == ';' || c == '\n' {
+					break
+				}
+				buf.WriteByte(c)
+				j++
+			}
+		}
+		if val := strings.TrimSpace(buf.String()); val != "" {
+			return val
+		}
+	}
+	return ""
+}
+
 func extractAssetCertSubjectOrg(a provider.Asset) string {
 	if a.RawData != nil {
 		// Quake: service.tls.certificate.parsed.subject.organization
@@ -2103,8 +2184,8 @@ func extractAssetCertSubjectOrg(a provider.Asset) string {
 	if loc := sslSubjectEndRe.FindStringIndex(block); loc != nil {
 		block = block[:loc[0]]
 	}
-	if m := sslSubjectOrgKVRe.FindStringSubmatch(block); len(m) > 1 && isUsableCertOrg(m[1]) {
-		return strings.TrimSpace(strings.Trim(m[1], `"'`))
+	if org := parseDNOrgValue(block); isUsableCertOrg(org) {
+		return strings.TrimSpace(strings.Trim(org, `"'`))
 	}
 	if m := sslSubjectOrgTxtRe.FindStringSubmatch(block); len(m) > 1 && isUsableCertOrg(m[1]) {
 		return strings.TrimSpace(strings.Trim(m[1], `"'`))
@@ -2701,9 +2782,16 @@ func (s *EnterpriseService) ConfirmEnterpriseClues(user *model.User, enterpriseI
 			res.Warnings = append(res.Warnings, fmt.Sprintf("%s 关联失败: %v", name, rErr))
 			continue
 		}
-		// Associate up to 50 valid discovered domains with the confirmed enterprise
+		// First link any unlinked ICP records whose company_name already matches this enterprise.
+		_ = s.db.Model(&model.ICPRecord{}).
+			Where("enterprise_id IS NULL AND company_name = ?", child.Name).
+			Update("enterprise_id", child.ID).Error
+
+		// Associate up to 50 valid discovered domains without creating duplicate empty-license rows.
 		if len(item.Domains) > 0 {
 			entIDCopy := child.ID
+			mainLic := strings.TrimSpace(item.MainLicense)
+			compType := strings.TrimSpace(item.CompanyType)
 			limit := len(item.Domains)
 			if limit > 50 {
 				limit = 50
@@ -2713,12 +2801,35 @@ func (s *EnterpriseService) ConfirmEnterpriseClues(user *model.User, enterpriseI
 				if !isValidDomainName(dom) {
 					continue
 				}
+				var existing []model.ICPRecord
+				_ = s.db.Where("domain = ?", dom).Find(&existing).Error
+				if len(existing) > 0 {
+					for i := range existing {
+						rec := &existing[i]
+						if rec.EnterpriseID != nil {
+							continue
+						}
+						if rec.CompanyName != "" && !strings.EqualFold(strings.TrimSpace(rec.CompanyName), strings.TrimSpace(child.Name)) {
+							continue
+						}
+						rec.EnterpriseID = &entIDCopy
+						rec.CompanyName = child.Name
+						if rec.MainLicense == "" && mainLic != "" {
+							rec.MainLicense = mainLic
+						}
+						if rec.CompanyType == "" && compType != "" {
+							rec.CompanyType = compType
+						}
+						_ = s.db.Save(rec).Error
+					}
+					continue
+				}
 				_, _, _ = s.upsertICPRecord(user, ICPRecordInput{
 					EnterpriseID: &entIDCopy,
 					CompanyName:  child.Name,
 					Domain:       dom,
-					MainLicense:  strings.TrimSpace(item.MainLicense),
-					CompanyType:  strings.TrimSpace(item.CompanyType),
+					MainLicense:  mainLic,
+					CompanyType:  compType,
 					Source:       "cyberspace",
 				})
 			}

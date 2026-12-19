@@ -234,4 +234,36 @@ func TestExtractAssetCertSubjectOrg(t *testing.T) {
 	if got := extractAssetCertSubjectOrg(aInvalid); got != "" {
 		t.Fatalf("domain as org must be rejected, got %q", got)
 	}
+
+	// 6. Quoted comma in Subject O
+	aQuoted := provider.Asset{
+		SSL: `Subject: O="Acme, Inc.", CN=example.com` + "\nIssuer: O=DigiCert Inc\n",
+	}
+	if got := extractAssetCertSubjectOrg(aQuoted); got != "Acme, Inc." {
+		t.Fatalf("quoted Subject O = %q, want %q", got, "Acme, Inc.")
+	}
+
+	// 7. RFC 2253 escaped comma in Subject O
+	aEscaped := provider.Asset{
+		SSL: `Subject: C=US, O=Acme\, Inc., CN=example.com` + "\nIssuer: O=DigiCert Inc\n",
+	}
+	if got := extractAssetCertSubjectOrg(aEscaped); got != "Acme, Inc." {
+		t.Fatalf("escaped Subject O = %q, want %q", got, "Acme, Inc.")
+	}
+
+	// 8. Multiline Organization: with comma
+	aMultiLine := provider.Asset{
+		SSL: "Subject:\n  Organization: Acme, Inc.\nIssuer:\n  Organization: DigiCert Inc\n",
+	}
+	if got := extractAssetCertSubjectOrg(aMultiLine); got != "Acme, Inc." {
+		t.Fatalf("multiline Organization = %q, want %q", got, "Acme, Inc.")
+	}
+
+	// 9. OU= must not be mistaken for O=
+	aOUOnly := provider.Asset{
+		SSL: "Subject: C=US, OU=Engineering, CN=example.com\nIssuer: O=DigiCert Inc\n",
+	}
+	if got := extractAssetCertSubjectOrg(aOUOnly); got != "" {
+		t.Fatalf("OU-only subject must return empty, got %q", got)
+	}
 }
