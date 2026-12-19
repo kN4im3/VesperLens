@@ -117,7 +117,8 @@ func (h *EnterpriseHandler) Graph(c *gin.Context) {
 	}
 	depth, _ := strconv.Atoi(c.DefaultQuery("depth", "3"))
 	minRatio, _ := strconv.ParseFloat(c.DefaultQuery("min_ratio", "0"), 64)
-	graph, err := h.entSvc.GetEquityGraph(uint(id), depth, minRatio)
+	direction := c.DefaultQuery("direction", "both")
+	graph, err := h.entSvc.GetEquityGraph(uint(id), depth, minRatio, direction)
 	if err != nil {
 		Fail(c, http.StatusNotFound, err.Error())
 		return

@@ -13,14 +13,20 @@ import {
   Link2,
   Unlink,
   ArrowDownRight,
+  ArrowUpRight,
   Radar,
   Database,
   Search,
+  Eye,
+  LayoutList,
+  Share2,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
 import { EngineSelector, useSyncedEngineSelection } from '@/components/common/EngineSelector'
 import { PaginationBar } from '@/components/common/PaginationBar'
+import { EquityGraphCanvas } from '@/components/enterprise/EquityGraphCanvas'
+import { EnterpriseDetailSheet } from '@/components/enterprise/EnterpriseDetailSheet'
 import type {
   Enterprise,
   EnterpriseDiscoverResponse,
@@ -73,10 +79,16 @@ export function EnterprisesPage() {
   const [discoverTarget, setDiscoverTarget] = useState<{ id: number; name: string } | null>(null)
   const [discoverForceLive, setDiscoverForceLive] = useState(false)
   const [discoverResult, setDiscoverResult] = useState<EnterpriseDiscoverResponse | null>(null)
-  const [selectedClues, setSelectedClues] = useState<Map<string, string>>(new Map())
+  const [selectedClues, setSelectedClues] = useState<
+    Map<string, { relation_type: string; direction: 'child' | 'parent' }>
+  >(new Map())
   const [activeDiscoverSeq, setActiveDiscoverSeq] = useState(0)
   const discoverReqSeqRef = useRef(0)
   const activeDiscoverTargetIdRef = useRef<number | null>(null)
+
+  // Enterprise detail drawer state
+  const [detailEnterpriseId, setDetailEnterpriseId] = useState<number | null>(null)
+  const [detailOpen, setDetailOpen] = useState(false)
   const {
     selected: discoverProviders,
     toggle: toggleDiscoverProv,
@@ -109,7 +121,10 @@ export function EnterprisesPage() {
   const [graphRootId, setGraphRootId] = useState<number>(0)
   const [graphDepth, setGraphDepth] = useState(3)
   const [graphMinRatio, setGraphMinRatio] = useState(0)
+  const [graphDirection, setGraphDirection] = useState<'both' | 'down' | 'up'>('both')
+  const [graphViewMode, setGraphViewMode] = useState<'canvas' | 'list'>('canvas')
   const [relOpen, setRelOpen] = useState(false)
+  const [relMode, setRelMode] = useState<'child' | 'parent'>('child')
   const [relParentId, setRelParentId] = useState<number>(0)
   const [relChildId, setRelChildId] = useState<number>(0)
   const [relType, setRelType] = useState<'investment' | 'branch' | 'affiliate'>('investment')
@@ -138,10 +153,19 @@ export function EnterprisesPage() {
   const effectiveRootId = graphRootId || allEnterprises?.[0]?.id || enterprises[0]?.id || 0
 
   const { data: graphData, isFetching: graphLoading } = useQuery({
-    queryKey: ['equity-graph', effectiveRootId, graphDepth, graphMinRatio],
-    queryFn: () => api.getEquityGraph(effectiveRootId, graphDepth, graphMinRatio),
+    queryKey: ['equity-graph', effectiveRootId, graphDepth, graphMinRatio, graphDirection],
+    queryFn: () =>
+      api.getEquityGraph(effectiveRootId, graphDepth, graphMinRatio, graphDirection),
     enabled: effectiveRootId > 0 && tab === 'graph',
   })
+
+  const graphStats = useMemo(() => {
+    const nodes = graphData?.nodes ?? []
+    const upstream = nodes.filter((n) => n.depth < 0).length
+    const downstream = nodes.filter((n) => n.depth > 0).length
+    const edges = graphData?.edges?.length ?? 0
+    return { upstream, downstream, edges }
+  }, [graphData])
 
   const nodesByDepth = useMemo(() => {
     const nodes = graphData?.nodes ?? []
@@ -189,6 +213,28 @@ export function EnterprisesPage() {
     setEntDialogOpen(true)
   }
 
+  const openAddRelationModal = (targetId: number, direction: 'child' | 'parent' = 'child') => {
+    const pool = allEnterprises ?? enterprises
+    const otherId = pool.find((x) => x.id !== targetId)?.id || 0
+    setRelMode(direction)
+    if (direction === 'parent') {
+      setRelParentId(otherId)
+      setRelChildId(targetId)
+    } else {
+      setRelParentId(targetId)
+      setRelChildId(otherId)
+    }
+    setRelType('investment')
+    setRelRatio('100')
+    setRelAmount('')
+    setRelOpen(true)
+  }
+
+  const openEnterpriseDetail = (id: number) => {
+    setDetailEnterpriseId(id)
+    setDetailOpen(true)
+  }
+
   const saveEntMutation = useMutation({
     mutationFn: () =>
       editingEnt
@@ -200,6 +246,7 @@ export function EnterprisesPage() {
       qc.invalidateQueries({ queryKey: ['enterprises'] })
       qc.invalidateQueries({ queryKey: ['enterprises-paged'] })
       qc.invalidateQueries({ queryKey: ['equity-graph'] })
+      qc.invalidateQueries({ queryKey: ['enterprise-detail'] })
     },
     onError: (e: Error) => toast.error(e.message),
   })
@@ -211,6 +258,7 @@ export function EnterprisesPage() {
       qc.invalidateQueries({ queryKey: ['enterprises'] })
       qc.invalidateQueries({ queryKey: ['enterprises-paged'] })
       qc.invalidateQueries({ queryKey: ['equity-graph'] })
+      qc.invalidateQueries({ queryKey: ['enterprise-detail'] })
     },
     onError: (e: Error) => toast.error(e.message),
   })
@@ -224,6 +272,7 @@ export function EnterprisesPage() {
       qc.invalidateQueries({ queryKey: ['enterprises-paged'] })
       qc.invalidateQueries({ queryKey: ['icp-records'] })
       qc.invalidateQueries({ queryKey: ['equity-graph'] })
+      qc.invalidateQueries({ queryKey: ['enterprise-detail'] })
     },
     onError: (e: Error) => toast.error(e.message),
   })
@@ -242,6 +291,7 @@ export function EnterprisesPage() {
       qc.invalidateQueries({ queryKey: ['enterprises'] })
       qc.invalidateQueries({ queryKey: ['enterprises-paged'] })
       qc.invalidateQueries({ queryKey: ['equity-graph'] })
+      qc.invalidateQueries({ queryKey: ['enterprise-detail'] })
     },
     onError: (e: Error) => toast.error(e.message),
   })
@@ -253,6 +303,7 @@ export function EnterprisesPage() {
       qc.invalidateQueries({ queryKey: ['enterprises'] })
       qc.invalidateQueries({ queryKey: ['enterprises-paged'] })
       qc.invalidateQueries({ queryKey: ['equity-graph'] })
+      qc.invalidateQueries({ queryKey: ['enterprise-detail'] })
     },
     onError: (e: Error) => toast.error(e.message),
   })
@@ -305,10 +356,10 @@ export function EnterprisesPage() {
         return
       }
       setDiscoverResult(res)
-      const nextSel = new Map<string, string>()
+      const nextSel = new Map<string, { relation_type: string; direction: 'child' | 'parent' }>()
       for (const c of res.candidates) {
         if (!c.already_linked) {
-          nextSel.set(c.name, 'affiliate')
+          nextSel.set(c.name, { relation_type: 'affiliate', direction: 'child' })
         }
       }
       setSelectedClues(nextSel)
@@ -333,7 +384,7 @@ export function EnterprisesPage() {
   const confirmCluesMutation = useMutation({
     mutationFn: (vars: {
       enterpriseId: number
-      items: { name: string; relation_type: string }[]
+      items: { name: string; relation_type: string; direction: 'child' | 'parent' }[]
     }) => api.confirmEnterpriseClues(vars.enterpriseId, { items: vars.items }),
     onSuccess: (res, vars) => {
       toast.success(
@@ -349,6 +400,7 @@ export function EnterprisesPage() {
       qc.invalidateQueries({ queryKey: ['enterprises'] })
       qc.invalidateQueries({ queryKey: ['enterprises-paged'] })
       qc.invalidateQueries({ queryKey: ['equity-graph'] })
+      qc.invalidateQueries({ queryKey: ['enterprise-detail'] })
     },
     onError: (e: Error) => toast.error(e.message),
   })
@@ -368,7 +420,7 @@ export function EnterprisesPage() {
     setSelectedClues((prev) => {
       const next = new Map(prev)
       if (next.has(name)) next.delete(name)
-      else next.set(name, 'affiliate')
+      else next.set(name, { relation_type: 'affiliate', direction: 'child' })
       return next
     })
   }
@@ -376,7 +428,17 @@ export function EnterprisesPage() {
   const updateClueRelType = (name: string, rel: string) => {
     setSelectedClues((prev) => {
       const next = new Map(prev)
-      if (next.has(name)) next.set(name, rel)
+      const cur = next.get(name)
+      if (cur) next.set(name, { ...cur, relation_type: rel })
+      return next
+    })
+  }
+
+  const updateClueDirection = (name: string, dir: 'child' | 'parent') => {
+    setSelectedClues((prev) => {
+      const next = new Map(prev)
+      const cur = next.get(name)
+      if (cur) next.set(name, { ...cur, direction: dir })
       return next
     })
   }
@@ -445,10 +507,10 @@ export function EnterprisesPage() {
                   <TableHead>企业名称 / 信用代码</TableHead>
                   <TableHead>法人 / 注册资本</TableHead>
                   <TableHead>状态 / 地区</TableHead>
-                  <TableHead>子公司</TableHead>
+                  <TableHead>控股方 / 子公司</TableHead>
                   <TableHead>ICP 备案</TableHead>
                   <TableHead>聚合资产</TableHead>
-                  <TableHead className="w-64 text-right">操作</TableHead>
+                  <TableHead className="w-72 text-right">操作</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -468,7 +530,13 @@ export function EnterprisesPage() {
                   enterprises.map((e) => (
                     <TableRow key={e.id}>
                       <TableCell>
-                        <div className="font-medium text-sm">{e.name}</div>
+                        <button
+                          type="button"
+                          onClick={() => openEnterpriseDetail(e.id)}
+                          className="text-left font-medium text-sm text-foreground hover:text-primary cursor-pointer"
+                        >
+                          {e.name}
+                        </button>
                         <div className="font-mono text-[11px] text-muted-foreground">
                           {e.credit_code || e.website || '-'}
                         </div>
@@ -485,11 +553,28 @@ export function EnterprisesPage() {
                           <div className="mt-0.5 text-[11px] text-muted-foreground">{e.region}</div>
                         )}
                       </TableCell>
-                      <TableCell className="font-mono text-xs">{e.subsidiary_count}</TableCell>
+                      <TableCell className="font-mono text-xs">
+                        <span className="text-amber-600 dark:text-amber-400" title="上级控股公司 / 股东数">
+                          {e.parent_count ?? 0}
+                        </span>
+                        <span className="mx-1 text-muted-foreground">/</span>
+                        <span className="text-sky-600 dark:text-sky-400" title="下级子公司 / 关联企业数">
+                          {e.subsidiary_count}
+                        </span>
+                      </TableCell>
                       <TableCell className="font-mono text-xs">{e.icp_count}</TableCell>
                       <TableCell className="font-mono text-xs">{e.asset_count}</TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-1">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2 text-xs"
+                            title="查看企业详情、上下游关联与 ICP 备案"
+                            onClick={() => openEnterpriseDetail(e.id)}
+                          >
+                            <Eye className="h-3.5 w-3.5" /> 详情
+                          </Button>
                           {canWrite && (
                             <Button
                               variant="ghost"
@@ -580,6 +665,17 @@ export function EnterprisesPage() {
                   ))}
                 </select>
 
+                <span className="text-muted-foreground">穿透方向:</span>
+                <select
+                  value={graphDirection}
+                  onChange={(e) => setGraphDirection(e.target.value as 'both' | 'down' | 'up')}
+                  className="h-8 rounded-md border bg-background px-2 text-xs"
+                >
+                  <option value="both">上下游全览</option>
+                  <option value="down">仅看下游子公司</option>
+                  <option value="up">仅看上游控股方</option>
+                </select>
+
                 <span className="text-muted-foreground">穿透层级:</span>
                 <select
                   value={graphDepth}
@@ -605,52 +701,82 @@ export function EnterprisesPage() {
                 </select>
               </div>
 
-              {canWrite && effectiveRootId > 0 && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-8 text-xs"
-                    onClick={() => {
-                      setImportResult(null)
-                      setImportOpen(true)
-                    }}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-md border bg-background p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setGraphViewMode('canvas')}
+                    className={`inline-flex items-center gap-1 rounded px-2 py-1 text-xs transition-colors cursor-pointer ${
+                      graphViewMode === 'canvas'
+                        ? 'bg-primary text-primary-foreground'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
                   >
-                    <Upload className="h-3.5 w-3.5" /> 导入 ENScan / Excel
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-8 text-xs"
-                    onClick={() => {
-                      const rootEnt = (allEnterprises ?? enterprises).find(
-                        (x) => x.id === effectiveRootId
-                      )
-                      if (rootEnt) openDiscoverModal(rootEnt.id, rootEnt.name)
-                    }}
+                    <Share2 className="h-3 w-3" /> 图谱视图
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGraphViewMode('list')}
+                    className={`inline-flex items-center gap-1 rounded px-2 py-1 text-xs transition-colors cursor-pointer ${
+                      graphViewMode === 'list'
+                        ? 'bg-primary text-primary-foreground'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
                   >
-                    <Radar className="h-3.5 w-3.5" /> 测绘发现线索
-                  </Button>
-                  <Button
-                    size="sm"
-                    className="h-8 text-xs"
-                    onClick={() => {
-                      setRelParentId(effectiveRootId)
-                      const candidate = (allEnterprises ?? enterprises).find(
-                        (x) => x.id !== effectiveRootId
-                      )?.id || 0
-                      setRelChildId(candidate)
-                      setRelRatio('100')
-                      setRelAmount('')
-                      setRelOpen(true)
-                    }}
-                  >
-                    <Link2 className="h-3.5 w-3.5" /> 添加关联子公司
-                  </Button>
+                    <LayoutList className="h-3 w-3" /> 列表视图
+                  </button>
                 </div>
-              )}
+
+                {canWrite && effectiveRootId > 0 && (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-8 text-xs"
+                      onClick={() => {
+                        setImportResult(null)
+                        setImportOpen(true)
+                      }}
+                    >
+                      <Upload className="h-3.5 w-3.5" /> 导入 ENScan / Excel
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-8 text-xs"
+                      onClick={() => {
+                        const rootEnt = (allEnterprises ?? enterprises).find(
+                          (x) => x.id === effectiveRootId
+                        )
+                        if (rootEnt) openDiscoverModal(rootEnt.id, rootEnt.name)
+                      }}
+                    >
+                      <Radar className="h-3.5 w-3.5" /> 测绘发现线索
+                    </Button>
+                    <Button
+                      size="sm"
+                      className="h-8 text-xs"
+                      onClick={() => openAddRelationModal(effectiveRootId, 'child')}
+                    >
+                      <Link2 className="h-3.5 w-3.5" /> 添加关联关系
+                    </Button>
+                  </>
+                )}
+              </div>
             </CardContent>
           </Card>
+
+          {effectiveRootId > 0 && graphData && (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <Badge variant="outline" className="gap-1 border-amber-500/40 text-amber-600 dark:text-amber-400">
+                上游控股公司 {graphStats.upstream} 家
+              </Badge>
+              <Badge variant="outline" className="gap-1 border-sky-500/40 text-sky-600 dark:text-sky-400">
+                下游子公司/关联 {graphStats.downstream} 家
+              </Badge>
+              <Badge variant="secondary">关系连线 {graphStats.edges} 条</Badge>
+            </div>
+          )}
 
           {!effectiveRootId ? (
             <Card className="border-dashed">
@@ -664,18 +790,41 @@ export function EnterprisesPage() {
                 正在加载股权图谱...
               </CardContent>
             </Card>
+          ) : graphViewMode === 'canvas' && graphData ? (
+            <EquityGraphCanvas
+              graph={graphData}
+              canWrite={canWrite}
+              onSelectNode={(id) => openEnterpriseDetail(id)}
+              onSetRoot={(id) => setGraphRootId(id)}
+              onDiscover={() => {
+                const rootEnt = (allEnterprises ?? enterprises).find(
+                  (x) => x.id === effectiveRootId
+                )
+                if (rootEnt) openDiscoverModal(rootEnt.id, rootEnt.name)
+              }}
+              onAddRelation={() => openAddRelationModal(effectiveRootId, 'child')}
+              onImport={() => {
+                setImportResult(null)
+                setImportOpen(true)
+              }}
+            />
           ) : (
             <div className="space-y-4">
               {nodesByDepth.map(([depth, nodes]) => (
                 <Card key={depth}>
                   <CardHeader className="pb-2">
                     <CardTitle className="text-xs font-semibold text-muted-foreground">
-                      {depth === 0 ? '母公司主体 (根节点)' : `第 ${depth} 层关联 / 子公司 (${nodes.length} 家)`}
+                      {depth === 0
+                        ? '当前中心企业 (根节点)'
+                        : depth < 0
+                        ? `上游控股 / 股东 (上 ${Math.abs(depth)} 层 · ${nodes.length} 家)`
+                        : `下游子公司 / 关联 (第 ${depth} 层 · ${nodes.length} 家)`}
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     {nodes.map((node) => {
                       const incoming = (graphData?.edges ?? []).filter((ed) => ed.child_id === node.id)
+                      const outgoing = (graphData?.edges ?? []).filter((ed) => ed.parent_id === node.id)
                       return (
                         <div
                           key={node.id}
@@ -683,7 +832,13 @@ export function EnterprisesPage() {
                         >
                           <div className="space-y-1.5">
                             <div className="flex items-start justify-between gap-2">
-                              <div className="font-medium text-sm leading-snug">{node.name}</div>
+                              <button
+                                type="button"
+                                onClick={() => openEnterpriseDetail(node.id)}
+                                className="text-left font-medium text-sm leading-snug hover:text-primary cursor-pointer"
+                              >
+                                {node.name}
+                              </button>
                               <Badge variant="outline" className="shrink-0 text-[10px]">
                                 {node.status || '存续'}
                               </Badge>
@@ -697,12 +852,44 @@ export function EnterprisesPage() {
                               const parentNode = graphData?.nodes.find((n) => n.id === ed.parent_id)
                               return (
                                 <div
-                                  key={ed.id}
-                                  className="flex items-center justify-between rounded bg-muted/50 px-2 py-1 text-[11px]"
+                                  key={`in-${ed.id}`}
+                                  className="flex items-center justify-between rounded bg-amber-500/10 px-2 py-1 text-[11px]"
                                 >
                                   <span className="flex items-center gap-1 truncate">
-                                    <ArrowDownRight className="h-3 w-3 shrink-0 text-primary" />
-                                    <span className="truncate">{parentNode?.name}</span>
+                                    <ArrowUpRight className="h-3 w-3 shrink-0 text-amber-500" />
+                                    <span className="truncate text-muted-foreground">
+                                      控股方: {parentNode?.name}
+                                    </span>
+                                    <Badge variant="secondary" className="text-[10px]">
+                                      {REL_LABELS[ed.relation_type] || ed.relation_type}
+                                      {ed.holding_ratio > 0 ? ` ${ed.holding_ratio}%` : ''}
+                                    </Badge>
+                                  </span>
+                                  {canWrite && (
+                                    <button
+                                      type="button"
+                                      title="解除该关联"
+                                      onClick={() => deleteRelMutation.mutate(ed.id)}
+                                      className="ml-1 text-muted-foreground hover:text-destructive cursor-pointer"
+                                    >
+                                      <Unlink className="h-3 w-3" />
+                                    </button>
+                                  )}
+                                </div>
+                              )
+                            })}
+                            {outgoing.map((ed) => {
+                              const childNode = graphData?.nodes.find((n) => n.id === ed.child_id)
+                              return (
+                                <div
+                                  key={`out-${ed.id}`}
+                                  className="flex items-center justify-between rounded bg-sky-500/10 px-2 py-1 text-[11px]"
+                                >
+                                  <span className="flex items-center gap-1 truncate">
+                                    <ArrowDownRight className="h-3 w-3 shrink-0 text-sky-500" />
+                                    <span className="truncate text-muted-foreground">
+                                      下级: {childNode?.name}
+                                    </span>
                                     <Badge variant="secondary" className="text-[10px]">
                                       {REL_LABELS[ed.relation_type] || ed.relation_type}
                                       {ed.holding_ratio > 0 ? ` ${ed.holding_ratio}%` : ''}
@@ -725,9 +912,17 @@ export function EnterprisesPage() {
 
                           <div className="mt-3 flex items-center justify-between border-t pt-2 text-[11px] text-muted-foreground">
                             <span>
-                              ICP {node.icp_count} · 资产 {node.asset_count}
+                              控股 {node.parent_count ?? 0} · 子 {node.subsidiary_count ?? 0} · ICP{' '}
+                              {node.icp_count} · 资产 {node.asset_count}
                             </span>
                             <div className="flex gap-1">
+                              <button
+                                type="button"
+                                className="rounded px-1.5 py-0.5 text-foreground hover:bg-accent cursor-pointer"
+                                onClick={() => openEnterpriseDetail(node.id)}
+                              >
+                                详情
+                              </button>
                               <button
                                 type="button"
                                 className="rounded px-1.5 py-0.5 text-primary hover:bg-primary/10 cursor-pointer"
@@ -740,7 +935,7 @@ export function EnterprisesPage() {
                                 className="rounded px-1.5 py-0.5 text-primary hover:bg-primary/10 cursor-pointer"
                                 onClick={() => navigate(`/enterprise-agg?enterpriseId=${node.id}`)}
                               >
-                                聚合测绘
+                                聚合
                               </button>
                             </div>
                           </div>
@@ -860,22 +1055,65 @@ export function EnterprisesPage() {
             }}
             className="space-y-3 text-xs"
           >
+            <div className="inline-flex w-full rounded-md border bg-muted/30 p-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  if (relMode !== 'child') {
+                    setRelMode('child')
+                    setRelParentId(relChildId)
+                    setRelChildId(relParentId)
+                  }
+                }}
+                className={`flex-1 rounded py-1.5 text-xs transition-colors cursor-pointer ${
+                  relMode === 'child'
+                    ? 'bg-background font-medium text-foreground shadow-2xs'
+                    : 'text-muted-foreground'
+                }`}
+              >
+                添加下级子公司 / 关联
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (relMode !== 'parent') {
+                    setRelMode('parent')
+                    setRelParentId(relChildId)
+                    setRelChildId(relParentId)
+                  }
+                }}
+                className={`flex-1 rounded py-1.5 text-xs transition-colors cursor-pointer ${
+                  relMode === 'parent'
+                    ? 'bg-background font-medium text-foreground shadow-2xs'
+                    : 'text-muted-foreground'
+                }`}
+              >
+                添加上级控股公司 / 股东
+              </button>
+            </div>
             <div className="space-y-1">
-              <Label className="text-xs">母公司 / 投资方</Label>
+              <Label className="text-xs">
+                {relMode === 'parent' ? '上级控股公司 / 股东（投资方）' : '母公司 / 投资方'}
+              </Label>
               <select
                 value={relParentId}
                 onChange={(e) => setRelParentId(Number(e.target.value))}
                 className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
               >
-                {(allEnterprises ?? enterprises).map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.name}
-                  </option>
-                ))}
+                <option value={0}>请选择投资方...</option>
+                {(allEnterprises ?? enterprises)
+                  .filter((e) => e.id !== relChildId || relMode === 'child')
+                  .map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.name}
+                    </option>
+                  ))}
               </select>
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">子公司 / 被投资方</Label>
+              <Label className="text-xs">
+                {relMode === 'parent' ? '当前企业（被投资方）' : '子公司 / 被投资方'}
+              </Label>
               <select
                 value={relChildId}
                 onChange={(e) => setRelChildId(Number(e.target.value))}
@@ -1101,8 +1339,8 @@ export function EnterprisesPage() {
                 ) : (
                   <div className="max-h-72 space-y-1.5 overflow-y-auto rounded-lg border p-2">
                     {validDiscoverResult.candidates.map((cand) => {
-                      const checked = selectedClues.has(cand.name)
-                      const currentRel = selectedClues.get(cand.name) || 'affiliate'
+                      const selection = selectedClues.get(cand.name)
+                      const checked = Boolean(selection)
                       return (
                         <div
                           key={cand.name}
@@ -1148,16 +1386,31 @@ export function EnterprisesPage() {
                             </div>
                           </label>
 
-                          {!cand.already_linked && checked && (
-                            <select
-                              value={currentRel}
-                              onChange={(e) => updateClueRelType(cand.name, e.target.value)}
-                              className="h-7 rounded-md border bg-background px-2 text-xs"
-                            >
-                              <option value="affiliate">关联企业</option>
-                              <option value="investment">对外投资</option>
-                              <option value="branch">分支机构</option>
-                            </select>
+                          {!cand.already_linked && selection && (
+                            <div className="flex items-center gap-1.5">
+                              <select
+                                value={selection.direction}
+                                onChange={(e) =>
+                                  updateClueDirection(
+                                    cand.name,
+                                    e.target.value as 'child' | 'parent'
+                                  )
+                                }
+                                className="h-7 rounded-md border bg-background px-2 text-xs"
+                              >
+                                <option value="child">下级子公司/关联</option>
+                                <option value="parent">上级控股公司</option>
+                              </select>
+                              <select
+                                value={selection.relation_type}
+                                onChange={(e) => updateClueRelType(cand.name, e.target.value)}
+                                className="h-7 rounded-md border bg-background px-2 text-xs"
+                              >
+                                <option value="affiliate">关联企业</option>
+                                <option value="investment">对外投资</option>
+                                <option value="branch">分支机构</option>
+                              </select>
+                            </div>
                           )}
                         </div>
                       )
@@ -1176,12 +1429,11 @@ export function EnterprisesPage() {
               <Button
                 disabled={selectedClues.size === 0 || confirmCluesMutation.isPending}
                 onClick={() => {
-                  const items = Array.from(selectedClues.entries()).map(
-                    ([name, relation_type]) => ({
-                      name,
-                      relation_type,
-                    })
-                  )
+                  const items = Array.from(selectedClues.entries()).map(([name, sel]) => ({
+                    name,
+                    relation_type: sel.relation_type,
+                    direction: sel.direction,
+                  }))
                   confirmCluesMutation.mutate({
                     enterpriseId: validDiscoverResult.enterprise_id,
                     items,
@@ -1196,6 +1448,21 @@ export function EnterprisesPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <EnterpriseDetailSheet
+        enterpriseId={detailEnterpriseId}
+        open={detailOpen}
+        canWrite={canWrite}
+        onOpenChange={setDetailOpen}
+        onSelectEnterprise={(id) => setDetailEnterpriseId(id)}
+        onSetGraphRoot={(id) => {
+          setGraphRootId(id)
+          setTab('graph')
+        }}
+        onDiscover={(id, name) => openDiscoverModal(id, name)}
+        onAddRelation={(targetId, direction) => openAddRelationModal(targetId, direction)}
+        onDeleteRelation={(relId) => deleteRelMutation.mutate(relId)}
+      />
     </div>
   )
 }

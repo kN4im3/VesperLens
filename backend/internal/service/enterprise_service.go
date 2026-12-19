@@ -75,14 +75,18 @@ type EnterpriseRelationBrief struct {
 }
 
 type EquityGraphNode struct {
-	ID         uint   `json:"id"`
-	Name       string `json:"name"`
-	CreditCode string `json:"credit_code"`
-	Status     string `json:"status"`
-	Region     string `json:"region"`
-	Depth      int    `json:"depth"`
-	ICPCount   int64  `json:"icp_count"`
-	AssetCount int64  `json:"asset_count"`
+	ID              uint   `json:"id"`
+	Name            string `json:"name"`
+	CreditCode      string `json:"credit_code"`
+	LegalPerson     string `json:"legal_person"`
+	RegCapital      string `json:"reg_capital"`
+	Status          string `json:"status"`
+	Region          string `json:"region"`
+	Depth           int    `json:"depth"`
+	ParentCount     int64  `json:"parent_count"`
+	SubsidiaryCount int64  `json:"subsidiary_count"`
+	ICPCount        int64  `json:"icp_count"`
+	AssetCount      int64  `json:"asset_count"`
 }
 
 type EquityGraphEdge struct {
@@ -137,11 +141,21 @@ func (s *EnterpriseService) populateEnterpriseCounts(list []model.Enterprise) {
 		Key   uint
 		Count int64
 	}
+	parentMap := make(map[uint]int64, len(ids))
 	subMap := make(map[uint]int64, len(ids))
 	icpMap := make(map[uint]int64, len(ids))
 	assetMap := make(map[uint]int64, len(ids))
 
-	var subRows, icpRows, assetRows []cntRow
+	var parentRows, subRows, icpRows, assetRows []cntRow
+	_ = s.db.Model(&model.EnterpriseRelation{}).
+		Select("child_id AS key, COUNT(*) AS count").
+		Where("child_id IN ?", ids).
+		Group("child_id").
+		Scan(&parentRows).Error
+	for _, r := range parentRows {
+		parentMap[r.Key] = r.Count
+	}
+
 	_ = s.db.Model(&model.EnterpriseRelation{}).
 		Select("parent_id AS key, COUNT(*) AS count").
 		Where("parent_id IN ?", ids).
@@ -171,6 +185,7 @@ func (s *EnterpriseService) populateEnterpriseCounts(list []model.Enterprise) {
 
 	for i := range list {
 		id := list[i].ID
+		list[i].ParentCount = parentMap[id]
 		list[i].SubsidiaryCount = subMap[id]
 		list[i].ICPCount = icpMap[id]
 		list[i].AssetCount = assetMap[id]
@@ -271,6 +286,9 @@ func (s *EnterpriseService) GetEnterprise(id uint) (*EnterpriseDetail, error) {
 	for _, r := range rels {
 		if r.ParentID == id {
 			ent.SubsidiaryCount++
+		}
+		if r.ChildID == id {
+			ent.ParentCount++
 		}
 	}
 
@@ -517,14 +535,91 @@ func (s *EnterpriseService) DeleteRelation(relID uint) error {
 	return nil
 }
 
-func (s *EnterpriseService) GetEquityGraph(rootID uint, maxDepth int, minRatio float64) (*EquityGraphResponse, error) {
+func buildEquityGraphTraversal(rootID uint, allRels []model.EnterpriseRelation, maxDepth int, minRatio float64, direction string) (map[uint]int, []EquityGraphEdge) {
 	if maxDepth <= 0 {
 		maxDepth = 3
 	}
 	if maxDepth > 5 {
 		maxDepth = 5
 	}
+	dir := strings.ToLower(strings.TrimSpace(direction))
+	if dir != "down" && dir != "up" && dir != "both" {
+		dir = "both"
+	}
 
+	byParent := make(map[uint][]model.EnterpriseRelation)
+	byChild := make(map[uint][]model.EnterpriseRelation)
+	for _, r := range allRels {
+		if minRatio > 0 && r.HoldingRatio < minRatio {
+			continue
+		}
+		byParent[r.ParentID] = append(byParent[r.ParentID], r)
+		byChild[r.ChildID] = append(byChild[r.ChildID], r)
+	}
+
+	depthMap := map[uint]int{rootID: 0}
+
+	if dir == "down" || dir == "both" {
+		queue := []uint{rootID}
+		for len(queue) > 0 {
+			cur := queue[0]
+			queue = queue[1:]
+			curDepth := depthMap[cur]
+			if curDepth >= maxDepth {
+				continue
+			}
+			for _, r := range byParent[cur] {
+				if _, seen := depthMap[r.ChildID]; !seen {
+					depthMap[r.ChildID] = curDepth + 1
+					queue = append(queue, r.ChildID)
+				}
+			}
+		}
+	}
+
+	if dir == "up" || dir == "both" {
+		queue := []uint{rootID}
+		for len(queue) > 0 {
+			cur := queue[0]
+			queue = queue[1:]
+			curDepth := depthMap[cur]
+			if curDepth <= -maxDepth {
+				continue
+			}
+			for _, r := range byChild[cur] {
+				if _, seen := depthMap[r.ParentID]; !seen {
+					depthMap[r.ParentID] = curDepth - 1
+					queue = append(queue, r.ParentID)
+				}
+			}
+		}
+	}
+
+	edges := make([]EquityGraphEdge, 0)
+	edgeSeen := map[uint]bool{}
+	for _, r := range allRels {
+		if minRatio > 0 && r.HoldingRatio < minRatio {
+			continue
+		}
+		_, hasP := depthMap[r.ParentID]
+		_, hasC := depthMap[r.ChildID]
+		if !hasP || !hasC || edgeSeen[r.ID] {
+			continue
+		}
+		edgeSeen[r.ID] = true
+		edges = append(edges, EquityGraphEdge{
+			ID:           r.ID,
+			ParentID:     r.ParentID,
+			ChildID:      r.ChildID,
+			RelationType: r.RelationType,
+			HoldingRatio: r.HoldingRatio,
+			InvestAmount: r.InvestAmount,
+		})
+	}
+	return depthMap, edges
+}
+
+func (s *EnterpriseService) GetEquityGraph(rootID uint, maxDepth int, minRatio float64, direction string) (*EquityGraphResponse, error) {
 	var root model.Enterprise
 	if err := s.db.First(&root, rootID).Error; err != nil {
 		return nil, errors.New("目标企业不存在")
@@ -532,44 +627,7 @@ func (s *EnterpriseService) GetEquityGraph(rootID uint, maxDepth int, minRatio f
 
 	var allRels []model.EnterpriseRelation
 	_ = s.db.Order("holding_ratio desc, id asc").Find(&allRels).Error
-	byParent := make(map[uint][]model.EnterpriseRelation)
-	for _, r := range allRels {
-		byParent[r.ParentID] = append(byParent[r.ParentID], r)
-	}
-
-	depthMap := map[uint]int{root.ID: 0}
-	queue := []uint{root.ID}
-	edges := make([]EquityGraphEdge, 0)
-	edgeSeen := map[uint]bool{}
-
-	for len(queue) > 0 {
-		cur := queue[0]
-		queue = queue[1:]
-		curDepth := depthMap[cur]
-		if curDepth >= maxDepth {
-			continue
-		}
-		for _, r := range byParent[cur] {
-			if minRatio > 0 && r.HoldingRatio < minRatio {
-				continue
-			}
-			if !edgeSeen[r.ID] {
-				edgeSeen[r.ID] = true
-				edges = append(edges, EquityGraphEdge{
-					ID:           r.ID,
-					ParentID:     r.ParentID,
-					ChildID:      r.ChildID,
-					RelationType: r.RelationType,
-					HoldingRatio: r.HoldingRatio,
-					InvestAmount: r.InvestAmount,
-				})
-			}
-			if _, seen := depthMap[r.ChildID]; !seen {
-				depthMap[r.ChildID] = curDepth + 1
-				queue = append(queue, r.ChildID)
-			}
-		}
-	}
+	depthMap, edges := buildEquityGraphTraversal(root.ID, allRels, maxDepth, minRatio, direction)
 
 	nodeIDs := make([]uint, 0, len(depthMap))
 	for id := range depthMap {
@@ -582,9 +640,19 @@ func (s *EnterpriseService) GetEquityGraph(rootID uint, maxDepth int, minRatio f
 		Key   uint
 		Count int64
 	}
-	icpMap := make(map[uint]int64)
-	assetMap := make(map[uint]int64)
-	var icpRows, assetRows []cntRow
+	parentMap := make(map[uint]int64, len(nodeIDs))
+	subMap := make(map[uint]int64, len(nodeIDs))
+	icpMap := make(map[uint]int64, len(nodeIDs))
+	assetMap := make(map[uint]int64, len(nodeIDs))
+	var parentRows, subRows, icpRows, assetRows []cntRow
+	_ = s.db.Model(&model.EnterpriseRelation{}).Select("child_id AS key, COUNT(*) AS count").Where("child_id IN ?", nodeIDs).Group("child_id").Scan(&parentRows).Error
+	for _, r := range parentRows {
+		parentMap[r.Key] = r.Count
+	}
+	_ = s.db.Model(&model.EnterpriseRelation{}).Select("parent_id AS key, COUNT(*) AS count").Where("parent_id IN ?", nodeIDs).Group("parent_id").Scan(&subRows).Error
+	for _, r := range subRows {
+		subMap[r.Key] = r.Count
+	}
 	_ = s.db.Model(&model.ICPRecord{}).Select("enterprise_id AS key, COUNT(*) AS count").Where("enterprise_id IN ?", nodeIDs).Group("enterprise_id").Scan(&icpRows).Error
 	for _, r := range icpRows {
 		icpMap[r.Key] = r.Count
@@ -597,16 +665,26 @@ func (s *EnterpriseService) GetEquityGraph(rootID uint, maxDepth int, minRatio f
 	nodes := make([]EquityGraphNode, 0, len(ents))
 	for _, e := range ents {
 		nodes = append(nodes, EquityGraphNode{
-			ID:         e.ID,
-			Name:       e.Name,
-			CreditCode: e.CreditCode,
-			Status:     e.Status,
-			Region:     e.Region,
-			Depth:      depthMap[e.ID],
-			ICPCount:   icpMap[e.ID],
-			AssetCount: assetMap[e.ID],
+			ID:              e.ID,
+			Name:            e.Name,
+			CreditCode:      e.CreditCode,
+			LegalPerson:     e.LegalPerson,
+			RegCapital:      e.RegCapital,
+			Status:          e.Status,
+			Region:          e.Region,
+			Depth:           depthMap[e.ID],
+			ParentCount:     parentMap[e.ID],
+			SubsidiaryCount: subMap[e.ID],
+			ICPCount:        icpMap[e.ID],
+			AssetCount:      assetMap[e.ID],
 		})
 	}
+	sort.Slice(nodes, func(i, j int) bool {
+		if nodes[i].Depth != nodes[j].Depth {
+			return nodes[i].Depth < nodes[j].Depth
+		}
+		return nodes[i].ID < nodes[j].ID
+	})
 
 	return &EquityGraphResponse{
 		RootID: root.ID,
@@ -1487,7 +1565,7 @@ func buildAggregateChunkQuery(engine string, domains []string, icps []string, or
 
 func (s *EnterpriseService) AggregateAssets(ctx context.Context, user *model.User, enterpriseID uint, opts AggregateEnterpriseOptions) (*EnterpriseAggregateResponse, error) {
 	started := time.Now()
-	graph, err := s.GetEquityGraph(enterpriseID, opts.MaxDepth, opts.MinRatio)
+	graph, err := s.GetEquityGraph(enterpriseID, opts.MaxDepth, opts.MinRatio, "down")
 	if err != nil {
 		return nil, err
 	}
@@ -1810,6 +1888,7 @@ type EnterpriseDiscoverResponse struct {
 type ConfirmClueItem struct {
 	Name         string  `json:"name"`
 	RelationType string  `json:"relation_type"`
+	Direction    string  `json:"direction"` // child (default) | parent
 	HoldingRatio float64 `json:"holding_ratio"`
 	Notes        string  `json:"notes"`
 }
@@ -2167,7 +2246,11 @@ func (s *EnterpriseService) ConfirmEnterpriseClues(user *model.User, enterpriseI
 		if notes == "" {
 			notes = "来源: 测绘线索反查确认"
 		}
-		_, rErr := s.CreateRelation(parent.ID, child.ID, relType, item.HoldingRatio, "", notes, "cyberspace")
+		parentID, childID := parent.ID, child.ID
+		if strings.EqualFold(strings.TrimSpace(item.Direction), "parent") {
+			parentID, childID = child.ID, parent.ID
+		}
+		_, rErr := s.CreateRelation(parentID, childID, relType, item.HoldingRatio, "", notes, "cyberspace")
 		if rErr != nil {
 			res.Skipped++
 			res.Warnings = append(res.Warnings, fmt.Sprintf("%s 关联失败: %v", name, rErr))
