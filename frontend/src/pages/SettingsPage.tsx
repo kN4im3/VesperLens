@@ -36,10 +36,6 @@ export function SettingsPage() {
     icp_api_url: '',
     icp_api_header: 'Authorization',
     icp_api_token: '',
-    reg_api_invest_url: '',
-    reg_api_branch_url: '',
-    reg_api_header: 'Authorization',
-    reg_api_token: '',
   })
 
   const { data: settings } = useQuery({
@@ -60,7 +56,6 @@ export function SettingsPage() {
         ...prev,
         ...settings,
         icp_api_token: '',
-        reg_api_token: '',
       }))
     }
   }, [settings])
@@ -259,78 +254,6 @@ export function SettingsPage() {
                     size="sm"
                     onClick={() => api.updateSettings({ icp_api_token: '__CLEAR__' }).then(() => {
                       toast.success('已清除 ICP 接口 Token')
-                      qc.invalidateQueries({ queryKey: ['settings'] })
-                    })}
-                  >
-                    清除 Token
-                  </Button>
-                )}
-                <Button size="sm" disabled={saveMutation.isPending} onClick={() => saveMutation.mutate()}>
-                  <Save className="h-3.5 w-3.5" /> 保存接口配置
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Globe className="h-4 w-4 text-primary" /> 工商数据接口 · 子公司 / 分支机构穿透（可选）
-              </CardTitle>
-              <CardDescription>
-                对接天眼查 / 企查查 / 爱企查等商业或自建的 HTTP JSON 接口，按「对外投资」「分支机构」递归查询并写入股权图谱，这是找全子公司与二级单位的可靠来源（测绘引擎只能发现有备案/证书的资产）。URL 中可用 {'{keyword}'}（企业名称）与 {'{page}'}（页码，可选）占位符；响应格式自动识别常见字段（企业名称 / 持股比例 / 状态 等）。
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label className="text-xs">对外投资接口 URL 模板</Label>
-                  <Input
-                    value={form.reg_api_invest_url || ''}
-                    onChange={(e) => setForm({ ...form, reg_api_invest_url: e.target.value })}
-                    placeholder="https://api.example.com/invest?keyword={keyword}&page={page}"
-                    className="font-mono text-xs"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label className="text-xs">分支机构接口 URL 模板</Label>
-                  <Input
-                    value={form.reg_api_branch_url || ''}
-                    onChange={(e) => setForm({ ...form, reg_api_branch_url: e.target.value })}
-                    placeholder="https://api.example.com/branch?keyword={keyword}&page={page}"
-                    className="font-mono text-xs"
-                  />
-                </div>
-              </div>
-              <div className="flex flex-wrap items-end gap-3">
-                <div className="w-48 space-y-1.5">
-                  <Label className="text-xs">鉴权请求头名称</Label>
-                  <Input
-                    value={form.reg_api_header || 'Authorization'}
-                    onChange={(e) => setForm({ ...form, reg_api_header: e.target.value })}
-                    placeholder="Authorization / X-API-Key"
-                    className="font-mono text-xs"
-                  />
-                </div>
-                <div className="min-w-[260px] flex-1 space-y-1.5">
-                  <Label className="text-xs">
-                    接口 Token / AppCode（留空保持不变{settings?.reg_api_token_set === 'true' ? `，当前已配置：${settings.reg_api_token_masked || '***'}` : ''}）
-                  </Label>
-                  <Input
-                    type="password"
-                    value={form.reg_api_token || ''}
-                    onChange={(e) => setForm({ ...form, reg_api_token: e.target.value })}
-                    placeholder="输入新 Token（加密存储）"
-                    className="font-mono text-xs"
-                  />
-                </div>
-                {settings?.reg_api_token_set === 'true' && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => api.updateSettings({ reg_api_token: '__CLEAR__' }).then(() => {
-                      toast.success('已清除工商接口 Token')
                       qc.invalidateQueries({ queryKey: ['settings'] })
                     })}
                   >

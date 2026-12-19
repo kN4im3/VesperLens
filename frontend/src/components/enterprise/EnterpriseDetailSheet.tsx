@@ -29,7 +29,6 @@ const SOURCE_LABELS: Record<string, string> = {
   import: '表格导入',
   cyberspace: '测绘反查',
   icp_api: '外部接口',
-  registry_api: '工商接口',
 }
 
 export interface EnterpriseDetailSheetProps {

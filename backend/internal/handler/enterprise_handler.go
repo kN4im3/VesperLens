@@ -404,21 +404,3 @@ func (h *EnterpriseHandler) ExportAssets(c *gin.Context) {
 	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
 	c.Data(http.StatusOK, contentType, data)
 }
-
-func (h *EnterpriseHandler) RegistryExpand(c *gin.Context) {
-	id, err := strconv.Atoi(c.Param("id"))
-	if err != nil || id <= 0 {
-		Fail(c, http.StatusBadRequest, "无效的企业 ID")
-		return
-	}
-	var in service.RegistryExpandInput
-	_ = c.ShouldBindJSON(&in)
-	user := middleware.CurrentUser(c)
-	res, err := h.entSvc.ExpandFromRegistry(c.Request.Context(), user, uint(id), in)
-	if err != nil {
-		Fail(c, http.StatusBadRequest, err.Error())
-		return
-	}
-	h.authSvc.RecordAudit(user, "enterprise.registry_expand", res.EnterpriseName, fmt.Sprintf("工商穿透：新增企业 %d / 写入关系 %d / 保留 %d，请求 %d 次", res.CompaniesCreated, res.RelationsWritten, res.RelationsKept, res.Requests), c.ClientIP())
-	OK(c, res)
-}

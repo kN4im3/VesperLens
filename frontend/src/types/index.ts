@@ -601,25 +601,3 @@ export interface EnterpriseImportResult {
   skipped: number
   sheets_processed: string[]
 }
-
-export interface RegistryExpandEdge {
-  parent: string
-  child: string
-  relation_type: string
-  holding_ratio: number
-  depth: number
-  new_company: boolean
-}
-
-export interface RegistryExpandResult {
-  enterprise_id: number
-  enterprise_name: string
-  companies_created: number
-  relations_written: number
-  relations_kept: number
-  skipped: number
-  requests: number
-  truncated: boolean
-  edges: RegistryExpandEdge[]
-  warnings: string[]
-}

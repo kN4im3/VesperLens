@@ -1348,54 +1348,11 @@ func wrapICPRedirectGuard(
 			req.Header.Del("Authorization")
 			req.Header.Del("Cookie")
 			if token != "" {
-				return errors.New("外部接口不允许携带凭证进行跨域或协议降级重定向")
+				return errors.New("外部 ICP 接口不允许携带凭证进行跨域或协议降级重定向")
 			}
 		}
 		return nil
 	}
-}
-
-// fetchExternalJSON performs an SSRF-guarded GET against a user-configured API and returns the
-// (size-limited) body. Credentials are never forwarded across origins on redirect.
-func fetchExternalJSON(ctx context.Context, targetURL, headerName, token, proxyURL string) ([]byte, error) {
-	allowPrivate := AllowPrivateWebhooks()
-	parsedTarget, err := ValidateExternalURL(targetURL, allowPrivate)
-	if err != nil {
-		return nil, fmt.Errorf("接口地址不合法: %w", err)
-	}
-	client, err := NewSafeHTTPClient(15*time.Second, false, allowPrivate, proxyURL)
-	if err != nil {
-		return nil, err
-	}
-	defer client.CloseIdleConnections()
-	client.CheckRedirect = wrapICPRedirectGuard(client.CheckRedirect, parsedTarget, headerName, token)
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
-	if err != nil {
-		return nil, err
-	}
-	if token != "" {
-		req.Header.Set(headerName, token)
-	}
-	req.Header.Set("Accept", "application/json")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("请求失败: %w", err)
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 5<<20))
-	if err != nil {
-		return nil, fmt.Errorf("读取响应失败: %w", err)
-	}
-	if resp.StatusCode >= 400 {
-		msg := strings.TrimSpace(string(body))
-		if len(msg) > 200 {
-			msg = msg[:200] + "..."
-		}
-		return nil, fmt.Errorf("返回 HTTP %d: %s", resp.StatusCode, msg)
-	}
-	return body, nil
 }
 
 func (s *EnterpriseService) lookupExternalICPAPI(ctx context.Context, keyword string) ([]ICPRecordInput, error) {
@@ -1416,10 +1373,46 @@ func (s *EnterpriseService) lookupExternalICPAPI(ctx context.Context, keyword st
 		targetURL = targetURL + sep + "keyword=" + escaped
 	}
 
-	body, err := fetchExternalJSON(ctx, targetURL, headerName, token, proxyURL)
+	allowPrivate := AllowPrivateWebhooks()
+	parsedTarget, err := ValidateExternalURL(targetURL, allowPrivate)
 	if err != nil {
-		return nil, fmt.Errorf("外部 ICP 接口: %w", err)
+		return nil, fmt.Errorf("外部 ICP 接口地址不合法: %w", err)
 	}
+
+	client, err := NewSafeHTTPClient(15*time.Second, false, allowPrivate, proxyURL)
+	if err != nil {
+		return nil, err
+	}
+	defer client.CloseIdleConnections()
+	client.CheckRedirect = wrapICPRedirectGuard(client.CheckRedirect, parsedTarget, headerName, token)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	if token != "" {
+		req.Header.Set(headerName, token)
+	}
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("请求外部 ICP 接口失败: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 5<<20))
+	if err != nil {
+		return nil, fmt.Errorf("读取外部 ICP 接口响应失败: %w", err)
+	}
+	if resp.StatusCode >= 400 {
+		msg := strings.TrimSpace(string(body))
+		if len(msg) > 200 {
+			msg = msg[:200] + "..."
+		}
+		return nil, fmt.Errorf("外部 ICP 接口返回 HTTP %d: %s", resp.StatusCode, msg)
+	}
+
 	return parseExternalICPResponse(body)
 }
 
