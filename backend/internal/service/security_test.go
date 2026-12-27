@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"cyberlens/internal/provider"
+	"vesperlens/internal/provider"
 )
 
 func TestIsRestrictedIP(t *testing.T) {
@@ -102,6 +102,7 @@ func TestValidateExternalURL(t *testing.T) {
 }
 
 func TestValidateWebhookURL(t *testing.T) {
+	t.Setenv("VESPERLENS_ALLOW_PRIVATE_WEBHOOKS", "")
 	t.Setenv("CYBERLENS_ALLOW_PRIVATE_WEBHOOKS", "")
 	if err := ValidateWebhookURL("http://192.168.1.50:8080/hook"); err == nil {
 		t.Fatal("expected private webhook URL to be rejected by default")
@@ -110,9 +111,14 @@ func TestValidateWebhookURL(t *testing.T) {
 		t.Fatalf("expected public webhook URL to be allowed, got %v", err)
 	}
 
-	t.Setenv("CYBERLENS_ALLOW_PRIVATE_WEBHOOKS", "true")
+	t.Setenv("VESPERLENS_ALLOW_PRIVATE_WEBHOOKS", "true")
 	if err := ValidateWebhookURL("http://192.168.1.50:8080/hook"); err != nil {
 		t.Fatalf("expected private webhook URL to be allowed when env enabled, got %v", err)
+	}
+	t.Setenv("VESPERLENS_ALLOW_PRIVATE_WEBHOOKS", "")
+	t.Setenv("CYBERLENS_ALLOW_PRIVATE_WEBHOOKS", "true")
+	if err := ValidateWebhookURL("http://192.168.1.50:8080/hook"); err != nil {
+		t.Fatalf("expected private webhook URL to be allowed via legacy env fallback, got %v", err)
 	}
 	if err := ValidateWebhookURL("file:///etc/passwd"); err == nil {
 		t.Fatal("expected non-http scheme to still be rejected even with private webhooks allowed")

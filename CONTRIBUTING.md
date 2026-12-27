@@ -1,6 +1,6 @@
 # 参与贡献（Contributing）
 
-感谢你关注并为 CyberLens（网瞳）贡献代码与文档！
+感谢你关注并为 VesperLens 贡献代码与文档！
 
 ## 开发环境准备
 

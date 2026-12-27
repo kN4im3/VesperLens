@@ -5,10 +5,10 @@ import (
 	"strings"
 	"time"
 
-	"cyberlens/internal/config"
-	"cyberlens/internal/crypto"
-	"cyberlens/internal/middleware"
-	"cyberlens/internal/model"
+	"vesperlens/internal/config"
+	"vesperlens/internal/crypto"
+	"vesperlens/internal/middleware"
+	"vesperlens/internal/model"
 
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
@@ -17,7 +17,7 @@ import (
 
 // dummyPasswordHash ensures constant-time bcrypt work even when the requested user does not exist.
 var dummyPasswordHash = func() string {
-	b, _ := bcrypt.GenerateFromPassword([]byte("cyberlens-dummy-password"), bcrypt.DefaultCost)
+	b, _ := bcrypt.GenerateFromPassword([]byte("vesperlens-dummy-password"), bcrypt.DefaultCost)
 	return string(b)
 }()
 
@@ -69,7 +69,7 @@ func (s *AuthService) Login(username, password string) (string, *model.User, err
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(expires),
 			IssuedAt:  jwt.NewNumericDate(now),
-			Issuer:    "cyberlens",
+			Issuer:    "vesperlens",
 		},
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)

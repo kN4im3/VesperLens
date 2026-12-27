@@ -126,7 +126,7 @@ const NAV_GROUPS: NavGroup[] = [
   },
 ]
 
-const SIDEBAR_KEY = 'cyberlens_sidebar_collapsed'
+const SIDEBAR_KEY = 'vesperlens_sidebar_collapsed'
 
 export function AppLayout() {
   const navigate = useNavigate()
@@ -301,7 +301,7 @@ export function AppLayout() {
     <div className={cn('border-t border-border/70', isCompact ? 'p-2.5 text-center' : 'p-3.5')}>
       {isCompact ? (
         <div
-          title={`CyberLens v1.0 · ${onlineEngines} 个引擎在线`}
+          title={`VesperLens v1.0 · ${onlineEngines} 个引擎在线`}
           className="mx-auto flex flex-col items-center gap-1 font-mono text-[10px] font-semibold text-muted-foreground"
         >
           <span
@@ -316,7 +316,7 @@ export function AppLayout() {
         <div className="rounded-xl bg-muted/40 px-3.5 py-2.5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold tracking-tight text-foreground/90">
-              CyberLens
+              VesperLens
             </span>
             <span className="rounded-md bg-background/70 px-1.5 py-0.5 text-xs tabular-nums text-muted-foreground">
               v1.0
@@ -359,7 +359,7 @@ export function AppLayout() {
           </div>
           {!collapsed && (
             <div className="min-w-0 leading-tight">
-              <div className="truncate text-[15px] font-bold tracking-tight">CyberLens</div>
+              <div className="truncate text-[15px] font-bold tracking-tight">VesperLens</div>
               <div className="truncate text-[11px] text-muted-foreground">资产测绘平台</div>
             </div>
           )}
@@ -383,7 +383,7 @@ export function AppLayout() {
                   <Radar className="h-4.5 w-4.5" />
                 </div>
                 <div className="leading-tight">
-                  <div className="text-sm font-bold tracking-tight">CyberLens</div>
+                  <div className="text-sm font-bold tracking-tight">VesperLens</div>
                   <div className="text-[11px] text-muted-foreground">资产测绘平台</div>
                 </div>
               </div>
@@ -437,7 +437,7 @@ export function AppLayout() {
                 to="/dashboard"
                 className="hidden shrink-0 font-medium text-muted-foreground transition-colors hover:text-foreground sm:inline"
               >
-                CyberLens
+                VesperLens
               </Link>
               {crumb.group && (
                 <>

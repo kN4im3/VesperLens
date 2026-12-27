@@ -3,7 +3,7 @@ package service
 import (
 	"testing"
 
-	"cyberlens/internal/model"
+	"vesperlens/internal/model"
 )
 
 func TestBuildEquityGraphTraversalBidirectional(t *testing.T) {

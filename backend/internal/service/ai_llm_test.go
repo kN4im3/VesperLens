@@ -9,6 +9,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"vesperlens/internal/config"
+	"vesperlens/internal/crypto"
+	"vesperlens/internal/model"
 )
 
 func newTestLLMHTTPClient() *http.Client {
@@ -157,19 +161,26 @@ func TestCallAnthropicAndToolUseParsing(t *testing.T) {
 }
 
 func TestLLMPrivateURLGuardAndRedirectBlock(t *testing.T) {
+	t.Setenv("VESPERLENS_ALLOW_PRIVATE_LLM", "")
 	t.Setenv("CYBERLENS_ALLOW_PRIVATE_LLM", "")
 	if AllowPrivateLLM() {
 		t.Fatal("expected AllowPrivateLLM=false when env unset")
 	}
 	if _, err := validateLLMBaseURL("http://127.0.0.1:11434/v1"); err == nil {
-		t.Fatal("expected private LLM URL to be rejected when CYBERLENS_ALLOW_PRIVATE_LLM is unset")
-	} else if !strings.Contains(err.Error(), "CYBERLENS_ALLOW_PRIVATE_LLM") {
+		t.Fatal("expected private LLM URL to be rejected when VESPERLENS_ALLOW_PRIVATE_LLM is unset")
+	} else if !strings.Contains(err.Error(), "VESPERLENS_ALLOW_PRIVATE_LLM") {
 		t.Fatalf("expected helpful env hint in error, got: %v", err)
 	}
 
-	t.Setenv("CYBERLENS_ALLOW_PRIVATE_LLM", "true")
+	t.Setenv("VESPERLENS_ALLOW_PRIVATE_LLM", "true")
 	if !AllowPrivateLLM() {
 		t.Fatal("expected AllowPrivateLLM=true when env is true")
+	}
+	// Legacy CYBERLENS_* fallback
+	t.Setenv("VESPERLENS_ALLOW_PRIVATE_LLM", "")
+	t.Setenv("CYBERLENS_ALLOW_PRIVATE_LLM", "true")
+	if !AllowPrivateLLM() {
+		t.Fatal("expected AllowPrivateLLM=true via legacy env fallback")
 	}
 	u, err := validateLLMBaseURL("http://127.0.0.1:11434/v1/")
 	if err != nil || u != "http://127.0.0.1:11434/v1" {
@@ -264,5 +275,32 @@ func TestClampLLMParamsPreservesExplicitZeroTemperature(t *testing.T) {
 	defaultTemp, _, _ := clampLLMParams(nil, nil, nil)
 	if defaultTemp != 0.3 {
 		t.Fatalf("expected nil temperature to default to 0.3, got %v", defaultTemp)
+	}
+}
+
+func TestLegacyCyberLensAADDecryptCompatibility(t *testing.T) {
+	key := []byte("0123456789abcdef0123456789abcdef")
+	plain := "sk-legacy-api-key-value"
+
+	// ProviderService legacy AAD fallback
+	encProvLegacy, err := crypto.EncryptWithAAD(key, plain, legacyProviderAAD("quake"))
+	if err != nil {
+		t.Fatalf("encrypt legacy provider key: %v", err)
+	}
+	ps := &ProviderService{cfg: &config.Config{EncryptionKey: key}}
+	gotProv, err := ps.decryptProviderKeys("quake", encProvLegacy)
+	if err != nil || gotProv != plain {
+		t.Fatalf("decryptProviderKeys legacy fallback failed: got=%q err=%v", gotProv, err)
+	}
+
+	// LLMService legacy AAD fallback
+	encLLMLegacy, err := crypto.EncryptWithAAD(key, plain, legacyLLMProviderAAD(42))
+	if err != nil {
+		t.Fatalf("encrypt legacy llm key: %v", err)
+	}
+	ls := &LLMService{cfg: &config.Config{EncryptionKey: key}}
+	gotLLM, err := ls.decryptAPIKey(&model.LLMProvider{ID: 42, APIKeyEnc: encLLMLegacy})
+	if err != nil || gotLLM != plain {
+		t.Fatalf("decryptAPIKey legacy fallback failed: got=%q err=%v", gotLLM, err)
 	}
 }

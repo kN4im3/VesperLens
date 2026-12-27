@@ -46,19 +46,19 @@ func (c *Config) PostgresDSN() string {
 func Load() *Config {
 	loadDotEnv(".env")
 
-	dataDir := getEnv("CYBERLENS_DATA_DIR", "./data")
+	dataDir := getEnvAny("./data", "VESPERLENS_DATA_DIR", "CYBERLENS_DATA_DIR")
 	_ = os.MkdirAll(dataDir, 0o750)
 
-	jwtSecret := getEnv("CYBERLENS_JWT_SECRET", loadOrCreateSecret(filepath.Join(dataDir, ".jwt_secret")))
-	encRaw := getEnv("CYBERLENS_ENC_KEY", loadOrCreateSecret(filepath.Join(dataDir, ".enc_key")))
+	jwtSecret := getEnvAny(loadOrCreateSecret(filepath.Join(dataDir, ".jwt_secret")), "VESPERLENS_JWT_SECRET", "CYBERLENS_JWT_SECRET")
+	encRaw := getEnvAny(loadOrCreateSecret(filepath.Join(dataDir, ".enc_key")), "VESPERLENS_ENC_KEY", "CYBERLENS_ENC_KEY")
 	encKey := sha256.Sum256([]byte(encRaw))
 
-	expireHours, err := strconv.Atoi(getEnv("CYBERLENS_JWT_EXPIRE_HOURS", "24"))
+	expireHours, err := strconv.Atoi(getEnvAny("24", "VESPERLENS_JWT_EXPIRE_HOURS", "CYBERLENS_JWT_EXPIRE_HOURS"))
 	if err != nil || expireHours <= 0 {
 		expireHours = 24
 	}
 
-	originsRaw := getEnv("CYBERLENS_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8088")
+	originsRaw := getEnvAny("http://localhost:5173,http://127.0.0.1:5173,http://localhost:8088", "VESPERLENS_CORS_ORIGINS", "CYBERLENS_CORS_ORIGINS")
 	var origins []string
 	for _, o := range strings.Split(originsRaw, ",") {
 		o = strings.TrimSpace(o)
@@ -68,7 +68,7 @@ func Load() *Config {
 	}
 
 	var trustedProxies []string
-	if tpRaw := getEnv("CYBERLENS_TRUSTED_PROXIES", ""); tpRaw != "" {
+	if tpRaw := getEnvAny("", "VESPERLENS_TRUSTED_PROXIES", "CYBERLENS_TRUSTED_PROXIES"); tpRaw != "" {
 		for _, p := range strings.Split(tpRaw, ",") {
 			p = strings.TrimSpace(p)
 			if p != "" {
@@ -78,23 +78,23 @@ func Load() *Config {
 	}
 
 	return &Config{
-		ServerAddr:       getEnv("CYBERLENS_ADDR", ":8088"),
+		ServerAddr:       getEnvAny(":8088", "VESPERLENS_ADDR", "CYBERLENS_ADDR"),
 		DataDir:          dataDir,
-		DBDSN:            getEnv("CYBERLENS_DB_DSN", ""),
-		DBHost:           getEnv("CYBERLENS_DB_HOST", "127.0.0.1"),
-		DBPort:           getEnv("CYBERLENS_DB_PORT", "5432"),
-		DBUser:           getEnv("CYBERLENS_DB_USER", "cyberlens"),
-		DBPassword:       getEnv("CYBERLENS_DB_PASSWORD", "CyberLens@2026"),
-		DBName:           getEnv("CYBERLENS_DB_NAME", "cyberlens"),
-		DBSSLMode:        getEnv("CYBERLENS_DB_SSLMODE", "disable"),
-		DBTimeZone:       getEnv("CYBERLENS_DB_TIMEZONE", "Asia/Shanghai"),
+		DBDSN:            getEnvAny("", "VESPERLENS_DB_DSN", "CYBERLENS_DB_DSN"),
+		DBHost:           getEnvAny("127.0.0.1", "VESPERLENS_DB_HOST", "CYBERLENS_DB_HOST"),
+		DBPort:           getEnvAny("5432", "VESPERLENS_DB_PORT", "CYBERLENS_DB_PORT"),
+		DBUser:           getEnvAny("vesperlens", "VESPERLENS_DB_USER", "CYBERLENS_DB_USER"),
+		DBPassword:       getEnvAny("VesperLens@2026", "VESPERLENS_DB_PASSWORD", "CYBERLENS_DB_PASSWORD"),
+		DBName:           getEnvAny("vesperlens", "VESPERLENS_DB_NAME", "CYBERLENS_DB_NAME"),
+		DBSSLMode:        getEnvAny("disable", "VESPERLENS_DB_SSLMODE", "CYBERLENS_DB_SSLMODE"),
+		DBTimeZone:       getEnvAny("Asia/Shanghai", "VESPERLENS_DB_TIMEZONE", "CYBERLENS_DB_TIMEZONE"),
 		JWTSecret:        jwtSecret,
 		JWTExpireHours:   expireHours,
 		EncryptionKey:    encKey[:],
 		CORSAllowOrigins: origins,
 		TrustedProxies:   trustedProxies,
-		DefaultAdminUser: getEnv("CYBERLENS_ADMIN_USER", "admin"),
-		DefaultAdminPass: getEnv("CYBERLENS_ADMIN_PASS", "CyberLens@2026"),
+		DefaultAdminUser: getEnvAny("admin", "VESPERLENS_ADMIN_USER", "CYBERLENS_ADMIN_USER"),
+		DefaultAdminPass: getEnvAny("VesperLens@2026", "VESPERLENS_ADMIN_PASS", "CYBERLENS_ADMIN_PASS"),
 		GinMode:          getEnv("GIN_MODE", "debug"),
 	}
 }
@@ -126,6 +126,15 @@ func loadDotEnv(path string) {
 func getEnv(key, fallback string) string {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 		return v
+	}
+	return fallback
+}
+
+func getEnvAny(fallback string, keys ...string) string {
+	for _, key := range keys {
+		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+			return v
+		}
 	}
 	return fallback
 }

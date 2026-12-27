@@ -7,8 +7,8 @@ import (
 	"sync"
 	"testing"
 
-	"cyberlens/internal/config"
-	"cyberlens/internal/provider"
+	"vesperlens/internal/config"
+	"vesperlens/internal/provider"
 )
 
 func TestResolveEngineQueryAndFormatDisplay(t *testing.T) {

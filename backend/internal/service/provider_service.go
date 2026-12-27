@@ -11,10 +11,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"cyberlens/internal/config"
-	"cyberlens/internal/crypto"
-	"cyberlens/internal/model"
-	"cyberlens/internal/provider"
+	"vesperlens/internal/config"
+	"vesperlens/internal/crypto"
+	"vesperlens/internal/model"
+	"vesperlens/internal/provider"
 
 	"gorm.io/gorm"
 )
@@ -54,6 +54,10 @@ func NewProviderService(db *gorm.DB, cfg *config.Config, reg *provider.Registry)
 }
 
 func providerAAD(name string) []byte {
+	return []byte("vesperlens/provider/" + strings.ToLower(strings.TrimSpace(name)))
+}
+
+func legacyProviderAAD(name string) []byte {
 	return []byte("cyberlens/provider/" + strings.ToLower(strings.TrimSpace(name)))
 }
 
@@ -62,8 +66,11 @@ func (s *ProviderService) encryptProviderKeys(name, plain string) (string, error
 }
 
 func (s *ProviderService) decryptProviderKeys(name, encoded string) (string, error) {
-	plain, err := crypto.DecryptWithAAD(s.cfg.EncryptionKey, encoded, providerAAD(name))
-	if err == nil {
+	if plain, err := crypto.DecryptWithAAD(s.cfg.EncryptionKey, encoded, providerAAD(name)); err == nil {
+		return plain, nil
+	}
+	// Fallback for records encrypted under legacy CyberLens AAD
+	if plain, err := crypto.DecryptWithAAD(s.cfg.EncryptionKey, encoded, legacyProviderAAD(name)); err == nil {
 		return plain, nil
 	}
 	// Fallback for legacy records encrypted without AAD
@@ -450,7 +457,10 @@ func (s *ProviderService) GetSettingInt(key string, fallback int) int {
 	return fallback
 }
 
-var icpTokenAAD = []byte("cyberlens/setting/icp_api_token")
+var (
+	icpTokenAAD       = []byte("vesperlens/setting/icp_api_token")
+	legacyICPTokenAAD = []byte("cyberlens/setting/icp_api_token")
+)
 
 func (s *ProviderService) GetAllSettings() (map[string]string, error) {
 	var list []model.SystemSetting
@@ -484,6 +494,8 @@ func (s *ProviderService) GetICPAPIConfig() (urlTemplate, headerName, token, pro
 	enc := strings.TrimSpace(s.GetSetting("icp_api_token_enc", ""))
 	if enc != "" {
 		if plain, err := crypto.DecryptWithAAD(s.cfg.EncryptionKey, enc, icpTokenAAD); err == nil {
+			token = plain
+		} else if plain, err := crypto.DecryptWithAAD(s.cfg.EncryptionKey, enc, legacyICPTokenAAD); err == nil {
 			token = plain
 		}
 	}

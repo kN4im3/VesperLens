@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"cyberlens/internal/provider"
+	"vesperlens/internal/provider"
 
 	"github.com/xuri/excelize/v2"
 )

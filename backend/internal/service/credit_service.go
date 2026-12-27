@@ -4,7 +4,7 @@ import (
 	"strings"
 	"time"
 
-	"cyberlens/internal/model"
+	"vesperlens/internal/model"
 
 	"gorm.io/gorm"
 )

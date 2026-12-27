@@ -238,7 +238,7 @@ export function LLMProvidersPage() {
             统一管理 AI 助手可用的大模型接口，API Key 经 AES-256-GCM 加密存储，兼容 OpenAI 协议与 Anthropic 原生协议。
             对接本地 Ollama 或内网 vLLM 时，请在服务端环境变量中设置{' '}
             <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">
-              CYBERLENS_ALLOW_PRIVATE_LLM=true
+              VESPERLENS_ALLOW_PRIVATE_LLM=true
             </code>
             。
           </p>

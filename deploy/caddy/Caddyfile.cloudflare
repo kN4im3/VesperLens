@@ -2,10 +2,10 @@
 # 使用前准备：
 #   1. 将 Cloudflare Origin CA 证书与私钥放入 ./certs/origin.pem 和 ./certs/origin.key
 #   2. 在 .env 设置：
-#        CYBERLENS_DOMAIN=cyberlens.example.com
-#        CYBERLENS_CADDYFILE=./deploy/caddy/Caddyfile.cloudflare
-#        CYBERLENS_CERTS_DIR=./certs
-#        CYBERLENS_CORS_ORIGINS=https://cyberlens.example.com
+#        VESPERLENS_DOMAIN=vesperlens.example.com
+#        VESPERLENS_CADDYFILE=./deploy/caddy/Caddyfile.cloudflare
+#        VESPERLENS_CERTS_DIR=./certs
+#        VESPERLENS_CORS_ORIGINS=https://vesperlens.example.com
 #   3. Cloudflare SSL/TLS 模式设置为 Full (strict)，并开启 Proxied（橙色小云朵）
 # 启动命令：
 #   docker compose --profile caddy up -d --build
@@ -23,7 +23,7 @@
 	}
 }
 
-{$CYBERLENS_DOMAIN:cyberlens.example.com} {
+{$VESPERLENS_DOMAIN:vesperlens.example.com} {
 	tls /etc/caddy/certs/origin.pem /etc/caddy/certs/origin.key
 	encode zstd gzip
 
@@ -35,5 +35,5 @@
 		-Server
 	}
 
-	reverse_proxy cyberlens:8088
+	reverse_proxy vesperlens:8088
 }

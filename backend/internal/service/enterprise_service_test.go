@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"cyberlens/internal/provider"
+	"vesperlens/internal/provider"
 )
 
 func TestICPLicenseAndDomainHelpers(t *testing.T) {

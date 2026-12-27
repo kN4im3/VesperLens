@@ -6,10 +6,10 @@ import (
 	"strconv"
 	"strings"
 
-	"cyberlens/internal/crypto"
-	"cyberlens/internal/middleware"
-	"cyberlens/internal/model"
-	"cyberlens/internal/service"
+	"vesperlens/internal/crypto"
+	"vesperlens/internal/middleware"
+	"vesperlens/internal/model"
+	"vesperlens/internal/service"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"

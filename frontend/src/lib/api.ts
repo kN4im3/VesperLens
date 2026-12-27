@@ -172,7 +172,7 @@ export const api = {
   getSearchFields: () => request<FieldMappingSpec[]>('/search/fields'),
   getPresets: () => request<PresetQuery[]>('/search/presets'),
   exportAssets: (format: 'xlsx' | 'csv' | 'json' | 'ip_port' | 'urls', assets: Asset[]) =>
-    downloadFile('/search/export', `cyberlens-export.${format}`, {
+    downloadFile('/search/export', `vesperlens-export.${format}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ format, assets }),
@@ -437,7 +437,7 @@ export const api = {
   deleteEnterpriseRelation: (relId: number) =>
     request<{ deleted: boolean }>(`/enterprises/relations/${relId}`, { method: 'DELETE' }),
   downloadEnterpriseTemplate: () =>
-    downloadFile('/enterprises/import-template', 'cyberlens-enterprise-template.xlsx'),
+    downloadFile('/enterprises/import-template', 'vesperlens-enterprise-template.xlsx'),
   importEnterprises: (file: File) => {
     const fd = new FormData()
     fd.append('file', file)
@@ -525,7 +525,7 @@ export const api = {
     const qs = new URLSearchParams({ format })
     if (q) qs.set('q', q)
     if (source && source !== 'all') qs.set('source', source)
-    return downloadFile(`/icp/export?${qs.toString()}`, `cyberlens-icp.${format}`)
+    return downloadFile(`/icp/export?${qs.toString()}`, `vesperlens-icp.${format}`)
   },
 
   // LLM Providers

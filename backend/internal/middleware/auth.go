@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"cyberlens/internal/model"
+	"vesperlens/internal/model"
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
@@ -46,7 +46,7 @@ func AuthRequired(jwtSecret string, db *gorm.DB) gin.HandlerFunc {
 				return []byte(jwtSecret), nil
 			},
 			jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
-			jwt.WithIssuer("cyberlens"),
+			jwt.WithIssuer("vesperlens"),
 			jwt.WithExpirationRequired(),
 		)
 		if err != nil || !token.Valid {

@@ -7,7 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"cyberlens/internal/provider"
+	"vesperlens/internal/provider"
 )
 
 // AssetSnapshot stores key normalized asset attributes for field-level change detection.

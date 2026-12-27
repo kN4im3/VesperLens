@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"cyberlens/internal/model"
-	"cyberlens/internal/service"
+	"vesperlens/internal/model"
+	"vesperlens/internal/service"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"

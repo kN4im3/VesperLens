@@ -15,12 +15,12 @@ func TestLoadFieldMappings(t *testing.T) {
 		t.Fatal("expected non-empty embedded field mappings")
 	}
 
-	// Verify external override via CYBERLENS_DSL_FIELDS
+	// Verify external override via VESPERLENS_DSL_FIELDS
 	tmp := filepath.Join(t.TempDir(), "fields.json")
 	if err := os.WriteFile(tmp, []byte(`[{"name":"ip","label":"IP","type":"ip","platforms":{"fofa":"ip"}}]`), 0o600); err != nil {
 		t.Fatalf("write temp fields.json: %v", err)
 	}
-	t.Setenv("CYBERLENS_DSL_FIELDS", tmp)
+	t.Setenv("VESPERLENS_DSL_FIELDS", tmp)
 	override, err := LoadFieldMappings()
 	if err != nil {
 		t.Fatalf("LoadFieldMappings override failed: %v", err)

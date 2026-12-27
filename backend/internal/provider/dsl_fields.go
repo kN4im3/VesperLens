@@ -21,10 +21,14 @@ type FieldMappingSpec struct {
 }
 
 // LoadFieldMappings returns the declarative cross-engine field mapping table,
-// allowing external overrides via the CYBERLENS_DSL_FIELDS JSON file path.
+// allowing external overrides via the VESPERLENS_DSL_FIELDS (or legacy CYBERLENS_DSL_FIELDS) JSON file path.
 func LoadFieldMappings() ([]FieldMappingSpec, error) {
 	raw := embeddedFieldsJSON
-	if customPath := strings.TrimSpace(os.Getenv("CYBERLENS_DSL_FIELDS")); customPath != "" {
+	customPath := strings.TrimSpace(os.Getenv("VESPERLENS_DSL_FIELDS"))
+	if customPath == "" {
+		customPath = strings.TrimSpace(os.Getenv("CYBERLENS_DSL_FIELDS"))
+	}
+	if customPath != "" {
 		b, err := os.ReadFile(customPath)
 		if err != nil {
 			return nil, err

@@ -1,4 +1,4 @@
-module cyberlens
+module vesperlens
 
 go 1.25
 

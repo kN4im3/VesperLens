@@ -3,7 +3,7 @@ package service
 import (
 	"testing"
 
-	"cyberlens/internal/provider"
+	"vesperlens/internal/provider"
 )
 
 func TestCompareAssetSnapshots(t *testing.T) {

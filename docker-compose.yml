@@ -1,71 +1,71 @@
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: cyberlens-postgres
+    container_name: vesperlens-postgres
     restart: unless-stopped
     ports:
-      - "${CYBERLENS_BIND_HOST:-127.0.0.1}:${CYBERLENS_PG_PORT:-5433}:5432"
+      - "${VESPERLENS_BIND_HOST:-127.0.0.1}:${VESPERLENS_PG_PORT:-5433}:5432"
     environment:
-      - POSTGRES_USER=${CYBERLENS_DB_USER:-cyberlens}
-      - POSTGRES_PASSWORD=${CYBERLENS_DB_PASSWORD:-CyberLens@2026}
-      - POSTGRES_DB=${CYBERLENS_DB_NAME:-cyberlens}
+      - POSTGRES_USER=${VESPERLENS_DB_USER:-vesperlens}
+      - POSTGRES_PASSWORD=${VESPERLENS_DB_PASSWORD:-VesperLens@2026}
+      - POSTGRES_DB=${VESPERLENS_DB_NAME:-vesperlens}
       - TZ=Asia/Shanghai
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${CYBERLENS_DB_USER:-cyberlens} -d ${CYBERLENS_DB_NAME:-cyberlens}"]
+      test: ["CMD-SHELL", "pg_isready -U ${VESPERLENS_DB_USER:-vesperlens} -d ${VESPERLENS_DB_NAME:-vesperlens}"]
       interval: 5s
       timeout: 5s
       retries: 10
 
-  cyberlens:
+  vesperlens:
     build: .
-    container_name: cyberlens
+    container_name: vesperlens
     restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
     ports:
-      - "${CYBERLENS_BIND_HOST:-127.0.0.1}:${CYBERLENS_PORT:-8088}:8088"
+      - "${VESPERLENS_BIND_HOST:-127.0.0.1}:${VESPERLENS_PORT:-8088}:8088"
     environment:
       - GIN_MODE=release
-      - CYBERLENS_ADDR=:8088
-      - CYBERLENS_DATA_DIR=/app/data
-      - CYBERLENS_STATIC_DIR=/app/static
-      - CYBERLENS_DB_HOST=postgres
-      - CYBERLENS_DB_PORT=5432
-      - CYBERLENS_DB_USER=${CYBERLENS_DB_USER:-cyberlens}
-      - CYBERLENS_DB_PASSWORD=${CYBERLENS_DB_PASSWORD:-CyberLens@2026}
-      - CYBERLENS_DB_NAME=${CYBERLENS_DB_NAME:-cyberlens}
-      - CYBERLENS_DB_SSLMODE=disable
-      - CYBERLENS_DB_TIMEZONE=Asia/Shanghai
-      - CYBERLENS_ADMIN_USER=${CYBERLENS_ADMIN_USER:-admin}
-      - CYBERLENS_ADMIN_PASS=${CYBERLENS_ADMIN_PASS:-CyberLens@2026}
-      - CYBERLENS_JWT_SECRET=${CYBERLENS_JWT_SECRET:-}
-      - CYBERLENS_ENC_KEY=${CYBERLENS_ENC_KEY:-}
-      - CYBERLENS_ALLOW_PRIVATE_LLM=${CYBERLENS_ALLOW_PRIVATE_LLM:-false}
-      - CYBERLENS_ALLOW_PRIVATE_WEBHOOKS=${CYBERLENS_ALLOW_PRIVATE_WEBHOOKS:-false}
-      - CYBERLENS_CORS_ORIGINS=${CYBERLENS_CORS_ORIGINS:-http://localhost:8088,http://127.0.0.1:8088}
-      - CYBERLENS_TRUSTED_PROXIES=${CYBERLENS_TRUSTED_PROXIES:-127.0.0.1,::1,172.16.0.0/12}
+      - VESPERLENS_ADDR=:8088
+      - VESPERLENS_DATA_DIR=/app/data
+      - VESPERLENS_STATIC_DIR=/app/static
+      - VESPERLENS_DB_HOST=postgres
+      - VESPERLENS_DB_PORT=5432
+      - VESPERLENS_DB_USER=${VESPERLENS_DB_USER:-vesperlens}
+      - VESPERLENS_DB_PASSWORD=${VESPERLENS_DB_PASSWORD:-VesperLens@2026}
+      - VESPERLENS_DB_NAME=${VESPERLENS_DB_NAME:-vesperlens}
+      - VESPERLENS_DB_SSLMODE=disable
+      - VESPERLENS_DB_TIMEZONE=Asia/Shanghai
+      - VESPERLENS_ADMIN_USER=${VESPERLENS_ADMIN_USER:-admin}
+      - VESPERLENS_ADMIN_PASS=${VESPERLENS_ADMIN_PASS:-VesperLens@2026}
+      - VESPERLENS_JWT_SECRET=${VESPERLENS_JWT_SECRET:-}
+      - VESPERLENS_ENC_KEY=${VESPERLENS_ENC_KEY:-}
+      - VESPERLENS_ALLOW_PRIVATE_LLM=${VESPERLENS_ALLOW_PRIVATE_LLM:-false}
+      - VESPERLENS_ALLOW_PRIVATE_WEBHOOKS=${VESPERLENS_ALLOW_PRIVATE_WEBHOOKS:-false}
+      - VESPERLENS_CORS_ORIGINS=${VESPERLENS_CORS_ORIGINS:-http://localhost:8088,http://127.0.0.1:8088}
+      - VESPERLENS_TRUSTED_PROXIES=${VESPERLENS_TRUSTED_PROXIES:-127.0.0.1,::1,172.16.0.0/12}
     volumes:
       - ./data:/app/data
 
   caddy:
     image: caddy:2-alpine
-    container_name: cyberlens-caddy
+    container_name: vesperlens-caddy
     profiles: ["caddy"]
     restart: unless-stopped
     depends_on:
-      - cyberlens
+      - vesperlens
     ports:
-      - "${CYBERLENS_HTTP_PORT:-80}:80"
-      - "${CYBERLENS_HTTPS_PORT:-443}:443"
-      - "${CYBERLENS_HTTPS_PORT:-443}:443/udp"
+      - "${VESPERLENS_HTTP_PORT:-80}:80"
+      - "${VESPERLENS_HTTPS_PORT:-443}:443"
+      - "${VESPERLENS_HTTPS_PORT:-443}:443/udp"
     environment:
-      - CYBERLENS_DOMAIN=${CYBERLENS_DOMAIN:-localhost}
+      - VESPERLENS_DOMAIN=${VESPERLENS_DOMAIN:-localhost}
     volumes:
-      - ${CYBERLENS_CADDYFILE:-./deploy/caddy/Caddyfile.auto}:/etc/caddy/Caddyfile:ro
-      - ${CYBERLENS_CERTS_DIR:-./certs}:/etc/caddy/certs:ro
+      - ${VESPERLENS_CADDYFILE:-./deploy/caddy/Caddyfile.auto}:/etc/caddy/Caddyfile:ro
+      - ${VESPERLENS_CERTS_DIR:-./certs}:/etc/caddy/certs:ro
       - caddy_data:/data
       - caddy_config:/config
 

@@ -596,7 +596,7 @@ export function AIAssistantPage() {
                 <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
                   <Bot className="h-6 w-6" />
                 </div>
-                <h2 className="text-lg font-semibold">CyberLens AI 助手</h2>
+                <h2 className="text-lg font-semibold">VesperLens AI 助手</h2>
                 <p className="max-w-md text-xs text-muted-foreground">
                   {mode === 'agent'
                     ? '当前为「直接帮我查」模式：自动调用资产测绘（缓存优先、单次上限 20 条）、企业情报、ICP 备案与平台积分工具。'

@@ -17,8 +17,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"cyberlens/internal/model"
-	"cyberlens/internal/provider"
+	"vesperlens/internal/model"
+	"vesperlens/internal/provider"
 
 	"golang.org/x/net/idna"
 	"gorm.io/gorm"

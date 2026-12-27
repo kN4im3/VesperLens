@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"strconv"
 
-	"cyberlens/internal/middleware"
-	"cyberlens/internal/model"
-	"cyberlens/internal/service"
+	"vesperlens/internal/middleware"
+	"vesperlens/internal/model"
+	"vesperlens/internal/service"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"

@@ -9,9 +9,9 @@ import (
 	"syscall"
 	"time"
 
-	"cyberlens/internal/config"
-	"cyberlens/internal/database"
-	"cyberlens/internal/handler"
+	"vesperlens/internal/config"
+	"vesperlens/internal/database"
+	"vesperlens/internal/handler"
 )
 
 func main() {
@@ -19,7 +19,7 @@ func main() {
 
 	db, err := database.Init(cfg)
 	if err != nil {
-		log.Fatalf("[CyberLens] database init failed: %v", err)
+		log.Fatalf("[VesperLens] database init failed: %v", err)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -34,21 +34,21 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("[CyberLens] API server listening on %s", cfg.ServerAddr)
+		log.Printf("[VesperLens] API server listening on %s", cfg.ServerAddr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("[CyberLens] server error: %v", err)
+			log.Fatalf("[VesperLens] server error: %v", err)
 		}
 	}()
 
 	<-ctx.Done()
-	log.Println("[CyberLens] shutting down gracefully...")
+	log.Println("[VesperLens] shutting down gracefully...")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
-		log.Printf("[CyberLens] graceful shutdown error: %v", err)
+		log.Printf("[VesperLens] graceful shutdown error: %v", err)
 	}
 	if sqlDB, err := db.DB(); err == nil {
 		_ = sqlDB.Close()
 	}
-	log.Println("[CyberLens] exited cleanly")
+	log.Println("[VesperLens] exited cleanly")
 }

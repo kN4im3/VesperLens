@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"cyberlens/internal/provider"
+	"vesperlens/internal/provider"
 )
 
 func TestClassifyKeyError(t *testing.T) {

@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"cyberlens/internal/model"
-	"cyberlens/internal/provider"
+	"vesperlens/internal/model"
+	"vesperlens/internal/provider"
 
 	"github.com/xuri/excelize/v2"
 	"gorm.io/gorm"
@@ -647,7 +647,7 @@ func (s *SearchService) StartCacheCleaner(ctx context.Context, interval time.Dur
 	}
 	go func() {
 		if removed := s.ClearExpiredCache(); removed > 0 {
-			log.Printf("[CyberLens Cache] cleared %d expired query cache entries", removed)
+			log.Printf("[VesperLens Cache] cleared %d expired query cache entries", removed)
 		}
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
@@ -657,7 +657,7 @@ func (s *SearchService) StartCacheCleaner(ctx context.Context, interval time.Dur
 				return
 			case <-ticker.C:
 				if removed := s.ClearExpiredCache(); removed > 0 {
-					log.Printf("[CyberLens Cache] cleared %d expired query cache entries", removed)
+					log.Printf("[VesperLens Cache] cleared %d expired query cache entries", removed)
 				}
 			}
 		}
@@ -715,10 +715,10 @@ func ExportAssets(assets []provider.Asset, format string) ([]byte, string, strin
 	switch strings.ToLower(format) {
 	case "xlsx", "excel":
 		b, err := ExportAssetsXLSX(assets)
-		return b, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fmt.Sprintf("cyberlens-assets-%s.xlsx", ts), err
+		return b, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fmt.Sprintf("vesperlens-assets-%s.xlsx", ts), err
 	case "json":
 		b, err := json.MarshalIndent(assets, "", "  ")
-		return b, "application/json; charset=utf-8", fmt.Sprintf("cyberlens-assets-%s.json", ts), err
+		return b, "application/json; charset=utf-8", fmt.Sprintf("vesperlens-assets-%s.json", ts), err
 	case "ip_port", "txt":
 		var buf bytes.Buffer
 		seen := map[string]bool{}
@@ -729,7 +729,7 @@ func ExportAssets(assets []provider.Asset, format string) ([]byte, string, strin
 				buf.WriteString(line + "\n")
 			}
 		}
-		return buf.Bytes(), "text/plain; charset=utf-8", fmt.Sprintf("cyberlens-targets-%s.txt", ts), nil
+		return buf.Bytes(), "text/plain; charset=utf-8", fmt.Sprintf("vesperlens-targets-%s.txt", ts), nil
 	case "urls":
 		var buf bytes.Buffer
 		seen := map[string]bool{}
@@ -743,7 +743,7 @@ func ExportAssets(assets []provider.Asset, format string) ([]byte, string, strin
 				buf.WriteString(u + "\n")
 			}
 		}
-		return buf.Bytes(), "text/plain; charset=utf-8", fmt.Sprintf("cyberlens-urls-%s.txt", ts), nil
+		return buf.Bytes(), "text/plain; charset=utf-8", fmt.Sprintf("vesperlens-urls-%s.txt", ts), nil
 	default: // csv
 		var buf bytes.Buffer
 		buf.Write([]byte{0xEF, 0xBB, 0xBF})
@@ -777,7 +777,7 @@ func ExportAssets(assets []provider.Asset, format string) ([]byte, string, strin
 			})
 		}
 		w.Flush()
-		return buf.Bytes(), "text/csv; charset=utf-8", fmt.Sprintf("cyberlens-assets-%s.csv", ts), w.Error()
+		return buf.Bytes(), "text/csv; charset=utf-8", fmt.Sprintf("vesperlens-assets-%s.csv", ts), w.Error()
 	}
 }
 
@@ -785,7 +785,7 @@ func ExportAssetsXLSX(assets []provider.Asset) ([]byte, error) {
 	f := excelize.NewFile()
 	defer f.Close()
 
-	sheet := "CyberLens资产报表"
+	sheet := "VesperLens资产报表"
 	idx, err := f.NewSheet(sheet)
 	if err != nil {
 		return nil, err

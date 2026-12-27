@@ -78,7 +78,7 @@ func (s *ProviderService) FetchFaviconAndHash(ctx context.Context, targetURL str
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; CyberLens/1.0)")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; VesperLens/1.0)")
 
 	resp, err := client.Do(req)
 	if err != nil {

@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"cyberlens/internal/model"
-	"cyberlens/internal/provider"
+	"vesperlens/internal/model"
+	"vesperlens/internal/provider"
 )
 
 type BatchSearchRequest struct {

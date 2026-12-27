@@ -1,4 +1,4 @@
-# CyberLens（网瞳）
+# VesperLens
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Go 1.25+](https://img.shields.io/badge/Go-1.25+-00ADD8?logo=go&logoColor=white)](./backend/go.mod)
@@ -89,7 +89,7 @@
   - **「直接帮我查」模式（`agent`）**：最多 4 轮工具调用，自动调用资产测绘（强制 Cache-First、单次上限 20 条）、语法翻译、企业情报、ICP 备案与平台状态工具，严格遵循调用者 RBAC 与每日查询限额；不支持原生 tool calling 的模型自动降级
   - **「仅生成语法」模式（`syntax`）**：仅调用语法翻译工具，严格 **0 积分**，生成三引擎语法并支持一键跳转「资产测绘」
   - 内置 12 家主流厂商模板：**OpenAI、DeepSeek、通义千问 DashScope、智谱 GLM、Kimi / Moonshot、火山引擎豆包 Ark、Google Gemini、Anthropic Claude（原生 `/v1/messages`）、OpenRouter、硅基流动 SiliconFlow、Ollama 本地模型、自定义 OpenAI 兼容 / vLLM / OneAPI**
-  - API Key 经 **AES-256-GCM + AAD** 加密存储，禁止跨站重定向防凭据泄露；内网/本地模型需显式开启 `CYBERLENS_ALLOW_PRIVATE_LLM=true`
+  - API Key 经 **AES-256-GCM + AAD** 加密存储，禁止跨站重定向防凭据泄露；内网/本地模型需显式开启 `VESPERLENS_ALLOW_PRIVATE_LLM=true`
   - 前端提供历史会话侧栏（按登录用户隔离缓存、防止并发串台）、工具调用 trace 折叠面板、安全 JSX Markdown 渲染、资产预览表及详情抽屉
 - **企业情报 & ICP 备案**
   - 企业清单管理，支持 Excel / ENScan 多表批量导入并自动推断上级单位、清洗数据来源列
@@ -110,10 +110,10 @@
 
 1. **克隆仓库并准备环境变量**：
    ```bash
-   git clone https://github.com/kN4im3/cyberlens.git
-   cd cyberlens
+   git clone https://github.com/kN4im3/VesperLens.git
+   cd VesperLens
    cp .env.example .env
-   # 编辑 .env，务必修改 CYBERLENS_DB_PASSWORD 和 CYBERLENS_ADMIN_PASS
+   # 编辑 .env，务必修改 VESPERLENS_DB_PASSWORD 和 VESPERLENS_ADMIN_PASS
    ```
 2. **启动服务**（默认纯 Docker 模式，不占用宿主机 80/443）：
    ```bash
@@ -128,7 +128,7 @@
    进入 **「平台管理 → 大模型配置」**，点击厂商模板快速添加并启用任意模型，测试连通性后即可在 **「核心测绘 → AI 助手」** 中使用。
 
 > **接入本地 Ollama / 内网 vLLM 提示**：
-> 在 `.env` 中设置 `CYBERLENS_ALLOW_PRIVATE_LLM=true` 后重启容器。若 CyberLens 运行在 Docker 容器内而 Ollama 运行在宿主机上，Base URL 建议使用 `http://host.docker.internal:11434/v1`（Linux 可同时在 `docker-compose.yml` 的 `cyberlens` 服务下配置 `extra_hosts: ["host.docker.internal:host-gateway"]`）。
+> 在 `.env` 中设置 `VESPERLENS_ALLOW_PRIVATE_LLM=true` 后重启容器。若 VesperLens 运行在 Docker 容器内而 Ollama 运行在宿主机上，Base URL 建议使用 `http://host.docker.internal:11434/v1`（Linux 可同时在 `docker-compose.yml` 的 `vesperlens` 服务下配置 `extra_hosts: ["host.docker.internal:host-gateway"]`）。
 
 ---
 
@@ -145,7 +145,7 @@
 ## 目录结构
 
 ```text
-cyberlens/
+vesperlens/
 ├── backend/                # Go (Gin + GORM + PostgreSQL) 后端服务
 │   ├── cmd/server/         # 服务入口（优雅停机）
 │   └── internal/
@@ -176,19 +176,19 @@ cyberlens/
 
 ## 多模式部署指南
 
-CyberLens 支持 **4 种部署模式**，无论服务器是否已安装宿主机 Caddy / Nginx，均可开箱即用：
+VesperLens 支持 **4 种部署模式**，无论服务器是否已安装宿主机 Caddy / Nginx，均可开箱即用：
 
 | 模式 | 适用场景 | 是否使用宿主机 Caddy | 启动方式 |
 | :--- | :--- | :---: | :--- |
 | **模式 A：纯 Docker** | 内网使用、快速体验或前置外部负载均衡 | 否 | `docker compose up -d --build` |
 | **模式 B：Docker 内置 Caddy** | 单项目服务器、希望容器一键托管 HTTPS | 否（容器内置） | `docker compose --profile caddy up -d --build` |
 | **模式 C：宿主机 Caddy / Nginx** | 单台物理机托管多个 Docker 项目、共享 80/443 与泛域名证书 | 是 | `docker compose up -d --build` + 宿主机反代模板 |
-| **模式 D：源码 / 二进制 + systemd** | 无 Docker 环境或轻量级 Linux 服务器 | 可选 | `make build-all` + [cyberlens.service.example](./deploy/systemd/cyberlens.service.example) |
+| **模式 D：源码 / 二进制 + systemd** | 无 Docker 环境或轻量级 Linux 服务器 | 可选 | `make build-all` + [vesperlens.service.example](./deploy/systemd/vesperlens.service.example) |
 
 ### 模式 A：纯 Docker Compose（不启用 Caddy）
 
-- 仅本机访问（或配合外部网关）：保持 `.env` 中 `CYBERLENS_BIND_HOST=127.0.0.1`
-- 直接通过 `http://服务器IP:8088` 访问：将 `CYBERLENS_BIND_HOST` 设为 `0.0.0.0`，并同步更新 `CYBERLENS_CORS_ORIGINS=http://你的服务器IP:8088`
+- 仅本机访问（或配合外部网关）：保持 `.env` 中 `VESPERLENS_BIND_HOST=127.0.0.1`
+- 直接通过 `http://服务器IP:8088` 访问：将 `VESPERLENS_BIND_HOST` 设为 `0.0.0.0`，并同步更新 `VESPERLENS_CORS_ORIGINS=http://你的服务器IP:8088`
 
 ```bash
 docker compose up -d --build
@@ -201,9 +201,9 @@ docker compose up -d --build
 #### B1. Let's Encrypt 自动证书
 
 ```env
-CYBERLENS_DOMAIN=cyberlens.example.com
-CYBERLENS_CADDYFILE=./deploy/caddy/Caddyfile.auto
-CYBERLENS_CORS_ORIGINS=https://cyberlens.example.com
+VESPERLENS_DOMAIN=vesperlens.example.com
+VESPERLENS_CADDYFILE=./deploy/caddy/Caddyfile.auto
+VESPERLENS_CORS_ORIGINS=https://vesperlens.example.com
 ```
 
 确保域名已解析到当前服务器且安全组放行 `80/443`，然后启动：
@@ -217,10 +217,10 @@ docker compose --profile caddy up -d --build
 将 Cloudflare Origin CA 证书和私钥放到 `./certs/origin.pem` 与 `./certs/origin.key`（执行 `chmod 600 ./certs/origin.key`），在 `.env` 中配置：
 
 ```env
-CYBERLENS_DOMAIN=cyberlens.example.com
-CYBERLENS_CADDYFILE=./deploy/caddy/Caddyfile.cloudflare
-CYBERLENS_CERTS_DIR=./certs
-CYBERLENS_CORS_ORIGINS=https://cyberlens.example.com
+VESPERLENS_DOMAIN=vesperlens.example.com
+VESPERLENS_CADDYFILE=./deploy/caddy/Caddyfile.cloudflare
+VESPERLENS_CERTS_DIR=./certs
+VESPERLENS_CORS_ORIGINS=https://vesperlens.example.com
 ```
 
 Cloudflare 后台开启 **Proxied（橙色小云朵）** 且 **SSL/TLS 模式设为 Full (strict)**，然后启动：
@@ -231,10 +231,10 @@ docker compose --profile caddy up -d --build
 
 ### 模式 C：宿主机（物理机）Caddy / Nginx 反向代理（多项目通用）
 
-CyberLens 默认仅绑定 `127.0.0.1:8088`（PostgreSQL 绑定 `127.0.0.1:5433`），直接启动默认栈即可避免与宿主机 `80/443` 冲突：
+VesperLens 默认仅绑定 `127.0.0.1:8088`（PostgreSQL 绑定 `127.0.0.1:5433`），直接启动默认栈即可避免与宿主机 `80/443` 冲突：
 
 ```bash
-# .env 中设置 CYBERLENS_CORS_ORIGINS=https://cyberlens.example.com
+# .env 中设置 VESPERLENS_CORS_ORIGINS=https://vesperlens.example.com
 docker compose up -d --build
 ```
 
@@ -254,7 +254,7 @@ docker compose up -d --build
 ```bash
 make build-all
 # 将 backend/.env.example 复制为 backend/.env 并填写 PostgreSQL 连接信息
-# 参考 deploy/systemd/cyberlens.service.example 注册 systemd 服务
+# 参考 deploy/systemd/vesperlens.service.example 注册 systemd 服务
 ```
 
 本地开发模式：
@@ -272,35 +272,37 @@ cd frontend && npm install && npm run dev
 
 | 变量名 | 默认值 | 说明 |
 | :--- | :--- | :--- |
-| `CYBERLENS_ADDR` | `:8088` | 后端服务监听地址 |
-| `CYBERLENS_BIND_HOST` | `127.0.0.1` | `docker-compose.yml` 宿主机绑定网卡 IP（反代部署保持 `127.0.0.1`） |
-| `CYBERLENS_PORT` | `8088` | `docker-compose.yml` 宿主机映射端口 |
-| `CYBERLENS_PG_PORT` | `5433` | `docker-compose.yml` PostgreSQL 宿主机映射端口 |
-| `CYBERLENS_TRUSTED_PROXIES` | 空（Compose 默认 `127.0.0.1,::1,172.16.0.0/12`） | 可信反向代理 IP/CIDR 列表（逗号分隔） |
-| `CYBERLENS_ALLOW_PRIVATE_LLM` | `false` | 是否允许 AI 大模型配置访问本地/私网地址（如 Ollama / vLLM） |
-| `CYBERLENS_ALLOW_PRIVATE_WEBHOOKS` | `false` | 是否允许监控告警 Webhook 推送到内网/私网地址 |
-| `CYBERLENS_DOMAIN` | `localhost` | Docker 内置 Caddy 绑定的域名 |
-| `CYBERLENS_CADDYFILE` | `./deploy/caddy/Caddyfile.auto` | Docker 内置 Caddy 挂载的 Caddyfile 路径 |
-| `CYBERLENS_CERTS_DIR` | `./certs` | Docker 内置 Caddy 挂载的证书目录 |
-| `CYBERLENS_HTTP_PORT` | `80` | Docker 内置 Caddy HTTP 端口 |
-| `CYBERLENS_HTTPS_PORT` | `443` | Docker 内置 Caddy HTTPS 端口 |
-| `CYBERLENS_DATA_DIR` | `./data` | 运行时密钥（`.enc_key` / `.jwt_secret`）与异步导出文件存储目录 |
-| `CYBERLENS_STATIC_DIR` | `./static`（若存在） | 生产环境托管的前端构建产物目录 |
-| `CYBERLENS_DB_DSN` | 空 | 完整 PostgreSQL 连接串；设置后覆盖分项 `DB_*` 配置 |
-| `CYBERLENS_DB_HOST` | `127.0.0.1` | PostgreSQL 主机（Compose 内默认 `postgres`） |
-| `CYBERLENS_DB_PORT` | `5432` | PostgreSQL 端口 |
-| `CYBERLENS_DB_USER` | `cyberlens` | PostgreSQL 用户名 |
-| `CYBERLENS_DB_PASSWORD` | `CyberLens@2026` | PostgreSQL 密码（生产环境务必修改） |
-| `CYBERLENS_DB_NAME` | `cyberlens` | PostgreSQL 数据库名 |
-| `CYBERLENS_DB_SSLMODE` | `disable` | PostgreSQL SSL 模式 |
-| `CYBERLENS_DB_TIMEZONE` | `Asia/Shanghai` | 数据库时区 |
-| `CYBERLENS_JWT_SECRET` | 自动生成并持久化 | JWT 签名密钥（建议显式配置 32 位以上随机字符串） |
-| `CYBERLENS_JWT_EXPIRE_HOURS` | `24` | 登录 Token 有效期（小时） |
-| `CYBERLENS_ENC_KEY` | 自动生成并持久化 | API Key 的 AES-256-GCM 加密主密钥（**务必持久化备份**） |
-| `CYBERLENS_CORS_ORIGINS` | `http://localhost:5173,...` | 允许跨域的来源列表（逗号分隔） |
-| `CYBERLENS_ADMIN_USER` | `admin` | 首次空库初始化的管理员用户名 |
-| `CYBERLENS_ADMIN_PASS` | `CyberLens@2026` | 首次空库初始化的管理员密码 |
+| `VESPERLENS_ADDR` | `:8088` | 后端服务监听地址 |
+| `VESPERLENS_BIND_HOST` | `127.0.0.1` | `docker-compose.yml` 宿主机绑定网卡 IP（反代部署保持 `127.0.0.1`） |
+| `VESPERLENS_PORT` | `8088` | `docker-compose.yml` 宿主机映射端口 |
+| `VESPERLENS_PG_PORT` | `5433` | `docker-compose.yml` PostgreSQL 宿主机映射端口 |
+| `VESPERLENS_TRUSTED_PROXIES` | 空（Compose 默认 `127.0.0.1,::1,172.16.0.0/12`） | 可信反向代理 IP/CIDR 列表（逗号分隔） |
+| `VESPERLENS_ALLOW_PRIVATE_LLM` | `false` | 是否允许 AI 大模型配置访问本地/私网地址（如 Ollama / vLLM） |
+| `VESPERLENS_ALLOW_PRIVATE_WEBHOOKS` | `false` | 是否允许监控告警 Webhook 推送到内网/私网地址 |
+| `VESPERLENS_DOMAIN` | `localhost` | Docker 内置 Caddy 绑定的域名 |
+| `VESPERLENS_CADDYFILE` | `./deploy/caddy/Caddyfile.auto` | Docker 内置 Caddy 挂载的 Caddyfile 路径 |
+| `VESPERLENS_CERTS_DIR` | `./certs` | Docker 内置 Caddy 挂载的证书目录 |
+| `VESPERLENS_HTTP_PORT` | `80` | Docker 内置 Caddy HTTP 端口 |
+| `VESPERLENS_HTTPS_PORT` | `443` | Docker 内置 Caddy HTTPS 端口 |
+| `VESPERLENS_DATA_DIR` | `./data` | 运行时密钥（`.enc_key` / `.jwt_secret`）与异步导出文件存储目录 |
+| `VESPERLENS_STATIC_DIR` | `./static`（若存在） | 生产环境托管的前端构建产物目录 |
+| `VESPERLENS_DB_DSN` | 空 | 完整 PostgreSQL 连接串；设置后覆盖分项 `DB_*` 配置 |
+| `VESPERLENS_DB_HOST` | `127.0.0.1` | PostgreSQL 主机（Compose 内默认 `postgres`） |
+| `VESPERLENS_DB_PORT` | `5432` | PostgreSQL 端口 |
+| `VESPERLENS_DB_USER` | `vesperlens` | PostgreSQL 用户名 |
+| `VESPERLENS_DB_PASSWORD` | `VesperLens@2026` | PostgreSQL 密码（生产环境务必修改） |
+| `VESPERLENS_DB_NAME` | `vesperlens` | PostgreSQL 数据库名 |
+| `VESPERLENS_DB_SSLMODE` | `disable` | PostgreSQL SSL 模式 |
+| `VESPERLENS_DB_TIMEZONE` | `Asia/Shanghai` | 数据库时区 |
+| `VESPERLENS_JWT_SECRET` | 自动生成并持久化 | JWT 签名密钥（建议显式配置 32 位以上随机字符串） |
+| `VESPERLENS_JWT_EXPIRE_HOURS` | `24` | 登录 Token 有效期（小时） |
+| `VESPERLENS_ENC_KEY` | 自动生成并持久化 | API Key 的 AES-256-GCM 加密主密钥（**务必持久化备份**） |
+| `VESPERLENS_CORS_ORIGINS` | `http://localhost:5173,...` | 允许跨域的来源列表（逗号分隔） |
+| `VESPERLENS_ADMIN_USER` | `admin` | 首次空库初始化的管理员用户名 |
+| `VESPERLENS_ADMIN_PASS` | `VesperLens@2026` | 首次空库初始化的管理员密码 |
 | `GIN_MODE` | `debug` | Gin 运行模式（生产环境建议 `release`） |
+
+> **旧版兼容说明**：由 CyberLens 升级而来的既有部署仍自动兼容旧版 `CYBERLENS_*` 环境变量及历史加密 API Key，无需立即重填密钥。
 
 ---
 
@@ -309,19 +311,19 @@ cd frontend && npm install && npm run dev
 - **拉取更新并平滑重建应用容器**（不影响 PostgreSQL 数据与 `./data/`）：
   ```bash
   git pull
-  docker compose up -d --build cyberlens
+  docker compose up -d --build vesperlens
   ```
 - **备份与恢复数据库**：
   ```bash
   # 备份
-  docker exec cyberlens-postgres pg_dump -U cyberlens -c cyberlens > cyberlens_backup.sql
-  # 恢复（需同时保留原 ./data/.enc_key 或 CYBERLENS_ENC_KEY 才能解密已有 API Key）
-  docker exec -i cyberlens-postgres psql -U cyberlens -d cyberlens < cyberlens_backup.sql
+  docker exec vesperlens-postgres pg_dump -U vesperlens -c vesperlens > vesperlens_backup.sql
+  # 恢复（需同时保留原 ./data/.enc_key 或 VESPERLENS_ENC_KEY 才能解密已有 API Key）
+  docker exec -i vesperlens-postgres psql -U vesperlens -d vesperlens < vesperlens_backup.sql
   ```
 - **修改已初始化的 PostgreSQL 密码**：
   ```bash
-  docker exec -it cyberlens-postgres psql -U cyberlens -d cyberlens -c "ALTER USER cyberlens WITH PASSWORD '新密码';"
-  # 同步更新 .env 中的 CYBERLENS_DB_PASSWORD 后执行：
+  docker exec -it vesperlens-postgres psql -U vesperlens -d vesperlens -c "ALTER USER vesperlens WITH PASSWORD '新密码';"
+  # 同步更新 .env 中的 VESPERLENS_DB_PASSWORD 后执行：
   docker compose up -d
   ```
 
@@ -343,10 +345,10 @@ cd frontend && npm install && npm run dev
 
 ## 社区交流
 
-欢迎扫码加入 **CyberLens交流** 微信群，交流使用体验、部署问题与功能建议：
+欢迎扫码加入 **VesperLens** 微信交流群，交流使用体验、部署问题与功能建议：
 
 <p align="left">
-  <img src="./docs/wechat-group.jpg" alt="CyberLens 微信交流群" width="240" />
+  <img src="./docs/wechat-group.jpg" alt="VesperLens 微信交流群" width="240" />
 </p>
 
 > 注：微信群二维码 7 天内有效，若提示过期（如超过 1 月 3 日），欢迎提交 Issue 提醒更新。

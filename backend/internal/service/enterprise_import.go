@@ -13,7 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"cyberlens/internal/model"
+	"vesperlens/internal/model"
 
 	"github.com/xuri/excelize/v2"
 )
@@ -608,7 +608,7 @@ func (s *EnterpriseService) ExportICPRecords(records []model.ICPRecord, format s
 			})
 		}
 		w.Flush()
-		return buf.Bytes(), "text/csv; charset=utf-8", fmt.Sprintf("cyberlens-icp-%s.csv", ts), w.Error()
+		return buf.Bytes(), "text/csv; charset=utf-8", fmt.Sprintf("vesperlens-icp-%s.csv", ts), w.Error()
 	}
 
 	f := excelize.NewFile()
@@ -642,5 +642,5 @@ func (s *EnterpriseService) ExportICPRecords(records []model.ICPRecord, format s
 	if err != nil {
 		return nil, "", "", err
 	}
-	return buf.Bytes(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fmt.Sprintf("cyberlens-icp-%s.xlsx", ts), nil
+	return buf.Bytes(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fmt.Sprintf("vesperlens-icp-%s.xlsx", ts), nil
 }

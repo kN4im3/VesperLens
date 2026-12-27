@@ -1,6 +1,6 @@
-# CyberLens Design System (`DESIGN.md`)
+# VesperLens Design System (`DESIGN.md`)
 
-CyberLens is a team-oriented cyberspace asset mapping console supporting **360 Quake v3**, **ZoomEye v2**, and **FOFA v1**. The interface prioritizes information density, instant scannability, visual restraint, and zero decorative clutter.
+VesperLens is a team-oriented cyberspace asset mapping console supporting **360 Quake v3**, **ZoomEye v2**, and **FOFA v1**. The interface prioritizes information density, instant scannability, visual restraint, and zero decorative clutter.
 
 ---
 

@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"cyberlens/internal/config"
-	"cyberlens/internal/middleware"
-	"cyberlens/internal/model"
-	"cyberlens/internal/provider"
-	"cyberlens/internal/service"
+	"vesperlens/internal/config"
+	"vesperlens/internal/middleware"
+	"vesperlens/internal/model"
+	"vesperlens/internal/provider"
+	"vesperlens/internal/service"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -23,7 +23,7 @@ func NewRouter(ctx context.Context, cfg *config.Config, db *gorm.DB) *gin.Engine
 	gin.SetMode(cfg.GinMode)
 	r := gin.New()
 	if err := r.SetTrustedProxies(cfg.TrustedProxies); err != nil {
-		log.Printf("[CyberLens] invalid CYBERLENS_TRUSTED_PROXIES (%v), falling back to nil: %v", cfg.TrustedProxies, err)
+		log.Printf("[VesperLens] invalid VESPERLENS_TRUSTED_PROXIES (%v), falling back to nil: %v", cfg.TrustedProxies, err)
 		_ = r.SetTrustedProxies(nil)
 	}
 	r.Use(gin.Logger(), gin.Recovery(), middleware.SecurityHeaders(), middleware.CORS(cfg.CORSAllowOrigins))
@@ -61,7 +61,7 @@ func NewRouter(ctx context.Context, cfg *config.Config, db *gorm.DB) *gin.Engine
 		v1.GET("/health", func(c *gin.Context) {
 			c.JSON(http.StatusOK, gin.H{
 				"status":  "ok",
-				"service": "CyberLens",
+				"service": "VesperLens",
 				"engines": registry.Names(),
 			})
 		})
@@ -188,7 +188,10 @@ func NewRouter(ctx context.Context, cfg *config.Config, db *gorm.DB) *gin.Engine
 	}
 
 	// Optional production SPA static file serving (e.g. Docker / single-server deployment)
-	staticDir := strings.TrimSpace(os.Getenv("CYBERLENS_STATIC_DIR"))
+	staticDir := strings.TrimSpace(os.Getenv("VESPERLENS_STATIC_DIR"))
+	if staticDir == "" {
+		staticDir = strings.TrimSpace(os.Getenv("CYBERLENS_STATIC_DIR"))
+	}
 	if staticDir == "" {
 		if info, err := os.Stat("./static/index.html"); err == nil && !info.IsDir() {
 			staticDir = "./static"

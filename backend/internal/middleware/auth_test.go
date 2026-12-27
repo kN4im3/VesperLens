@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"cyberlens/internal/model"
+	"vesperlens/internal/model"
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
@@ -52,11 +52,11 @@ func TestAuthRequiredRejectsInvalidTokens(t *testing.T) {
 	}{
 		{"missing header", ""},
 		{"non-bearer prefix", "Basic dXNlcjpwYXNz"},
-		{"alg none token", "Bearer " + makeSigned(jwt.SigningMethodNone, jwt.UnsafeAllowNoneSignatureType, "cyberlens", &future)},
-		{"hs384 disallowed alg", "Bearer " + makeSigned(jwt.SigningMethodHS384, []byte(secret), "cyberlens", &future)},
-		{"wrong secret", "Bearer " + makeSigned(jwt.SigningMethodHS256, []byte("wrong-secret"), "cyberlens", &future)},
-		{"expired token", "Bearer " + makeSigned(jwt.SigningMethodHS256, []byte(secret), "cyberlens", &past)},
-		{"missing expiration", "Bearer " + makeSigned(jwt.SigningMethodHS256, []byte(secret), "cyberlens", nil)},
+		{"alg none token", "Bearer " + makeSigned(jwt.SigningMethodNone, jwt.UnsafeAllowNoneSignatureType, "vesperlens", &future)},
+		{"hs384 disallowed alg", "Bearer " + makeSigned(jwt.SigningMethodHS384, []byte(secret), "vesperlens", &future)},
+		{"wrong secret", "Bearer " + makeSigned(jwt.SigningMethodHS256, []byte("wrong-secret"), "vesperlens", &future)},
+		{"expired token", "Bearer " + makeSigned(jwt.SigningMethodHS256, []byte(secret), "vesperlens", &past)},
+		{"missing expiration", "Bearer " + makeSigned(jwt.SigningMethodHS256, []byte(secret), "vesperlens", nil)},
 		{"wrong issuer", "Bearer " + makeSigned(jwt.SigningMethodHS256, []byte(secret), "other-app", &future)},
 	}
 
@@ -234,14 +234,14 @@ func TestCORSMiddleware(t *testing.T) {
 
 	// Explicit allowlist mode
 	rStrict := gin.New()
-	rStrict.Use(CORS([]string{"https://cyberlens.example.com"}))
+	rStrict.Use(CORS([]string{"https://vesperlens.example.com"}))
 	rStrict.GET("/ping", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	reqAllowed := httptest.NewRequest(http.MethodGet, "/ping", nil)
-	reqAllowed.Header.Set("Origin", "https://cyberlens.example.com")
+	reqAllowed.Header.Set("Origin", "https://vesperlens.example.com")
 	wAllowed := httptest.NewRecorder()
 	rStrict.ServeHTTP(wAllowed, reqAllowed)
-	if got := wAllowed.Header().Get("Access-Control-Allow-Origin"); got != "https://cyberlens.example.com" {
+	if got := wAllowed.Header().Get("Access-Control-Allow-Origin"); got != "https://vesperlens.example.com" {
 		t.Fatalf("allowed ACAO = %q", got)
 	}
 	if got := wAllowed.Header().Get("Access-Control-Allow-Credentials"); got != "true" {

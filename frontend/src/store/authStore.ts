@@ -19,13 +19,21 @@ interface AuthState {
   toggleTheme: () => void
 }
 
-const TOKEN_KEY = 'cyberlens_token'
-const USER_KEY = 'cyberlens_user'
-const THEME_CONFIG_KEY = 'cyberlens_theme_config'
+const TOKEN_KEY = 'vesperlens_token'
+const USER_KEY = 'vesperlens_user'
+const THEME_CONFIG_KEY = 'vesperlens_theme_config'
+
+const LEGACY_TOKEN_KEY = 'cyberlens_token'
+const LEGACY_USER_KEY = 'cyberlens_user'
+const LEGACY_THEME_CONFIG_KEY = 'cyberlens_theme_config'
+
+function readWithLegacy(key: string, legacyKey: string): string | null {
+  return localStorage.getItem(key) ?? localStorage.getItem(legacyKey)
+}
 
 function loadInitialUser(): User | null {
   try {
-    const raw = localStorage.getItem(USER_KEY)
+    const raw = readWithLegacy(USER_KEY, LEGACY_USER_KEY)
     return raw ? (JSON.parse(raw) as User) : null
   } catch {
     return null
@@ -34,7 +42,7 @@ function loadInitialUser(): User | null {
 
 function loadInitialThemeConfig(): ThemeConfig {
   try {
-    const raw = localStorage.getItem(THEME_CONFIG_KEY)
+    const raw = readWithLegacy(THEME_CONFIG_KEY, LEGACY_THEME_CONFIG_KEY)
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<ThemeConfig>
       return { ...DEFAULT_THEME_CONFIG, ...parsed }
@@ -49,7 +57,7 @@ const initialThemeConfig = loadInitialThemeConfig()
 const initialResolved = applyThemeConfig(initialThemeConfig)
 
 export const useAuthStore = create<AuthState>((set) => ({
-  token: localStorage.getItem(TOKEN_KEY),
+  token: readWithLegacy(TOKEN_KEY, LEGACY_TOKEN_KEY),
   user: loadInitialUser(),
   themeConfig: initialThemeConfig,
   theme: initialResolved,
@@ -57,17 +65,22 @@ export const useAuthStore = create<AuthState>((set) => ({
   setAuth: (token, user) => {
     localStorage.setItem(TOKEN_KEY, token)
     localStorage.setItem(USER_KEY, JSON.stringify(user))
+    localStorage.removeItem(LEGACY_TOKEN_KEY)
+    localStorage.removeItem(LEGACY_USER_KEY)
     set({ token, user })
   },
 
   setUser: (user) => {
     localStorage.setItem(USER_KEY, JSON.stringify(user))
+    localStorage.removeItem(LEGACY_USER_KEY)
     set({ user })
   },
 
   logout: () => {
     localStorage.removeItem(TOKEN_KEY)
     localStorage.removeItem(USER_KEY)
+    localStorage.removeItem(LEGACY_TOKEN_KEY)
+    localStorage.removeItem(LEGACY_USER_KEY)
     set({ token: null, user: null })
   },
 

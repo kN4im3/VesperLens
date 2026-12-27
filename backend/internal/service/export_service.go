@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"cyberlens/internal/config"
-	"cyberlens/internal/model"
-	"cyberlens/internal/provider"
+	"vesperlens/internal/config"
+	"vesperlens/internal/model"
+	"vesperlens/internal/provider"
 
 	"gorm.io/gorm"
 )

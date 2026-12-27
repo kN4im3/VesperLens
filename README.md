@@ -1,4 +1,4 @@
-# CyberLens
+# VesperLens
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Go 1.25+](https://img.shields.io/badge/Go-1.25+-00ADD8?logo=go&logoColor=white)](./backend/go.mod)
@@ -10,7 +10,7 @@
 
 A multi-source cyberspace asset mapping and attack-surface operations platform built with **Go 1.25 (Gin + GORM + PostgreSQL 16)** and **React 19 + TypeScript + Vite 6 + Tailwind CSS v4 + shadcn/ui**.
 
-CyberLens unifies **360 Quake (API v3)**, **ZoomEye (API v2)**, and **FOFA (API v1)** behind a single workspace, complete with an **AI Assistant & multi-vendor LLM configuration**, **Enterprise Intelligence (ENScan import, bidirectional equity graph, ICP filing lookup, and asset aggregation)**, **Cache-First credit protection**, **credit ledger**, **batch mapping & async exports**, **project asset ledgers**, and **scheduled change monitoring**.
+VesperLens unifies **360 Quake (API v3)**, **ZoomEye (API v2)**, and **FOFA (API v1)** behind a single workspace, complete with an **AI Assistant & multi-vendor LLM configuration**, **Enterprise Intelligence (ENScan import, bidirectional equity graph, ICP filing lookup, and asset aggregation)**, **Cache-First credit protection**, **credit ledger**, **batch mapping & async exports**, **project asset ledgers**, and **scheduled change monitoring**.
 
 > **Authorized Use Only**: This project is strictly intended for explicitly authorized security assessments, attack-surface management, and defensive research. Scanning or probing third-party targets without permission is prohibited. See [SECURITY.md](./SECURITY.md) for details.
 
@@ -89,7 +89,7 @@ Adaptive UI for desktop, tablet, and mobile viewports (`< 768px` slide-out navig
   - **Direct Query (`agent`) mode**: Up to 4 bounded tool-calling rounds across asset search (enforced Cache-First, capped at 20 rows per call), syntax translation, enterprise intelligence, ICP records, and platform status—strictly obeying caller RBAC and daily query limits. Models without native tool calling fall back gracefully.
   - **Syntax Only (`syntax`) mode**: Exposes only the syntax translator (**0 credits**) and emits a one-click jump action to Asset Search.
   - Built-in presets for 12 vendors: **OpenAI, DeepSeek, Qwen (DashScope), Zhipu GLM, Kimi / Moonshot, Volcengine Doubao (Ark), Google Gemini, Anthropic Claude (native `/v1/messages`), OpenRouter, SiliconFlow, Ollama (local), and Custom OpenAI-compatible / vLLM / OneAPI**
-  - API keys are encrypted with **AES-256-GCM + AAD**, HTTP redirects are disabled on LLM requests to prevent credential leakage, and private/local LLM URLs remain blocked unless `CYBERLENS_ALLOW_PRIVATE_LLM=true` is explicitly set
+  - API keys are encrypted with **AES-256-GCM + AAD**, HTTP redirects are disabled on LLM requests to prevent credential leakage, and private/local LLM URLs remain blocked unless `VESPERLENS_ALLOW_PRIVATE_LLM=true` is explicitly set
   - Persistent per-user conversation sidebar with user-scoped client cache isolation, session-bound response handling, collapsible tool traces, safe JSX Markdown rendering, inline asset preview table, and detail drawer
 - **Enterprise Intelligence & ICP Filing**
   - Enterprise inventory with multi-sheet Excel / ENScan bulk import, automatic parent-company inference, and data-source column cleanup
@@ -110,10 +110,10 @@ Adaptive UI for desktop, tablet, and mobile viewports (`< 768px` slide-out navig
 
 1. **Clone the repository and prepare `.env`**:
    ```bash
-   git clone https://github.com/kN4im3/cyberlens.git
-   cd cyberlens
+   git clone https://github.com/kN4im3/VesperLens.git
+   cd VesperLens
    cp .env.example .env
-   # Edit .env and replace CYBERLENS_DB_PASSWORD and CYBERLENS_ADMIN_PASS
+   # Edit .env and replace VESPERLENS_DB_PASSWORD and VESPERLENS_ADMIN_PASS
    ```
 2. **Start the stack** (default pure Docker mode—leaves host ports 80/443 free):
    ```bash
@@ -128,7 +128,7 @@ Adaptive UI for desktop, tablet, and mobile viewports (`< 768px` slide-out navig
    Go to **Platform Management → LLM Configuration**, pick a vendor preset, save and test connectivity, then open **Core Mapping → AI Assistant**.
 
 > **Connecting Local Ollama / Private vLLM**:
-> Local and private LLM endpoints are **disabled by default** for SSRF protection. Set `CYBERLENS_ALLOW_PRIVATE_LLM=true` in `.env` and restart the container to opt in. When CyberLens runs inside Docker and Ollama runs on the host machine, use `http://host.docker.internal:11434/v1` (on Linux, also add `extra_hosts: ["host.docker.internal:host-gateway"]` under the `cyberlens` service in `docker-compose.yml`).
+> Local and private LLM endpoints are **disabled by default** for SSRF protection. Set `VESPERLENS_ALLOW_PRIVATE_LLM=true` in `.env` and restart the container to opt in. When VesperLens runs inside Docker and Ollama runs on the host machine, use `http://host.docker.internal:11434/v1` (on Linux, also add `extra_hosts: ["host.docker.internal:host-gateway"]` under the `vesperlens` service in `docker-compose.yml`).
 
 ---
 
@@ -145,7 +145,7 @@ Adaptive UI for desktop, tablet, and mobile viewports (`< 768px` slide-out navig
 ## Project Structure
 
 ```text
-cyberlens/
+vesperlens/
 ├── backend/                # Go (Gin + GORM + PostgreSQL) API server
 │   ├── cmd/server/         # Entrypoint with graceful shutdown
 │   └── internal/
@@ -176,19 +176,19 @@ cyberlens/
 
 ## Multi-Mode Deployment Guide
 
-CyberLens supports **4 deployment modes**, whether or not you already run Caddy or Nginx on the host machine:
+VesperLens supports **4 deployment modes**, whether or not you already run Caddy or Nginx on the host machine:
 
 | Mode | Best For | Uses Host Caddy | Start Command |
 | :--- | :--- | :---: | :--- |
 | **Mode A: Pure Docker** | Intranets, quick trials, or external load balancers | No | `docker compose up -d --build` |
 | **Mode B: Docker Built-in Caddy** | Single-app servers wanting turnkey containerized HTTPS | No (built-in) | `docker compose --profile caddy up -d --build` |
 | **Mode C: Host Caddy / Nginx** | Multi-project servers sharing ports 80/443 and wildcard certs | Yes | `docker compose up -d --build` + host template |
-| **Mode D: Binary + systemd** | Bare-metal / VM environments without Docker | Optional | `make build-all` + [cyberlens.service.example](./deploy/systemd/cyberlens.service.example) |
+| **Mode D: Binary + systemd** | Bare-metal / VM environments without Docker | Optional | `make build-all` + [vesperlens.service.example](./deploy/systemd/vesperlens.service.example) |
 
 ### Mode A: Pure Docker Compose (No Caddy)
 
-- Local-only or behind an external gateway: keep `CYBERLENS_BIND_HOST=127.0.0.1` in `.env`
-- Direct HTTP access at `http://<server-ip>:8088`: set `CYBERLENS_BIND_HOST=0.0.0.0` and update `CYBERLENS_CORS_ORIGINS=http://<server-ip>:8088`
+- Local-only or behind an external gateway: keep `VESPERLENS_BIND_HOST=127.0.0.1` in `.env`
+- Direct HTTP access at `http://<server-ip>:8088`: set `VESPERLENS_BIND_HOST=0.0.0.0` and update `VESPERLENS_CORS_ORIGINS=http://<server-ip>:8088`
 
 ```bash
 docker compose up -d --build
@@ -201,9 +201,9 @@ No Caddy container is started, so host ports `80/443` remain untouched.
 #### B1. Let's Encrypt Auto HTTPS
 
 ```env
-CYBERLENS_DOMAIN=cyberlens.example.com
-CYBERLENS_CADDYFILE=./deploy/caddy/Caddyfile.auto
-CYBERLENS_CORS_ORIGINS=https://cyberlens.example.com
+VESPERLENS_DOMAIN=vesperlens.example.com
+VESPERLENS_CADDYFILE=./deploy/caddy/Caddyfile.auto
+VESPERLENS_CORS_ORIGINS=https://vesperlens.example.com
 ```
 
 Point DNS for your domain to this server, open ports `80/443` in your firewall, and run:
@@ -217,10 +217,10 @@ docker compose --profile caddy up -d --build
 Place your certificate and private key at `./certs/origin.pem` and `./certs/origin.key` (run `chmod 600 ./certs/origin.key`), and set in `.env`:
 
 ```env
-CYBERLENS_DOMAIN=cyberlens.example.com
-CYBERLENS_CADDYFILE=./deploy/caddy/Caddyfile.cloudflare
-CYBERLENS_CERTS_DIR=./certs
-CYBERLENS_CORS_ORIGINS=https://cyberlens.example.com
+VESPERLENS_DOMAIN=vesperlens.example.com
+VESPERLENS_CADDYFILE=./deploy/caddy/Caddyfile.cloudflare
+VESPERLENS_CERTS_DIR=./certs
+VESPERLENS_CORS_ORIGINS=https://vesperlens.example.com
 ```
 
 Enable **Proxied (orange cloud)** and set Cloudflare **SSL/TLS mode to Full (strict)**, then run:
@@ -231,10 +231,10 @@ docker compose --profile caddy up -d --build
 
 ### Mode C: Host Caddy / Nginx Reverse Proxy (Multi-Project Friendly)
 
-By default, CyberLens binds only to `127.0.0.1:8088` (PostgreSQL on `127.0.0.1:5433`), avoiding any port conflict with host `80/443`:
+By default, VesperLens binds only to `127.0.0.1:8088` (PostgreSQL on `127.0.0.1:5433`), avoiding any port conflict with host `80/443`:
 
 ```bash
-# Set CYBERLENS_CORS_ORIGINS=https://cyberlens.example.com in .env
+# Set VESPERLENS_CORS_ORIGINS=https://vesperlens.example.com in .env
 docker compose up -d --build
 ```
 
@@ -254,7 +254,7 @@ Then pick your host reverse proxy:
 ```bash
 make build-all
 # Copy backend/.env.example to backend/.env and configure PostgreSQL
-# Register the service using deploy/systemd/cyberlens.service.example
+# Register the service using deploy/systemd/vesperlens.service.example
 ```
 
 Local development:
@@ -272,35 +272,37 @@ cd frontend && npm install && npm run dev
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
-| `CYBERLENS_ADDR` | `:8088` | Backend listen address |
-| `CYBERLENS_BIND_HOST` | `127.0.0.1` | Host interface bound by `docker-compose.yml` (keep `127.0.0.1` behind a proxy) |
-| `CYBERLENS_PORT` | `8088` | Host port mapped by `docker-compose.yml` |
-| `CYBERLENS_PG_PORT` | `5433` | Host port mapped for PostgreSQL in `docker-compose.yml` |
-| `CYBERLENS_TRUSTED_PROXIES` | empty (Compose: `127.0.0.1,::1,172.16.0.0/12`) | Comma-separated trusted reverse proxy IPs/CIDRs |
-| `CYBERLENS_ALLOW_PRIVATE_LLM` | `false` | Allow LLM endpoints on loopback/private networks (e.g., Ollama / vLLM) |
-| `CYBERLENS_ALLOW_PRIVATE_WEBHOOKS` | `false` | Allow monitoring webhooks to target private/internal addresses |
-| `CYBERLENS_DOMAIN` | `localhost` | Domain served by the built-in Docker Caddy profile |
-| `CYBERLENS_CADDYFILE` | `./deploy/caddy/Caddyfile.auto` | Caddyfile mounted into the built-in Caddy container |
-| `CYBERLENS_CERTS_DIR` | `./certs` | Certificate directory mounted into the built-in Caddy container |
-| `CYBERLENS_HTTP_PORT` | `80` | HTTP port exposed by built-in Caddy |
-| `CYBERLENS_HTTPS_PORT` | `443` | HTTPS port exposed by built-in Caddy |
-| `CYBERLENS_DATA_DIR` | `./data` | Storage for auto-generated keys (`.enc_key` / `.jwt_secret`) and async exports |
-| `CYBERLENS_STATIC_DIR` | `./static` (if present) | Production frontend static bundle directory |
-| `CYBERLENS_DB_DSN` | empty | Full PostgreSQL DSN; overrides individual `DB_*` settings |
-| `CYBERLENS_DB_HOST` | `127.0.0.1` | PostgreSQL host (`postgres` inside Compose) |
-| `CYBERLENS_DB_PORT` | `5432` | PostgreSQL port |
-| `CYBERLENS_DB_USER` | `cyberlens` | PostgreSQL username |
-| `CYBERLENS_DB_PASSWORD` | `CyberLens@2026` | PostgreSQL password (change in production) |
-| `CYBERLENS_DB_NAME` | `cyberlens` | PostgreSQL database name |
-| `CYBERLENS_DB_SSLMODE` | `disable` | PostgreSQL SSL mode |
-| `CYBERLENS_DB_TIMEZONE` | `Asia/Shanghai` | Database timezone |
-| `CYBERLENS_JWT_SECRET` | auto-generated & persisted | JWT signing secret (recommend 32+ random chars) |
-| `CYBERLENS_JWT_EXPIRE_HOURS` | `24` | JWT token lifetime in hours |
-| `CYBERLENS_ENC_KEY` | auto-generated & persisted | AES-256-GCM master key for stored API keys (**back this up!**) |
-| `CYBERLENS_CORS_ORIGINS` | `http://localhost:5173,...` | Comma-separated allowed CORS origins |
-| `CYBERLENS_ADMIN_USER` | `admin` | Initial admin username seeded on an empty database |
-| `CYBERLENS_ADMIN_PASS` | `CyberLens@2026` | Initial admin password seeded on an empty database |
+| `VESPERLENS_ADDR` | `:8088` | Backend listen address |
+| `VESPERLENS_BIND_HOST` | `127.0.0.1` | Host interface bound by `docker-compose.yml` (keep `127.0.0.1` behind a proxy) |
+| `VESPERLENS_PORT` | `8088` | Host port mapped by `docker-compose.yml` |
+| `VESPERLENS_PG_PORT` | `5433` | Host port mapped for PostgreSQL in `docker-compose.yml` |
+| `VESPERLENS_TRUSTED_PROXIES` | empty (Compose: `127.0.0.1,::1,172.16.0.0/12`) | Comma-separated trusted reverse proxy IPs/CIDRs |
+| `VESPERLENS_ALLOW_PRIVATE_LLM` | `false` | Allow LLM endpoints on loopback/private networks (e.g., Ollama / vLLM) |
+| `VESPERLENS_ALLOW_PRIVATE_WEBHOOKS` | `false` | Allow monitoring webhooks to target private/internal addresses |
+| `VESPERLENS_DOMAIN` | `localhost` | Domain served by the built-in Docker Caddy profile |
+| `VESPERLENS_CADDYFILE` | `./deploy/caddy/Caddyfile.auto` | Caddyfile mounted into the built-in Caddy container |
+| `VESPERLENS_CERTS_DIR` | `./certs` | Certificate directory mounted into the built-in Caddy container |
+| `VESPERLENS_HTTP_PORT` | `80` | HTTP port exposed by built-in Caddy |
+| `VESPERLENS_HTTPS_PORT` | `443` | HTTPS port exposed by built-in Caddy |
+| `VESPERLENS_DATA_DIR` | `./data` | Storage for auto-generated keys (`.enc_key` / `.jwt_secret`) and async exports |
+| `VESPERLENS_STATIC_DIR` | `./static` (if present) | Production frontend static bundle directory |
+| `VESPERLENS_DB_DSN` | empty | Full PostgreSQL DSN; overrides individual `DB_*` settings |
+| `VESPERLENS_DB_HOST` | `127.0.0.1` | PostgreSQL host (`postgres` inside Compose) |
+| `VESPERLENS_DB_PORT` | `5432` | PostgreSQL port |
+| `VESPERLENS_DB_USER` | `vesperlens` | PostgreSQL username |
+| `VESPERLENS_DB_PASSWORD` | `VesperLens@2026` | PostgreSQL password (change in production) |
+| `VESPERLENS_DB_NAME` | `vesperlens` | PostgreSQL database name |
+| `VESPERLENS_DB_SSLMODE` | `disable` | PostgreSQL SSL mode |
+| `VESPERLENS_DB_TIMEZONE` | `Asia/Shanghai` | Database timezone |
+| `VESPERLENS_JWT_SECRET` | auto-generated & persisted | JWT signing secret (recommend 32+ random chars) |
+| `VESPERLENS_JWT_EXPIRE_HOURS` | `24` | JWT token lifetime in hours |
+| `VESPERLENS_ENC_KEY` | auto-generated & persisted | AES-256-GCM master key for stored API keys (**back this up!**) |
+| `VESPERLENS_CORS_ORIGINS` | `http://localhost:5173,...` | Comma-separated allowed CORS origins |
+| `VESPERLENS_ADMIN_USER` | `admin` | Initial admin username seeded on an empty database |
+| `VESPERLENS_ADMIN_PASS` | `VesperLens@2026` | Initial admin password seeded on an empty database |
 | `GIN_MODE` | `debug` | Gin mode (`release` recommended in production) |
+
+> **Upgrade Note**: For existing deployments migrating from CyberLens, legacy `CYBERLENS_*` environment variables and previously encrypted API keys remain supported automatically as read fallbacks.
 
 ---
 
@@ -309,19 +311,19 @@ cd frontend && npm install && npm run dev
 - **Update and rebuild only the app container** (preserves PostgreSQL data and `./data/`):
   ```bash
   git pull
-  docker compose up -d --build cyberlens
+  docker compose up -d --build vesperlens
   ```
 - **Backup and restore PostgreSQL**:
   ```bash
   # Backup
-  docker exec cyberlens-postgres pg_dump -U cyberlens -c cyberlens > cyberlens_backup.sql
-  # Restore (keep your original ./data/.enc_key or CYBERLENS_ENC_KEY to decrypt stored API keys)
-  docker exec -i cyberlens-postgres psql -U cyberlens -d cyberlens < cyberlens_backup.sql
+  docker exec vesperlens-postgres pg_dump -U vesperlens -c vesperlens > vesperlens_backup.sql
+  # Restore (keep your original ./data/.enc_key or VESPERLENS_ENC_KEY to decrypt stored API keys)
+  docker exec -i vesperlens-postgres psql -U vesperlens -d vesperlens < vesperlens_backup.sql
   ```
 - **Rotate the PostgreSQL password after initialization**:
   ```bash
-  docker exec -it cyberlens-postgres psql -U cyberlens -d cyberlens -c "ALTER USER cyberlens WITH PASSWORD 'new_strong_password';"
-  # Update CYBERLENS_DB_PASSWORD in .env, then run:
+  docker exec -it vesperlens-postgres psql -U vesperlens -d vesperlens -c "ALTER USER vesperlens WITH PASSWORD 'new_strong_password';"
+  # Update VESPERLENS_DB_PASSWORD in .env, then run:
   docker compose up -d
   ```
 
@@ -343,10 +345,10 @@ Issues and Pull Requests are welcome! See [CONTRIBUTING.md](./CONTRIBUTING.md) f
 
 ## Community
 
-Scan the QR code below to join the **CyberLens WeChat Community Group** for discussions, deployment help, and feature feedback:
+Scan the QR code below to join the **VesperLens WeChat Community Group** for discussions, deployment help, and feature feedback:
 
 <p align="left">
-  <img src="./docs/wechat-group.jpg" alt="CyberLens WeChat Community Group" width="240" />
+  <img src="./docs/wechat-group.jpg" alt="VesperLens WeChat Community Group" width="240" />
 </p>
 
 > Note: WeChat group QR codes expire after 7 days. If it has expired (after Jan 3), please open an Issue to request a refreshed code.

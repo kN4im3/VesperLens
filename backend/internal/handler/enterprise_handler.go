@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"cyberlens/internal/middleware"
-	"cyberlens/internal/service"
+	"vesperlens/internal/middleware"
+	"vesperlens/internal/service"
 
 	"github.com/gin-gonic/gin"
 )
@@ -174,7 +174,7 @@ func (h *EnterpriseHandler) DownloadTemplate(c *gin.Context) {
 		Fail(c, http.StatusInternalServerError, "生成模板失败")
 		return
 	}
-	c.Header("Content-Disposition", `attachment; filename="cyberlens-enterprise-template.xlsx"`)
+	c.Header("Content-Disposition", `attachment; filename="vesperlens-enterprise-template.xlsx"`)
 	c.Data(http.StatusOK, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", data)
 }
 

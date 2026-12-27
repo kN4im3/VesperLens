@@ -5,9 +5,9 @@ import (
 	"log"
 	"time"
 
-	"cyberlens/internal/config"
-	"cyberlens/internal/crypto"
-	"cyberlens/internal/model"
+	"vesperlens/internal/config"
+	"vesperlens/internal/crypto"
+	"vesperlens/internal/model"
 
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -64,7 +64,7 @@ func Init(cfg *config.Config) (*gorm.DB, error) {
 		return nil, err
 	}
 
-	log.Printf("[CyberLens] Connected to PostgreSQL (%s:%s/%s)", cfg.DBHost, cfg.DBPort, cfg.DBName)
+	log.Printf("[VesperLens] Connected to PostgreSQL (%s:%s/%s)", cfg.DBHost, cfg.DBPort, cfg.DBName)
 	return db, nil
 }
 
@@ -80,7 +80,7 @@ func seedDefaults(db *gorm.DB, cfg *config.Config) error {
 		admin := model.User{
 			Username:     cfg.DefaultAdminUser,
 			DisplayName:  "系统管理员",
-			Email:        "admin@cyberlens.local",
+			Email:        "admin@vesperlens.local",
 			PasswordHash: hash,
 			Role:         model.RoleAdmin,
 			Active:       true,
@@ -88,7 +88,7 @@ func seedDefaults(db *gorm.DB, cfg *config.Config) error {
 		if err := db.Create(&admin).Error; err != nil {
 			return err
 		}
-		log.Printf("[CyberLens] Initialized default admin account: username=%s", cfg.DefaultAdminUser)
+		log.Printf("[VesperLens] Initialized default admin account: username=%s", cfg.DefaultAdminUser)
 	}
 
 	// 2. Seed provider configs (Quake v3, ZoomEye v2, FOFA v1)

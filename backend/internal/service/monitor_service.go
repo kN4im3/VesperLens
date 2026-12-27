@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"cyberlens/internal/model"
-	"cyberlens/internal/provider"
+	"vesperlens/internal/model"
+	"vesperlens/internal/provider"
 
 	"gorm.io/gorm"
 )
@@ -63,7 +63,7 @@ func (s *MonitorService) runDueTasks(ctx context.Context) {
 		_, err := s.RunTask(taskCtx, tasks[i].ID)
 		cancel()
 		if err != nil {
-			log.Printf("[CyberLens Monitor] task=%d (%s) error: %v", tasks[i].ID, tasks[i].Name, err)
+			log.Printf("[VesperLens Monitor] task=%d (%s) error: %v", tasks[i].ID, tasks[i].Name, err)
 		}
 	}
 }
@@ -238,9 +238,9 @@ func (s *MonitorService) resolveWebhookTarget(task *model.MonitorTask) (string, 
 }
 
 func (s *MonitorService) SendTestWebhook(ctx context.Context, webhookType, webhookURL, channelName string) error {
-	text := fmt.Sprintf("【CyberLens 通知渠道测试】\n渠道名称: %s\n时间: %s\n状态: 连通测试成功", channelName, time.Now().Format("2006-01-02 15:04:05"))
+	text := fmt.Sprintf("【VesperLens 通知渠道测试】\n渠道名称: %s\n时间: %s\n状态: 连通测试成功", channelName, time.Now().Format("2006-01-02 15:04:05"))
 	payload := buildWebhookPayload(webhookType, text, map[string]any{
-		"event":        "cyberlens.channel.test",
+		"event":        "vesperlens.channel.test",
 		"channel_name": channelName,
 		"summary":      text,
 		"timestamp":    time.Now().Format(time.RFC3339),
@@ -278,12 +278,12 @@ func (s *MonitorService) sendWebhookPayload(ctx context.Context, webhookType, we
 	}
 
 	text := fmt.Sprintf(
-		"【CyberLens 资产变更告警】\n监控任务: %s\n测绘引擎: %s\n查询语法: %s\n%s",
+		"【VesperLens 资产变更告警】\n监控任务: %s\n测绘引擎: %s\n查询语法: %s\n%s",
 		task.Name, strings.ToUpper(task.Provider), task.Query, strings.Join(sections, "\n\n"),
 	)
 
 	payload := buildWebhookPayload(webhookType, text, map[string]any{
-		"event":         "cyberlens.monitor.diff",
+		"event":         "vesperlens.monitor.diff",
 		"monitor_name":  task.Name,
 		"provider":      task.Provider,
 		"query":         task.Query,

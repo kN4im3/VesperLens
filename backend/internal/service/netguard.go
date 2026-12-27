@@ -42,13 +42,19 @@ func IsRestrictedIP(addr netip.Addr) bool {
 
 // AllowPrivateWebhooks reports whether internal/private webhook destinations are explicitly allowed by environment config.
 func AllowPrivateWebhooks() bool {
-	v := strings.ToLower(strings.TrimSpace(os.Getenv("CYBERLENS_ALLOW_PRIVATE_WEBHOOKS")))
+	v := strings.ToLower(strings.TrimSpace(os.Getenv("VESPERLENS_ALLOW_PRIVATE_WEBHOOKS")))
+	if v == "" {
+		v = strings.ToLower(strings.TrimSpace(os.Getenv("CYBERLENS_ALLOW_PRIVATE_WEBHOOKS")))
+	}
 	return v == "true" || v == "1"
 }
 
 // AllowPrivateLLM reports whether internal/private LLM endpoints (e.g., Ollama/vLLM on localhost or LAN) are explicitly allowed.
 func AllowPrivateLLM() bool {
-	v := strings.ToLower(strings.TrimSpace(os.Getenv("CYBERLENS_ALLOW_PRIVATE_LLM")))
+	v := strings.ToLower(strings.TrimSpace(os.Getenv("VESPERLENS_ALLOW_PRIVATE_LLM")))
+	if v == "" {
+		v = strings.ToLower(strings.TrimSpace(os.Getenv("CYBERLENS_ALLOW_PRIVATE_LLM")))
+	}
 	return v == "true" || v == "1"
 }
 

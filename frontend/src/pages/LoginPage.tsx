@@ -57,7 +57,7 @@ export function LoginPage() {
             <Radar className="h-6 w-6" />
           </div>
           <div className="space-y-1">
-            <CardTitle className="text-2xl font-semibold tracking-tight">CyberLens</CardTitle>
+            <CardTitle className="text-2xl font-semibold tracking-tight">VesperLens</CardTitle>
             <CardDescription className="text-xs">账号登录</CardDescription>
           </div>
         </CardHeader>

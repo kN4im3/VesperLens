@@ -1,22 +1,22 @@
 # Linux systemd 单机二进制部署示例
 # 1. 在项目根目录执行：make build-all
-# 2. 复制此文件到 /etc/systemd/system/cyberlens.service 并按实际路径修改
+# 2. 复制此文件到 /etc/systemd/system/vesperlens.service 并按实际路径修改
 # 3. 执行：
 #      sudo systemctl daemon-reload
-#      sudo systemctl enable --now cyberlens
+#      sudo systemctl enable --now vesperlens
 
 [Unit]
-Description=CyberLens Cyberspace Asset Mapping Platform
+Description=VesperLens Cyberspace Asset Mapping Platform
 After=network.target postgresql.service
 
 [Service]
 Type=simple
-User=cyberlens
-Group=cyberlens
-WorkingDirectory=/opt/cyberlens/backend
+User=vesperlens
+Group=vesperlens
+WorkingDirectory=/opt/vesperlens/backend
 Environment=GIN_MODE=release
-EnvironmentFile=/opt/cyberlens/backend/.env
-ExecStart=/opt/cyberlens/backend/bin/cyberlens
+EnvironmentFile=/opt/vesperlens/backend/.env
+ExecStart=/opt/vesperlens/backend/bin/vesperlens
 Restart=always
 RestartSec=5
 LimitNOFILE=65535

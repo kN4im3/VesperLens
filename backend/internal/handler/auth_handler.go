@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strings"
 
-	"cyberlens/internal/middleware"
-	"cyberlens/internal/service"
+	"vesperlens/internal/middleware"
+	"vesperlens/internal/service"
 
 	"github.com/gin-gonic/gin"
 )

@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"cyberlens/internal/config"
-	"cyberlens/internal/crypto"
-	"cyberlens/internal/model"
+	"vesperlens/internal/config"
+	"vesperlens/internal/crypto"
+	"vesperlens/internal/model"
 
 	"gorm.io/gorm"
 )
@@ -118,6 +118,10 @@ func NewLLMService(db *gorm.DB, cfg *config.Config, providerSvc *ProviderService
 }
 
 func llmProviderAAD(id uint) []byte {
+	return []byte(fmt.Sprintf("vesperlens/llm/%d", id))
+}
+
+func legacyLLMProviderAAD(id uint) []byte {
 	return []byte(fmt.Sprintf("cyberlens/llm/%d", id))
 }
 
@@ -221,7 +225,7 @@ func ListLLMVendorPresets() []LLMVendorPreset {
 			SuggestedModels: []string{"qwen2.5:14b", "llama3.1:8b", "deepseek-r1:14b"},
 			RequiresKey:     false,
 			IsLocal:         true,
-			Description:     "本地私有化部署。需设置 CYBERLENS_ALLOW_PRIVATE_LLM=true（Docker 内建议用 host.docker.internal）",
+			Description:     "本地私有化部署。需设置 VESPERLENS_ALLOW_PRIVATE_LLM=true（Docker 内建议用 host.docker.internal）",
 		},
 		{
 			Vendor:          "custom_openai",
@@ -254,7 +258,7 @@ func validateLLMBaseURL(raw string) (string, error) {
 	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
 	if _, err := ValidateExternalURL(trimmed, AllowPrivateLLM()); err != nil {
 		if !AllowPrivateLLM() && (strings.Contains(err.Error(), "内网") || strings.Contains(err.Error(), "本地")) {
-			return "", fmt.Errorf("%s（若对接本地 Ollama / 内网 vLLM，请在环境变量设置 CYBERLENS_ALLOW_PRIVATE_LLM=true）", err.Error())
+			return "", fmt.Errorf("%s（若对接本地 Ollama / 内网 vLLM，请在环境变量设置 VESPERLENS_ALLOW_PRIVATE_LLM=true）", err.Error())
 		}
 		return "", err
 	}
@@ -555,7 +559,11 @@ func (s *LLMService) decryptAPIKey(rec *model.LLMProvider) (string, error) {
 	if rec.APIKeyEnc == "" {
 		return "", nil
 	}
-	return crypto.DecryptWithAAD(s.cfg.EncryptionKey, rec.APIKeyEnc, llmProviderAAD(rec.ID))
+	if plain, err := crypto.DecryptWithAAD(s.cfg.EncryptionKey, rec.APIKeyEnc, llmProviderAAD(rec.ID)); err == nil {
+		return plain, nil
+	}
+	// Fallback for records encrypted under legacy CyberLens AAD
+	return crypto.DecryptWithAAD(s.cfg.EncryptionKey, rec.APIKeyEnc, legacyLLMProviderAAD(rec.ID))
 }
 
 func (s *LLMService) buildHTTPClient(timeoutSec int) (*http.Client, error) {

@@ -1,5 +1,6 @@
 # Binaries & build artifacts
 /backend/bin/
+/backend/vesperlens
 /backend/cyberlens
 /backend/static/
 /backend/data/

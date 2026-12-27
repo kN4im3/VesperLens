@@ -10,8 +10,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"cyberlens/internal/model"
-	"cyberlens/internal/provider"
+	"vesperlens/internal/model"
+	"vesperlens/internal/provider"
 
 	"gorm.io/gorm"
 )
@@ -235,7 +235,7 @@ func buildAITools(mode string) []LLMToolDef {
 	return []LLMToolDef{
 		{
 			Name:        "search_assets",
-			Description: "通过 CyberLens 缓存优先策略执行资产测绘（单次最多返回 20 条资产，不强制实时刷新）。",
+			Description: "通过 VesperLens 缓存优先策略执行资产测绘（单次最多返回 20 条资产，不强制实时刷新）。",
 			Parameters: map[string]any{
 				"type":       "object",
 				"properties": searchProps,
@@ -283,7 +283,7 @@ func (s *AIService) buildSystemPrompt(mode string, enabledEngines []string) stri
 	if len(enabledEngines) > 0 {
 		enginesDesc = strings.Join(enabledEngines, ", ")
 	}
-	base := fmt.Sprintf(`你是 CyberLens（网瞳）的智能网络空间测绘助手，请用简洁、专业、准确的中文回复。
+	base := fmt.Sprintf(`你是 VesperLens 的智能网络空间测绘助手，请用简洁、专业、准确的中文回复。
 
 平台信息：
 - 支持引擎：360 Quake (quake)、ZoomEye (zoomeye)、FOFA (fofa)

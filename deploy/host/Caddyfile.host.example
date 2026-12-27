@@ -1,11 +1,11 @@
 # 物理机 / 宿主机 Caddy 反向代理模板（适合一台服务器托管多个 Docker 项目）
-# CyberLens 容器保持默认绑定 127.0.0.1:8088，不占用宿主机 80/443。
-# 启动 CyberLens：docker compose up -d --build
+# VesperLens 容器保持默认绑定 127.0.0.1:8088，不占用宿主机 80/443。
+# 启动 VesperLens：docker compose up -d --build
 # 校验并重载宿主机 Caddy：
 #   sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
 
 # ==================== 方案一：Let's Encrypt 自动 HTTPS ====================
-# cyberlens.example.com {
+# vesperlens.example.com {
 # 	encode zstd gzip
 # 	header {
 # 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
@@ -43,7 +43,7 @@
 	}
 }
 
-cyberlens.example.com {
+vesperlens.example.com {
 	import cf_common
 	reverse_proxy 127.0.0.1:8088
 }

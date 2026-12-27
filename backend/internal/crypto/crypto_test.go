@@ -83,8 +83,8 @@ func TestMaskSecret(t *testing.T) {
 
 func TestEncryptDecryptWithAAD(t *testing.T) {
 	key := bytes.Repeat([]byte("z"), 32)
-	aadQuake := []byte("cyberlens/provider/quake")
-	aadFofa := []byte("cyberlens/provider/fofa")
+	aadQuake := []byte("vesperlens/provider/quake")
+	aadFofa := []byte("vesperlens/provider/fofa")
 
 	enc, err := EncryptWithAAD(key, "quake-key-123", aadQuake)
 	if err != nil {
