@@ -53,6 +53,9 @@ func Init(cfg *config.Config) (*gorm.DB, error) {
 		&model.EnterpriseRelation{},
 		&model.ICPRecord{},
 		&model.EnterpriseAsset{},
+		&model.LLMProvider{},
+		&model.AIConversation{},
+		&model.AIMessage{},
 	); err != nil {
 		return nil, fmt.Errorf("auto migrate: %w", err)
 	}

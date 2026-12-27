@@ -569,3 +569,108 @@ export interface EnterpriseImportResult {
   skipped: number
   sheets_processed: string[]
 }
+
+export interface LLMVendorPreset {
+  vendor: string
+  display_name: string
+  protocol: 'openai' | 'anthropic' | string
+  default_base_url: string
+  suggested_models: string[]
+  requires_key: boolean
+  description: string
+  is_local: boolean
+}
+
+export interface LLMProvider {
+  id: number
+  name: string
+  vendor: string
+  protocol: 'openai' | 'anthropic' | string
+  base_url: string
+  api_key_masked: string
+  has_key: boolean
+  model: string
+  temperature: number
+  max_tokens: number
+  timeout_sec: number
+  enabled: boolean
+  is_default: boolean
+  description: string
+  created_at: string
+  updated_at: string
+}
+
+export interface LLMProviderInput {
+  name: string
+  vendor: string
+  protocol: 'openai' | 'anthropic' | string
+  base_url: string
+  api_key?: string
+  model: string
+  temperature?: number
+  max_tokens?: number
+  timeout_sec?: number
+  enabled?: boolean
+  is_default?: boolean
+  description?: string
+}
+
+export interface LLMTestResult {
+  connected: boolean
+  latency_ms: number
+  model: string
+  reply?: string
+  message: string
+}
+
+export interface AIConversation {
+  id: number
+  user_id: number
+  title: string
+  llm_provider_id?: number | null
+  mode: 'agent' | 'syntax' | string
+  created_at: string
+  updated_at: string
+}
+
+export interface AIToolTrace {
+  name: string
+  label: string
+  summary: string
+  status: 'ok' | 'error' | 'fallback' | string
+  from_cache?: boolean
+  count?: number
+  duration_ms?: number
+}
+
+export interface AIMessage {
+  id: number
+  conversation_id: number
+  role: 'user' | 'assistant' | string
+  content: string
+  tool_calls?: AIToolTrace[]
+  structured_query?: StructuredQuery
+  assets_preview?: Asset[]
+  provider_name?: string
+  model_used?: string
+  created_at: string
+}
+
+export interface AIConversationDetail {
+  conversation: AIConversation
+  messages: AIMessage[]
+}
+
+export interface AIChatRequest {
+  conversation_id?: number
+  llm_provider_id?: number
+  mode: 'agent' | 'syntax'
+  message: string
+  providers?: string[]
+}
+
+export interface AIChatResponse {
+  conversation: AIConversation
+  user_message: AIMessage
+  assistant_message: AIMessage
+}

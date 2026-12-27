@@ -306,3 +306,49 @@ type EnterpriseAsset struct {
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
 }
+
+// LLMProvider stores a configured large language model vendor endpoint and encrypted credentials.
+type LLMProvider struct {
+	ID           uint      `gorm:"primaryKey" json:"id"`
+	Name         string    `gorm:"size:128;not null" json:"name"`
+	Vendor       string    `gorm:"index;size:64;not null" json:"vendor"`
+	Protocol     string    `gorm:"size:32;not null;default:'openai'" json:"protocol"` // openai, anthropic
+	BaseURL      string    `gorm:"size:512;not null" json:"base_url"`
+	APIKeyEnc    string    `gorm:"type:text" json:"-"`
+	APIKeyMasked string    `gorm:"size:255" json:"api_key_masked"`
+	HasKey       bool      `gorm:"-" json:"has_key"`
+	Model        string    `gorm:"size:128;not null" json:"model"`
+	Temperature  float64   `gorm:"not null;default:0.3" json:"temperature"`
+	MaxTokens    int       `gorm:"not null;default:2048" json:"max_tokens"`
+	TimeoutSec   int       `gorm:"not null;default:60" json:"timeout_sec"`
+	Enabled      bool      `gorm:"not null;default:true" json:"enabled"`
+	IsDefault    bool      `gorm:"not null;default:false" json:"is_default"`
+	Description  string    `gorm:"size:255" json:"description"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// AIConversation represents a per-user persistent AI assistant chat session.
+type AIConversation struct {
+	ID            uint      `gorm:"primaryKey" json:"id"`
+	UserID        uint      `gorm:"index;not null" json:"user_id"`
+	Title         string    `gorm:"size:255;not null" json:"title"`
+	LLMProviderID *uint     `gorm:"index" json:"llm_provider_id"`
+	Mode          string    `gorm:"size:20;not null;default:'agent'" json:"mode"` // agent, syntax
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `gorm:"index" json:"updated_at"`
+}
+
+// AIMessage stores a single message inside an AIConversation.
+type AIMessage struct {
+	ID                  uint      `gorm:"primaryKey" json:"id"`
+	ConversationID      uint      `gorm:"index;not null" json:"conversation_id"`
+	Role                string    `gorm:"size:20;not null" json:"role"` // user, assistant
+	Content             string    `gorm:"type:text;not null" json:"content"`
+	ToolCallsJSON       string    `gorm:"type:text" json:"-"`
+	StructuredQueryJSON string    `gorm:"type:text" json:"-"`
+	AssetsPreviewJSON   string    `gorm:"type:text" json:"-"`
+	ProviderName        string    `gorm:"size:128" json:"provider_name,omitempty"`
+	ModelUsed           string    `gorm:"size:128" json:"model_used,omitempty"`
+	CreatedAt           time.Time `gorm:"index" json:"created_at"`
+}
