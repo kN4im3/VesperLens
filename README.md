@@ -26,6 +26,7 @@
 - [日常运维](#日常运维)
 - [安全与合规](#安全与合规)
 - [参与贡献](#参与贡献)
+- [社区交流](#社区交流)
 - [开源许可](#开源许可)
 
 ---
@@ -335,6 +336,18 @@ cd frontend && npm install && npm run dev
 ## 参与贡献
 
 欢迎提交 Issue 与 Pull Request！本地开发环境搭建、测试命令及 PR 规范请参阅 [CONTRIBUTING.md](./CONTRIBUTING.md)。
+
+---
+
+## 社区交流
+
+欢迎扫码加入 **CyberLens交流** 微信群，交流使用体验、部署问题与功能建议：
+
+<p align="left">
+  <img src="./docs/wechat-group.jpg" alt="CyberLens 微信交流群" width="240" />
+</p>
+
+> 注：微信群二维码 7 天内有效，若提示过期（如超过 1 月 3 日），欢迎提交 Issue 提醒更新。
 
 ---
 
