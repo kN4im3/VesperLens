@@ -251,3 +251,18 @@ func TestExtractLLMErrorMessageMasksAPIKey(t *testing.T) {
 		t.Fatalf("expected mask marker in error message, got %q", got)
 	}
 }
+
+func TestClampLLMParamsPreservesExplicitZeroTemperature(t *testing.T) {
+	zero := 0.0
+	temp, maxTokens, timeout := clampLLMParams(&zero, nil, nil)
+	if temp != 0.0 {
+		t.Fatalf("expected explicit 0.0 temperature to be preserved, got %v", temp)
+	}
+	if maxTokens != 2048 || timeout != 60 {
+		t.Fatalf("unexpected defaults: maxTokens=%d timeout=%d", maxTokens, timeout)
+	}
+	defaultTemp, _, _ := clampLLMParams(nil, nil, nil)
+	if defaultTemp != 0.3 {
+		t.Fatalf("expected nil temperature to default to 0.3, got %v", defaultTemp)
+	}
+}

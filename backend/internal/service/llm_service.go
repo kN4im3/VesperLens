@@ -365,6 +365,11 @@ func (s *LLMService) CreateProvider(in LLMProviderInput) (*model.LLMProvider, er
 			return err
 		}
 
+		updates := map[string]any{
+			"enabled":     enabled,
+			"temperature": temp,
+			"is_default":  wantDefault,
+		}
 		key := strings.TrimSpace(in.APIKey)
 		if key != "" && key != "__CLEAR__" {
 			enc, encErr := crypto.EncryptWithAAD(s.cfg.EncryptionKey, key, llmProviderAAD(rec.ID))
@@ -373,13 +378,16 @@ func (s *LLMService) CreateProvider(in LLMProviderInput) (*model.LLMProvider, er
 			}
 			rec.APIKeyEnc = enc
 			rec.APIKeyMasked = crypto.MaskSecret(key)
-			if err := tx.Model(&rec).Updates(map[string]any{
-				"api_key_enc":    enc,
-				"api_key_masked": rec.APIKeyMasked,
-			}).Error; err != nil {
-				return err
-			}
+			updates["api_key_enc"] = enc
+			updates["api_key_masked"] = rec.APIKeyMasked
 		}
+		// Explicitly persist boolean/numeric fields so GORM default tags cannot overwrite explicit false or 0.
+		if err := tx.Model(&rec).Updates(updates).Error; err != nil {
+			return err
+		}
+		rec.Enabled = enabled
+		rec.Temperature = temp
+		rec.IsDefault = wantDefault
 		rec.HasKey = rec.APIKeyEnc != ""
 		created = rec
 		return nil

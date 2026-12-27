@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
@@ -51,7 +51,13 @@ function ProtectedRoute({
 
 function SessionHydrator() {
   const { token, setUser, logout, themeConfig, setThemeConfig } = useAuthStore()
+  const prevTokenRef = useRef<string | null>(token)
+
   useEffect(() => {
+    if (prevTokenRef.current !== token) {
+      prevTokenRef.current = token
+      queryClient.clear()
+    }
     if (!token) return
     api
       .me()

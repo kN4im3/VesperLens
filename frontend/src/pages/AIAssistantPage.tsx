@@ -248,8 +248,9 @@ export function AIAssistantPage() {
   )
 
   const { data: conversations = [] } = useQuery({
-    queryKey: ['ai-conversations'],
+    queryKey: ['ai-conversations', user?.id],
     queryFn: api.listAIConversations,
+    enabled: Boolean(user?.id),
   })
 
   const [selectedLLMId, setSelectedLLMId] = useState<number | undefined>(undefined)
@@ -260,6 +261,19 @@ export function AIAssistantPage() {
   const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false)
   const [detailAsset, setDetailAsset] = useState<Asset | null>(null)
   const endRef = useRef<HTMLDivElement | null>(null)
+  const sessionNonceRef = useRef(0)
+  const activeConvIdRef = useRef<number | null>(null)
+  const currentUserIdRef = useRef<number | undefined>(user?.id)
+  currentUserIdRef.current = user?.id
+
+  // Reset visible chat state when authenticated user changes
+  useEffect(() => {
+    sessionNonceRef.current += 1
+    activeConvIdRef.current = null
+    setActiveConvId(null)
+    setMessages([])
+    setInput('')
+  }, [user?.id])
 
   // Pick default enabled LLM once loaded
   useEffect(() => {
@@ -288,8 +302,11 @@ export function AIAssistantPage() {
   }, [messages.length])
 
   const loadConversation = async (id: number) => {
+    const reqNonce = ++sessionNonceRef.current
     try {
       const detail = await api.getAIConversation(id)
+      if (sessionNonceRef.current !== reqNonce) return
+      activeConvIdRef.current = detail.conversation.id
       setActiveConvId(detail.conversation.id)
       setMessages(detail.messages || [])
       if (detail.conversation.mode === 'syntax' || detail.conversation.mode === 'agent') {
@@ -303,11 +320,15 @@ export function AIAssistantPage() {
       }
       setHistoryDrawerOpen(false)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '加载对话失败')
+      if (sessionNonceRef.current === reqNonce) {
+        toast.error(err instanceof Error ? err.message : '加载对话失败')
+      }
     }
   }
 
   const handleNewChat = () => {
+    sessionNonceRef.current += 1
+    activeConvIdRef.current = null
     setActiveConvId(null)
     setMessages([])
     setHistoryDrawerOpen(false)
@@ -316,10 +337,10 @@ export function AIAssistantPage() {
   const deleteConvMutation = useMutation({
     mutationFn: (id: number) => api.deleteAIConversation(id),
     onSuccess: (_, id) => {
-      if (activeConvId === id) {
+      if (activeConvIdRef.current === id) {
         handleNewChat()
       }
-      qc.invalidateQueries({ queryKey: ['ai-conversations'] })
+      qc.invalidateQueries({ queryKey: ['ai-conversations', user?.id] })
       toast.success('已删除对话')
     },
     onError: (err) => {
@@ -328,24 +349,43 @@ export function AIAssistantPage() {
   })
 
   const chatMutation = useMutation({
-    mutationFn: async (text: string) => {
+    mutationFn: async (vars: {
+      text: string
+      originConvId: number | null
+      originNonce: number
+      originUserId?: number
+    }) => {
       const provs = selectedProviders.length > 0 ? selectedProviders : enabledIds
       return api.aiChat({
-        conversation_id: activeConvId || undefined,
+        conversation_id: vars.originConvId || undefined,
         llm_provider_id: selectedLLMId,
         mode,
-        message: text,
+        message: vars.text,
         providers: provs.length > 0 ? provs : undefined,
       })
     },
-    onSuccess: (resp) => {
-      setActiveConvId(resp.conversation.id)
-      setMessages((prev) => [...prev, resp.user_message, resp.assistant_message])
-      setInput('')
-      qc.invalidateQueries({ queryKey: ['ai-conversations'] })
+    onSuccess: (resp, vars) => {
+      const sameUser = currentUserIdRef.current === vars.originUserId
+      if (sameUser && vars.originUserId) {
+        qc.invalidateQueries({ queryKey: ['ai-conversations', vars.originUserId] })
+      }
+      if (
+        sameUser &&
+        sessionNonceRef.current === vars.originNonce &&
+        activeConvIdRef.current === vars.originConvId
+      ) {
+        activeConvIdRef.current = resp.conversation.id
+        setActiveConvId(resp.conversation.id)
+        setMessages((prev) => [...prev, resp.user_message, resp.assistant_message])
+        setInput('')
+      } else if (sameUser) {
+        toast.info('原对话回复已生成，可在左侧历史记录中查看')
+      }
     },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : 'AI 回复失败')
+    onError: (err, vars) => {
+      if (currentUserIdRef.current === vars.originUserId) {
+        toast.error(err instanceof Error ? err.message : 'AI 回复失败')
+      }
     },
   })
 
@@ -356,7 +396,12 @@ export function AIAssistantPage() {
       toast.error('尚未配置可用的大模型，请先前往「大模型配置」启用')
       return
     }
-    chatMutation.mutate(text)
+    chatMutation.mutate({
+      text,
+      originConvId: activeConvIdRef.current,
+      originNonce: sessionNonceRef.current,
+      originUserId: currentUserIdRef.current,
+    })
   }
 
   const openInSearchPage = (msg: AIMessage) => {
