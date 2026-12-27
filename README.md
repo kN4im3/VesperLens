@@ -38,9 +38,24 @@
 ![概览大盘](./docs/screenshots/dashboard.png)
 
 ### 资产测绘工作台
-支持统一搜索引擎式语法、多引擎并发聚合去重、精确分页、维度统计、详情抽屉以及 Excel / CSV / JSON / `IP:Port` / URLs 导出。
+支持统一搜索引擎式语法、多引擎并发聚合去重、精确分页、维度统计、详情抽屉、全量异步导出及一键「AI 帮我查」。
 
-![测绘工作台](./docs/screenshots/search.png)
+![资产测绘工作台](./docs/screenshots/search.png)
+
+### AI 助手
+支持「直接帮我查」（Cache-First 工具调用、trace 面板、内嵌资产预览）与「仅生成语法」（0 积分）双模式，并可一键跳转「资产测绘」。
+
+![AI 助手](./docs/screenshots/ai-assistant.png)
+
+### 大模型配置
+内置 12 家主流厂商模板（OpenAI、DeepSeek、通义千问、智谱 GLM、Kimi、豆包、Gemini、Claude 原生、Ollama 等），AES-256-GCM 加密存储并支持连通性测试。
+
+![大模型配置](./docs/screenshots/llm-providers.png)
+
+### 企业情报与双向股权图谱
+支持企业清单管理、ENScan / Excel 批量导入及交互式双向股权关系图谱（向上控股 / 向下子公司 / 分支机构穿透）。
+
+![企业情报与双向股权图谱](./docs/screenshots/enterprises.png)
 
 ### 测绘引擎与多 Key 轮询池
 每个测绘引擎支持配置多个 API Key 自动轮询和故障转移（后端 **AES-256-GCM** 加密存储），提供一键连通性测试与积分查询。
