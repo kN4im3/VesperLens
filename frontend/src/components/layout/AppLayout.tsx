@@ -32,6 +32,8 @@ import {
   Building2,
   Globe,
   Network,
+  Bot,
+  BrainCircuit,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
@@ -53,6 +55,7 @@ import {
 
 const ROUTE_BREADCRUMBS: Record<string, { group?: string; label: string }> = {
   '/': { group: '核心测绘', label: '资产测绘' },
+  '/ai': { group: '核心测绘', label: 'AI 助手' },
   '/dashboard': { group: '核心测绘', label: '概览大盘' },
   '/batch': { group: '核心测绘', label: '批量测绘' },
   '/enterprises': { group: '企业情报', label: '企业清单与股权' },
@@ -64,6 +67,7 @@ const ROUTE_BREADCRUMBS: Record<string, { group?: string; label: string }> = {
   '/history': { group: '效率工具', label: '导出与历史' },
   '/credits': { group: '效率工具', label: '积分明细' },
   '/providers': { group: '平台管理', label: '测绘引擎' },
+  '/llm': { group: '平台管理', label: '大模型配置' },
   '/users': { group: '平台管理', label: '用户与权限' },
   '/settings': { group: '平台管理', label: '系统设置' },
 }
@@ -84,6 +88,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/dashboard', label: '概览大盘', icon: LayoutDashboard, roles: ['admin', 'analyst', 'viewer'] },
       { to: '/', label: '资产测绘', icon: Search, roles: ['admin', 'analyst', 'viewer'] },
+      { to: '/ai', label: 'AI 助手', icon: Bot, roles: ['admin', 'analyst', 'viewer'] },
       { to: '/batch', label: '批量测绘', icon: ListChecks, roles: ['admin', 'analyst'] },
     ],
   },
@@ -114,6 +119,7 @@ const NAV_GROUPS: NavGroup[] = [
     title: '平台管理',
     items: [
       { to: '/providers', label: '测绘引擎', icon: Cpu, roles: ['admin', 'analyst', 'viewer'] },
+      { to: '/llm', label: '大模型配置', icon: BrainCircuit, roles: ['admin', 'analyst', 'viewer'] },
       { to: '/users', label: '用户与权限', icon: Users, roles: ['admin'] },
       { to: '/settings', label: '系统设置', icon: Settings, roles: ['admin', 'analyst', 'viewer'] },
     ],

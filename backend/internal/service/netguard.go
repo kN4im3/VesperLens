@@ -46,6 +46,12 @@ func AllowPrivateWebhooks() bool {
 	return v == "true" || v == "1"
 }
 
+// AllowPrivateLLM reports whether internal/private LLM endpoints (e.g., Ollama/vLLM on localhost or LAN) are explicitly allowed.
+func AllowPrivateLLM() bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv("CYBERLENS_ALLOW_PRIVATE_LLM")))
+	return v == "true" || v == "1"
+}
+
 // ValidateExternalURL validates that rawURL is an http(s) URL and, unless allowPrivate is true, rejects local/private hosts.
 func ValidateExternalURL(rawURL string, allowPrivate bool) (*url.URL, error) {
 	trimmed := strings.TrimSpace(rawURL)

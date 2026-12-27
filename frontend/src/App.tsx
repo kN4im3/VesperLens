@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
@@ -18,6 +18,8 @@ import { EnterprisesPage } from '@/pages/EnterprisesPage'
 import { ICPPage } from '@/pages/ICPPage'
 import { EnterpriseAggregatePage } from '@/pages/EnterpriseAggregatePage'
 import { ProvidersPage } from '@/pages/ProvidersPage'
+import { LLMProvidersPage } from '@/pages/LLMProvidersPage'
+import { AIAssistantPage } from '@/pages/AIAssistantPage'
 import { UsersPage } from '@/pages/UsersPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 
@@ -49,7 +51,13 @@ function ProtectedRoute({
 
 function SessionHydrator() {
   const { token, setUser, logout, themeConfig, setThemeConfig } = useAuthStore()
+  const prevTokenRef = useRef<string | null>(token)
+
   useEffect(() => {
+    if (prevTokenRef.current !== token) {
+      prevTokenRef.current = token
+      queryClient.clear()
+    }
     if (!token) return
     api
       .me()
@@ -86,6 +94,7 @@ export default function App() {
             }
           >
             <Route index element={<SearchPage />} />
+            <Route path="ai" element={<AIAssistantPage />} />
             <Route path="dashboard" element={<DashboardPage />} />
             <Route path="batch" element={<BatchSearchPage />} />
             <Route path="projects" element={<ProjectsPage />} />
@@ -97,6 +106,7 @@ export default function App() {
             <Route path="icp" element={<ICPPage />} />
             <Route path="enterprise-agg" element={<EnterpriseAggregatePage />} />
             <Route path="providers" element={<ProvidersPage />} />
+            <Route path="llm" element={<LLMProvidersPage />} />
             <Route
               path="users"
               element={

@@ -764,6 +764,21 @@ export function SearchPage() {
                 </Button>
 
                 <Button
+                  type="button"
+                  variant="outline"
+                  className="h-10 shrink-0 gap-1.5 px-3 text-xs"
+                  onClick={() =>
+                    navigate('/ai', {
+                      state: searchText.trim() ? { prompt: searchText.trim() } : undefined,
+                    })
+                  }
+                  title="打开 AI 助手帮我查或生成语法"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-primary" />
+                  <span className="hidden sm:inline">AI 帮我查</span>
+                </Button>
+
+                <Button
                   type="submit"
                   disabled={searchMutation.isPending || enabledIds.length === 0}
                   className="h-10 min-w-[112px] shrink-0 px-4 text-xs sm:text-sm"

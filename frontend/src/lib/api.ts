@@ -1,5 +1,9 @@
 import { useAuthStore } from '@/store/authStore'
 import type {
+  AIChatRequest,
+  AIChatResponse,
+  AIConversation,
+  AIConversationDetail,
   Asset,
   AuditLog,
   BatchSearchResponse,
@@ -20,6 +24,10 @@ import type {
   ICPLookupResponse,
   ICPRecord,
   ICPRecordsPage,
+  LLMProvider,
+  LLMProviderInput,
+  LLMTestResult,
+  LLMVendorPreset,
   MonitorAlert,
   MonitorTask,
   NotificationChannel,
@@ -519,4 +527,35 @@ export const api = {
     if (source && source !== 'all') qs.set('source', source)
     return downloadFile(`/icp/export?${qs.toString()}`, `cyberlens-icp.${format}`)
   },
+
+  // LLM Providers
+  listLLMVendors: () => request<LLMVendorPreset[]>('/llm/vendors'),
+  listLLMProviders: () => request<LLMProvider[]>('/llm/providers'),
+  createLLMProvider: (payload: LLMProviderInput) =>
+    request<LLMProvider>('/llm/providers', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateLLMProvider: (id: number, payload: LLMProviderInput) =>
+    request<LLMProvider>(`/llm/providers/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteLLMProvider: (id: number) =>
+    request<{ deleted: boolean }>(`/llm/providers/${id}`, { method: 'DELETE' }),
+  setDefaultLLMProvider: (id: number) =>
+    request<LLMProvider>(`/llm/providers/${id}/default`, { method: 'POST' }),
+  testLLMProvider: (id: number) =>
+    request<LLMTestResult>(`/llm/providers/${id}/test`, { method: 'POST' }),
+
+  // AI Assistant
+  listAIConversations: () => request<AIConversation[]>('/ai/conversations'),
+  getAIConversation: (id: number) => request<AIConversationDetail>(`/ai/conversations/${id}`),
+  deleteAIConversation: (id: number) =>
+    request<{ deleted: boolean }>(`/ai/conversations/${id}`, { method: 'DELETE' }),
+  aiChat: (payload: AIChatRequest) =>
+    request<AIChatResponse>('/ai/chat', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 }

@@ -36,6 +36,8 @@ func NewRouter(ctx context.Context, cfg *config.Config, db *gorm.DB) *gin.Engine
 	exportTaskSvc := service.NewExportTaskService(ctx, db, cfg, registry, providerSvc, searchSvc)
 	monitorSvc := service.NewMonitorService(db, registry, providerSvc, creditSvc)
 	enterpriseSvc := service.NewEnterpriseService(db, registry, providerSvc, searchSvc)
+	llmSvc := service.NewLLMService(db, cfg, providerSvc)
+	aiSvc := service.NewAIService(db, llmSvc, searchSvc, providerSvc, creditSvc, enterpriseSvc, registry)
 
 	// Start background asset change monitor scheduler & expired cache cleanup bound to server lifecycle context
 	monitorSvc.StartScheduler(ctx)
@@ -52,6 +54,7 @@ func NewRouter(ctx context.Context, cfg *config.Config, db *gorm.DB) *gin.Engine
 	toolboxH := NewToolboxHandler(db, providerSvc)
 	creditH := NewCreditHandler(creditSvc)
 	enterpriseH := NewEnterpriseHandler(enterpriseSvc, authSvc)
+	aiH := NewAIHandler(llmSvc, aiSvc, authSvc)
 
 	v1 := r.Group("/api/v1")
 	{
@@ -81,6 +84,14 @@ func NewRouter(ctx context.Context, cfg *config.Config, db *gorm.DB) *gin.Engine
 		// Providers read & quota check
 		authed.GET("/providers", providerH.List)
 		authed.GET("/providers/quotas", providerH.Quotas)
+
+		// LLM read & AI Assistant
+		authed.GET("/llm/vendors", aiH.ListLLMVendors)
+		authed.GET("/llm/providers", aiH.ListLLMProviders)
+		authed.GET("/ai/conversations", aiH.ListConversations)
+		authed.GET("/ai/conversations/:id", aiH.GetConversation)
+		authed.DELETE("/ai/conversations/:id", aiH.DeleteConversation)
+		authed.POST("/ai/chat", aiH.Chat)
 
 		// Cyberspace mapping search workspace
 		authed.GET("/search/presets", searchH.Presets)
@@ -156,6 +167,12 @@ func NewRouter(ctx context.Context, cfg *config.Config, db *gorm.DB) *gin.Engine
 		{
 			admin.PUT("/providers/:name", providerH.Update)
 			admin.POST("/providers/:name/test", providerH.TestConnection)
+
+			admin.POST("/llm/providers", aiH.CreateLLMProvider)
+			admin.PUT("/llm/providers/:id", aiH.UpdateLLMProvider)
+			admin.DELETE("/llm/providers/:id", aiH.DeleteLLMProvider)
+			admin.POST("/llm/providers/:id/default", aiH.SetDefaultLLMProvider)
+			admin.POST("/llm/providers/:id/test", aiH.TestLLMProvider)
 
 			admin.GET("/users", userH.List)
 			admin.POST("/users", userH.Create)
