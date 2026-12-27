@@ -1,12 +1,32 @@
 # CyberLens（网瞳）
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![Go 1.25+](https://img.shields.io/badge/Go-1.25+-00ADD8?logo=go&logoColor=white)](./backend/go.mod)
+[![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](./frontend/package.json)
+[![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)](./docker-compose.yml)
+[![Docker Ready](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white)](./Dockerfile)
 
 多源网络空间测绘聚合查询与资产运营平台，基于 **Go 1.25 (Gin + GORM + PostgreSQL 16)** 与 **React 19 + TypeScript + Vite 6 + Tailwind CSS v4 + shadcn/ui** 构建。
 
-统一对接 **360 Quake (API v3)**、**ZoomEye (API v2)** 与 **FOFA (API v1)**，并内置 **AI 助手与多厂商大模型配置**、**企业情报（股权图谱 + ICP 备案 + 资产聚合）**、**Cache-First 缓存防误耗**、**积分明细**、**批量测绘与异步导出**、**项目资产台账**及**定时监控告警**。
+统一对接 **360 Quake (API v3)**、**ZoomEye (API v2)** 与 **FOFA (API v1)**，并内置 **AI 助手与多厂商大模型配置**、**企业情报（ENScan 导入 + 双向股权图谱 + ICP 备案 + 资产聚合）**、**Cache-First 缓存防误耗**、**积分明细**、**批量测绘与异步导出**、**项目资产台账**及**定时监控告警**。
 
 > **合法授权声明**：本项目仅用于经明确授权的安全评估、资产暴露面管理与防御研究。严禁未授权扫描或测绘任何第三方目标。详见 [SECURITY.md](./SECURITY.md)。
+
+---
+
+## 目录
+
+- [界面预览](#界面预览)
+- [核心功能](#核心功能)
+- [5 分钟快速上手](#5-分钟快速上手)
+- [角色权限矩阵（RBAC）](#角色权限矩阵rbac)
+- [目录结构](#目录结构)
+- [多模式部署指南](#多模式部署指南)
+- [环境变量说明](#环境变量说明)
+- [日常运维](#日常运维)
+- [安全与合规](#安全与合规)
+- [参与贡献](#参与贡献)
+- [开源许可](#开源许可)
 
 ---
 
@@ -43,27 +63,54 @@
 
 ## 核心功能
 
-- **多引擎资产测绘（统一语法 & 精确分页）**：
-  - 支持 **360 Quake v3**、**ZoomEye v2**、**FOFA v1**，按账号权限动态兼容可用字段
+- **多引擎资产测绘（统一语法 & 精确分页）**
+  - 统一对接 **360 Quake API v3**、**ZoomEye API v2** 与 **FOFA API v1**，按账号权限动态兼容可用字段
   - 统一搜索框自动解析结构化条件并跨引擎翻译、交错去重合并与精确分页
-  - 支持多 Key 轮询池、健康度冷却与自动故障转移
-- **AI 助手 & 多厂商大模型配置**：
-  - **「直接帮我查」模式**：自动调用资产测绘（Cache-First，单次上限 20 条）、企业情报、ICP 备案与平台状态工具，严格遵循当前用户 RBAC 与日限额
-  - **「仅生成语法」模式**：0 积分调用语法翻译工具，生成三引擎语句并支持一键跳转「资产测绘」
-  - 内置 12 家主流厂商模板：**OpenAI、DeepSeek、通义千问 (DashScope)、智谱 GLM、Kimi / Moonshot、火山引擎豆包 (Ark)、Google Gemini、Anthropic Claude（原生 `/v1/messages`）、OpenRouter、硅基流动、Ollama 本地模型、自定义 OpenAI 兼容 / vLLM / OneAPI**
-  - API Key 经 **AES-256-GCM + AAD** 加密存储，禁止跨站重定向防凭据泄露，内网模型通过 `CYBERLENS_ALLOW_PRIVATE_LLM=true` 按需开启
-- **企业情报 & ICP 备案**：
-  - 企业清单管理、Excel/ENScan 批量导入（含上级单位自动推断）
-  - **双向交互式股权关系图谱**（向上控股 / 向下子公司 / 双向）与详情抽屉
-  - ICP 备案管理、多源测绘反查与按企业树聚合并导出资产
-- **积分明细 & 缓存风控**：
+  - 自动隐藏未启用引擎并给出提示；支持多 Key 轮询池、健康度冷却与自动故障转移
+- **AI 助手 & 多厂商大模型配置**
+  - **「直接帮我查」模式（`agent`）**：最多 4 轮工具调用，自动调用资产测绘（强制 Cache-First、单次上限 20 条）、语法翻译、企业情报、ICP 备案与平台状态工具，严格遵循调用者 RBAC 与每日查询限额；不支持原生 tool calling 的模型自动降级
+  - **「仅生成语法」模式（`syntax`）**：仅调用语法翻译工具，严格 **0 积分**，生成三引擎语法并支持一键跳转「资产测绘」
+  - 内置 12 家主流厂商模板：**OpenAI、DeepSeek、通义千问 DashScope、智谱 GLM、Kimi / Moonshot、火山引擎豆包 Ark、Google Gemini、Anthropic Claude（原生 `/v1/messages`）、OpenRouter、硅基流动 SiliconFlow、Ollama 本地模型、自定义 OpenAI 兼容 / vLLM / OneAPI**
+  - API Key 经 **AES-256-GCM + AAD** 加密存储，禁止跨站重定向防凭据泄露；内网/本地模型需显式开启 `CYBERLENS_ALLOW_PRIVATE_LLM=true`
+  - 前端提供历史会话侧栏（按登录用户隔离缓存、防止并发串台）、工具调用 trace 折叠面板、安全 JSX Markdown 渲染、资产预览表及详情抽屉
+- **企业情报 & ICP 备案**
+  - 企业清单管理，支持 Excel / ENScan 多表批量导入并自动推断上级单位、清洗数据来源列
+  - **双向交互式股权关系图谱**（向上控股 / 向下子公司 / 双向）与企业详情抽屉
+  - ICP 备案管理、多源测绘反查与按企业树聚合并导出资产报表
+- **积分明细 & 缓存风控**
   - **Cache-First 本地 PostgreSQL 缓存**，相同查询在 TTL 内不重复扣费
-  - 独立「积分明细」视图统计消耗与缓存节省额度，支持按用户限制每日实时查询次数
-- **批量测绘、资产台账、监控告警与工具箱**：
-  - 单批最多 200 个目标分片测绘、后台异步生成 XLSX/CSV/JSON 导出任务
-  - 项目资产台账状态流转与导出
-  - 定时资产变更监控，支持 **飞书 / 钉钉 / 企业微信 / 通用 Webhook**
-  - Favicon MMH3 / MD5 计算与证书序列号转换工具箱
+  - 独立「积分明细」视图统计各引擎/场景消耗与缓存节省额度，支持按用户限制每日实时查询次数
+- **批量测绘、资产台账、监控告警与工具箱**
+  - 单批最多 200 个目标分片测绘，支持后台异步生成 XLSX / CSV / JSON 导出任务
+  - 项目资产台账支持状态流转、标签备注与导出
+  - 定时资产变更监控，自动比对基线并推送至 **飞书 / 钉钉 / 企业微信 / 通用 Webhook**
+  - 内置 Favicon MMH3 / MD5 计算与 SSL 证书序列号转换工具箱
+
+---
+
+## 5 分钟快速上手
+
+1. **克隆仓库并准备环境变量**：
+   ```bash
+   git clone https://github.com/kN4im3/cyberlens.git
+   cd cyberlens
+   cp .env.example .env
+   # 编辑 .env，务必修改 CYBERLENS_DB_PASSWORD 和 CYBERLENS_ADMIN_PASS
+   ```
+2. **启动服务**（默认纯 Docker 模式，不占用宿主机 80/443）：
+   ```bash
+   docker compose up -d --build
+   ```
+   如需容器内置 Caddy 自动 HTTPS 或配合宿主机 Caddy / Nginx 使用，请直接跳转 [多模式部署指南](#多模式部署指南)。
+3. **登录并修改初始密码**：
+   访问 `http://127.0.0.1:8088`（或你的反代域名），使用 `.env` 中的管理员账号登录，在右上角菜单及时修改密码。
+4. **配置测绘引擎 API Key**：
+   进入 **「平台管理 → 测绘引擎」**，填入 360 Quake / ZoomEye / FOFA 的 API Key（支持多行 Key 轮询池）并启用，点击测试连通性确认额度正常。
+5. **（可选）配置大模型并启用 AI 助手**：
+   进入 **「平台管理 → 大模型配置」**，点击厂商模板快速添加并启用任意模型，测试连通性后即可在 **「核心测绘 → AI 助手」** 中使用。
+
+> **接入本地 Ollama / 内网 vLLM 提示**：
+> 在 `.env` 中设置 `CYBERLENS_ALLOW_PRIVATE_LLM=true` 后重启容器。若 CyberLens 运行在 Docker 容器内而 Ollama 运行在宿主机上，Base URL 建议使用 `http://host.docker.internal:11434/v1`（Linux 可同时在 `docker-compose.yml` 的 `cyberlens` 服务下配置 `extra_hosts: ["host.docker.internal:host-gateway"]`）。
 
 ---
 
@@ -97,7 +144,7 @@ cyberlens/
 │   ├── caddy/              # Docker 内置 Caddy 配置（Auto HTTPS / Cloudflare Origin CA）
 │   ├── host/               # 宿主机（物理机）Caddy / Nginx 反向代理模板
 │   └── systemd/            # Linux systemd 二进制托管模板
-├── docs/screenshots/       # 运行截图
+├── docs/screenshots/       # README 运行截图
 ├── .env.example            # 环境变量完整模板
 ├── docker-compose.yml      # 默认无 Caddy；通过 --profile caddy 启用内置 Caddy
 ├── Dockerfile              # 多阶段构建（Go + 前端一体化镜像）
@@ -118,25 +165,12 @@ CyberLens 支持 **4 种部署模式**，无论服务器是否已安装宿主机
 | **模式 A：纯 Docker** | 内网使用、快速体验或前置外部负载均衡 | 否 | `docker compose up -d --build` |
 | **模式 B：Docker 内置 Caddy** | 单项目服务器、希望容器一键托管 HTTPS | 否（容器内置） | `docker compose --profile caddy up -d --build` |
 | **模式 C：宿主机 Caddy / Nginx** | 单台物理机托管多个 Docker 项目、共享 80/443 与泛域名证书 | 是 | `docker compose up -d --build` + 宿主机反代模板 |
-| **模式 D：源码 / 二进制 + systemd** | 无 Docker 环境或轻量级 Linux 服务器 | 可选 | `make build-all` + `deploy/systemd/cyberlens.service.example` |
-
-### 准备环境变量
-
-所有 Docker 模式均从 `.env.example` 开始：
-
-```bash
-git clone https://github.com/kN4im3/cyberlens.git
-cd cyberlens
-cp .env.example .env
-# 请务必修改 .env 中的 CYBERLENS_DB_PASSWORD 和 CYBERLENS_ADMIN_PASS
-```
-
----
+| **模式 D：源码 / 二进制 + systemd** | 无 Docker 环境或轻量级 Linux 服务器 | 可选 | `make build-all` + [cyberlens.service.example](./deploy/systemd/cyberlens.service.example) |
 
 ### 模式 A：纯 Docker Compose（不启用 Caddy）
 
-- 若仅本机访问（或配合外部网关）：保持 `CYBERLENS_BIND_HOST=127.0.0.1`
-- 若直接通过 `http://服务器IP:8088` 访问：在 `.env` 设置 `CYBERLENS_BIND_HOST=0.0.0.0` 并更新 `CYBERLENS_CORS_ORIGINS=http://你的服务器IP:8088`
+- 仅本机访问（或配合外部网关）：保持 `.env` 中 `CYBERLENS_BIND_HOST=127.0.0.1`
+- 直接通过 `http://服务器IP:8088` 访问：将 `CYBERLENS_BIND_HOST` 设为 `0.0.0.0`，并同步更新 `CYBERLENS_CORS_ORIGINS=http://你的服务器IP:8088`
 
 ```bash
 docker compose up -d --build
@@ -144,13 +178,9 @@ docker compose up -d --build
 
 默认不启动 Caddy 容器，宿主机 `80/443` 端口保持空闲。
 
----
-
 ### 模式 B：Docker 内置 Caddy 一键 HTTPS（无需物理机安装 Caddy）
 
 #### B1. Let's Encrypt 自动证书
-
-在 `.env` 中配置：
 
 ```env
 CYBERLENS_DOMAIN=cyberlens.example.com
@@ -166,7 +196,7 @@ docker compose --profile caddy up -d --build
 
 #### B2. Cloudflare Origin CA 证书
 
-将 Cloudflare Origin CA 证书和私钥放到 `./certs/origin.pem` 与 `./certs/origin.key`（并 `chmod 600 ./certs/origin.key`），在 `.env` 中配置：
+将 Cloudflare Origin CA 证书和私钥放到 `./certs/origin.pem` 与 `./certs/origin.key`（执行 `chmod 600 ./certs/origin.key`），在 `.env` 中配置：
 
 ```env
 CYBERLENS_DOMAIN=cyberlens.example.com
@@ -181,8 +211,6 @@ Cloudflare 后台开启 **Proxied（橙色小云朵）** 且 **SSL/TLS 模式设
 docker compose --profile caddy up -d --build
 ```
 
----
-
 ### 模式 C：宿主机（物理机）Caddy / Nginx 反向代理（多项目通用）
 
 CyberLens 默认仅绑定 `127.0.0.1:8088`（PostgreSQL 绑定 `127.0.0.1:5433`），直接启动默认栈即可避免与宿主机 `80/443` 冲突：
@@ -192,18 +220,16 @@ CyberLens 默认仅绑定 `127.0.0.1:8088`（PostgreSQL 绑定 `127.0.0.1:5433`�
 docker compose up -d --build
 ```
 
-然后按宿主机已有组件选择其一：
+按宿主机已有组件选择其一：
 
-- **宿主机 Caddy**：参考 [deploy/host/Caddyfile.host.example](./deploy/host/Caddyfile.host.example) 追加站点块，并执行：
+- **宿主机 Caddy**：参考 [deploy/host/Caddyfile.host.example](./deploy/host/Caddyfile.host.example) 追加站点块，执行：
   ```bash
   sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
   ```
-- **宿主机 Nginx**：参考 [deploy/host/nginx.conf.example](./deploy/host/nginx.conf.example) 放置到 `sites-available` / `conf.d`，并执行：
+- **宿主机 Nginx**：参考 [deploy/host/nginx.conf.example](./deploy/host/nginx.conf.example) 放置到 `sites-available` / `conf.d`，执行：
   ```bash
   sudo nginx -t && sudo systemctl reload nginx
   ```
-
----
 
 ### 模式 D：源码 / 二进制 + systemd 部署
 
@@ -280,6 +306,20 @@ cd frontend && npm install && npm run dev
   # 同步更新 .env 中的 CYBERLENS_DB_PASSWORD 后执行：
   docker compose up -d
   ```
+
+---
+
+## 安全与合规
+
+- 所有外部 API Key、ICP Token 与大模型 API Key 均经 AES-256-GCM（带 AAD）加密存储；
+- 默认拒绝访问回环、私网与链路本地地址（SSRF 防护），LLM 接口禁止跨站重定向；
+- 漏洞上报流程与更多安全加固建议请参阅 [SECURITY.md](./SECURITY.md)。
+
+---
+
+## 参与贡献
+
+欢迎提交 Issue 与 Pull Request！本地开发环境搭建、测试命令及 PR 规范请参阅 [CONTRIBUTING.md](./CONTRIBUTING.md)。
 
 ---
 
