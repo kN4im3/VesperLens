@@ -67,6 +67,7 @@ const ROUTE_BREADCRUMBS: Record<string, { group?: string; label: string }> = {
   '/toolbox': { group: '效率工具', label: '测绘工具箱' },
   '/history': { group: '效率工具', label: '导出与历史' },
   '/credits': { group: '效率工具', label: '积分明细' },
+  '/api-tokens': { group: '效率工具', label: 'API Token' },
   '/providers': { group: '平台管理', label: '测绘引擎' },
   '/llm': { group: '平台管理', label: '大模型配置' },
   '/users': { group: '平台管理', label: '用户与权限' },
@@ -114,6 +115,7 @@ const NAV_GROUPS: NavGroup[] = [
       { to: '/toolbox', label: '测绘工具箱', icon: Wrench, roles: ['admin', 'analyst', 'viewer'] },
       { to: '/history', label: '导出与历史', icon: History, roles: ['admin', 'analyst', 'viewer'] },
       { to: '/credits', label: '积分明细', icon: Coins, roles: ['admin', 'analyst', 'viewer'] },
+      { to: '/api-tokens', label: 'API Token · MCP', icon: KeyRound, roles: ['admin', 'analyst', 'viewer'] },
     ],
   },
   {
