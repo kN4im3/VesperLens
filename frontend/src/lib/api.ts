@@ -68,21 +68,22 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers,
   })
 
+  // Parse first, then decide: reading the body is asynchronous, so the session may have been replaced
+  // (e.g. by a password change) between the response headers and the body arriving.
+  const json = (await res.json().catch(() => null)) as (ApiEnvelope<T> & { reason?: string }) | null
+
   // Everything below acts on the *session*, so it only applies if that session is still the one this
   // request was sent with. After a password change the server revokes the old token while background
   // requests may still be in flight; their late 401/403 responses must neither log out nor re-flag the
   // freshly issued replacement session.
-  const sessionUnchanged = useAuthStore.getState().token === token
-
-  if (res.status === 401 && sessionUnchanged) {
-    useAuthStore.getState().logout()
-  }
-
-  const json = (await res.json().catch(() => null)) as (ApiEnvelope<T> & { reason?: string }) | null
-  if (res.status === 403 && json?.reason === 'password_change_required' && sessionUnchanged) {
-    // The server flagged this account while a session was already open: show the forced-change screen.
-    const { user, setUser } = useAuthStore.getState()
-    if (user && !user.must_change_password) setUser({ ...user, must_change_password: true })
+  if (useAuthStore.getState().token === token) {
+    if (res.status === 401) {
+      useAuthStore.getState().logout()
+    } else if (res.status === 403 && json?.reason === 'password_change_required') {
+      // The server flagged this account while a session was already open: show the forced-change screen.
+      const { user, setUser } = useAuthStore.getState()
+      if (user && !user.must_change_password) setUser({ ...user, must_change_password: true })
+    }
   }
   if (!res.ok || !json || json.code !== 0) {
     throw new Error(json?.message || `请求失败 (HTTP ${res.status})`)
