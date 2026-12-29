@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -99,6 +101,11 @@ func buildEnvelope(data any, hints []string, listKeys ...string) ([]byte, error)
 		if !ok {
 			return capBytes(raw), nil
 		}
+		// A graph must stay self-consistent: trimming nodes and edges independently would leave edges that
+		// point at enterprises the model never receives.
+		if isGraph(m) && shrinkGraph(&env, m) {
+			continue
+		}
 		trimmed := false
 		for _, k := range listKeys {
 			if list, ok := m[k].([]any); ok && len(list) > 1 {
@@ -115,6 +122,73 @@ func buildEnvelope(data any, hints []string, listKeys ...string) ([]byte, error)
 			return capBytes(raw), nil
 		}
 	}
+}
+
+func isGraph(m map[string]any) bool {
+	_, hasNodes := m["nodes"].([]any)
+	_, hasEdges := m["edges"].([]any)
+	return hasNodes && hasEdges
+}
+
+func idString(v any) string {
+	switch t := v.(type) {
+	case json.Number:
+		return t.String()
+	case string:
+		return t
+	default:
+		return fmt.Sprint(t)
+	}
+}
+
+func absDepth(v any) float64 {
+	n, ok := v.(json.Number)
+	if !ok {
+		return 0
+	}
+	f, _ := n.Float64()
+	if f < 0 {
+		return -f
+	}
+	return f
+}
+
+// shrinkGraph keeps the half of the nodes closest to the root (the root itself has depth 0 and always
+// survives) and only the edges whose two endpoints both survive. It reports whether it removed anything.
+func shrinkGraph(env *envelope, m map[string]any) bool {
+	nodes := m["nodes"].([]any)
+	edges := m["edges"].([]any)
+	if len(nodes) <= 1 {
+		return false
+	}
+	sorted := append([]any(nil), nodes...)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		ni, _ := sorted[i].(map[string]any)
+		nj, _ := sorted[j].(map[string]any)
+		return absDepth(ni["depth"]) < absDepth(nj["depth"])
+	})
+	keep := len(sorted) / 2
+	sorted = sorted[:keep]
+	kept := make(map[string]bool, keep)
+	for _, n := range sorted {
+		if nm, ok := n.(map[string]any); ok {
+			kept[idString(nm["id"])] = true
+		}
+	}
+	keptEdges := make([]any, 0, len(edges))
+	for _, e := range edges {
+		em, ok := e.(map[string]any)
+		if ok && kept[idString(em["parent_id"])] && kept[idString(em["child_id"])] {
+			keptEdges = append(keptEdges, e)
+		}
+	}
+	env.OmittedItems += (len(nodes) - len(sorted)) + (len(edges) - len(keptEdges))
+	m["nodes"], m["edges"] = sorted, keptEdges
+	if !env.Truncated {
+		env.Hints = append(env.Hints, "图谱过大已截断：只保留离根企业最近的节点，以及两端都保留的关系；如需更多请减小 depth、提高 min_ratio 或限定 direction。")
+	}
+	env.Truncated = true
+	return true
 }
 
 // capBytes is the last resort for a result that is large but not a list we know how to trim. The

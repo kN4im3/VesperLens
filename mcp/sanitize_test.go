@@ -111,3 +111,51 @@ func TestEnvelopeStaysValidJSONWhenNothingCanBeTrimmed(t *testing.T) {
 		t.Fatalf("bad last-resort result: len=%d truncated=%v", len(raw), m["truncated"])
 	}
 }
+
+func TestGraphTruncationKeepsRootAndNeverLeavesDanglingEdges(t *testing.T) {
+	// A long chain, shuffled so the order of the API response cannot be relied on: root (id 1, depth 0),
+	// each next enterprise one level deeper, edge i links i -> i+1.
+	const n = 900
+	nodes := make([]any, 0, n)
+	edges := make([]any, 0, n)
+	for i := n; i >= 1; i-- { // reverse order on purpose
+		nodes = append(nodes, map[string]any{"id": json.Number(fmt.Sprint(i)), "depth": json.Number(fmt.Sprint(i - 1)), "name": strings.Repeat("企", 60)})
+	}
+	for i := 1; i < n; i++ {
+		edges = append(edges, map[string]any{"id": json.Number(fmt.Sprint(i)), "parent_id": json.Number(fmt.Sprint(i)), "child_id": json.Number(fmt.Sprint(i + 1)), "holding_ratio": json.Number("51")})
+	}
+	raw, err := buildEnvelope(map[string]any{"root_id": json.Number("1"), "nodes": nodes, "edges": edges}, nil, "nodes", "edges")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) > maxOutputBytes {
+		t.Fatalf("over the cap: %d", len(raw))
+	}
+	m := decode(t, raw)
+	if m["truncated"] != true || m["omitted_items"] == nil {
+		t.Fatalf("truncation not reported: %v", m)
+	}
+	data := m["data"].(map[string]any)
+	have := map[float64]bool{}
+	for _, x := range data["nodes"].([]any) {
+		have[x.(map[string]any)["id"].(float64)] = true
+	}
+	if !have[1] {
+		t.Fatal("the root enterprise must always be kept")
+	}
+	if len(have) < 2 || len(data["edges"].([]any)) == 0 {
+		t.Fatalf("expected a useful partial graph, got %d nodes / %d edges", len(have), len(data["edges"].([]any)))
+	}
+	for _, e := range data["edges"].([]any) {
+		em := e.(map[string]any)
+		if !have[em["parent_id"].(float64)] || !have[em["child_id"].(float64)] {
+			t.Fatalf("dangling edge %v -> %v (an endpoint was omitted)", em["parent_id"], em["child_id"])
+		}
+	}
+	// The nodes that survive are the ones nearest the root.
+	for id := range have {
+		if id > float64(n)/2+1 {
+			t.Fatalf("kept node %v which is far from the root while nearer ones were dropped", id)
+		}
+	}
+}
