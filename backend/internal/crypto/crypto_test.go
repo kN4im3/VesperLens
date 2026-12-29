@@ -103,3 +103,16 @@ func TestEncryptDecryptWithAAD(t *testing.T) {
 		t.Fatal("expected decryption failure when AAD is omitted")
 	}
 }
+
+func TestIsKnownDefaultPassword(t *testing.T) {
+	for _, pw := range []string{"VesperLens@2026", "CyberLens@2026"} {
+		if !IsKnownDefaultPassword(pw) {
+			t.Errorf("%q must be recognised as a public default", pw)
+		}
+	}
+	for _, pw := range []string{"", "vesperlens@2026", "VesperLens@2027", "Totally-Unique-Pass-7"} {
+		if IsKnownDefaultPassword(pw) {
+			t.Errorf("%q must not be treated as a default", pw)
+		}
+	}
+}

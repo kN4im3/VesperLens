@@ -218,9 +218,14 @@ export function AppLayout() {
   const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setSavingPwd(true)
+    // Remember which session is changing the password: if it is gone by the time the response
+    // arrives (logout / another account), the new token must not be installed.
+    const requestedWith = useAuthStore.getState().token
     try {
-      await api.changePassword(oldPwd, newPwd)
-      toast.success('密码已修改')
+      const res = await api.changePassword(oldPwd, newPwd)
+      // The server revoked every older session; the returned token keeps this one signed in.
+      useAuthStore.getState().replaceSession(requestedWith, res.token)
+      toast.success('密码已修改，其他设备上的登录已失效')
       setPwdOpen(false)
       setOldPwd('')
       setNewPwd('')

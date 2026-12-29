@@ -9,6 +9,10 @@ export interface User {
   active: boolean
   daily_query_limit: number
   last_login_at?: string | null
+  /** Set while the account is temporarily locked after repeated failed logins. */
+  locked_until?: string | null
+  /** The user must choose a new password before anything else is usable. */
+  must_change_password?: boolean
   created_at: string
   updated_at: string
 }

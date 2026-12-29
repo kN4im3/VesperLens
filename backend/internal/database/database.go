@@ -92,6 +92,8 @@ func seedDefaults(db *gorm.DB, cfg *config.Config) error {
 			PasswordHash: hash,
 			Role:         model.RoleAdmin,
 			Active:       true,
+			// A publicly documented default password must be replaced on first login.
+			MustChangePassword: crypto.IsKnownDefaultPassword(cfg.DefaultAdminPass),
 		}
 		if err := db.Create(&admin).Error; err != nil {
 			return err
@@ -160,19 +162,20 @@ func seedDefaults(db *gorm.DB, cfg *config.Config) error {
 	return nil
 }
 
-// knownDefaultPasswords are the publicly documented initial admin passwords (current and legacy brand).
-var knownDefaultPasswords = []string{"VesperLens@2026", "CyberLens@2026"}
-
-// warnDefaultAdminPasswords logs a loud warning when any active admin still uses a publicly known default password.
+// warnDefaultAdminPasswords flags every active admin that still uses a publicly known default
+// password: a warning is logged and the account is forced to choose a new password at next login.
 func warnDefaultAdminPasswords(db *gorm.DB) {
 	var admins []model.User
 	if err := db.Where("role = ? AND active = ?", model.RoleAdmin, true).Find(&admins).Error; err != nil {
 		return
 	}
 	for _, a := range admins {
-		for _, pw := range knownDefaultPasswords {
+		for _, pw := range []string{"VesperLens@2026", "CyberLens@2026"} {
 			if crypto.CheckPassword(a.PasswordHash, pw) {
-				log.Printf("[VesperLens] WARNING: admin account %q still uses a publicly known default password — change it immediately (Settings → Users) before exposing this service.", a.Username)
+				if !a.MustChangePassword {
+					_ = db.Model(&model.User{}).Where("id = ?", a.ID).Update("must_change_password", true).Error
+				}
+				log.Printf("[VesperLens] WARNING: admin account %q still uses a publicly known default password — it must be changed at the next login.", a.Username)
 				break
 			}
 		}

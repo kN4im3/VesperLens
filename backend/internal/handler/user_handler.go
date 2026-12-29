@@ -87,6 +87,8 @@ func (h *UserHandler) Create(c *gin.Context) {
 		Role:            req.Role,
 		Active:          true,
 		DailyQueryLimit: req.DailyQueryLimit,
+		// The administrator knows this password, so the user must choose their own at first login.
+		MustChangePassword: true,
 	}
 	if err := h.db.Create(&user).Error; err != nil {
 		Fail(c, http.StatusInternalServerError, "创建用户失败")
@@ -104,6 +106,7 @@ type updateUserReq struct {
 	Role            *model.Role `json:"role"`
 	Active          *bool       `json:"active"`
 	DailyQueryLimit *int        `json:"daily_query_limit"`
+	Unlock          *bool       `json:"unlock"` // true clears a temporary login lockout
 }
 
 func (h *UserHandler) Update(c *gin.Context) {
@@ -136,27 +139,41 @@ func (h *UserHandler) Update(c *gin.Context) {
 		}
 	}
 
+	// Only touch the columns that were asked for: a whole-row Save would write back stale
+	// password_hash / token_version values if the user changed their password in the meantime.
+	updates := map[string]any{}
 	if req.DisplayName != nil {
-		target.DisplayName = strings.TrimSpace(*req.DisplayName)
+		updates["display_name"] = strings.TrimSpace(*req.DisplayName)
 	}
 	if req.Email != nil {
-		target.Email = strings.TrimSpace(*req.Email)
+		updates["email"] = strings.TrimSpace(*req.Email)
 	}
 	if req.Role != nil {
 		if !req.Role.IsValid() {
 			Fail(c, http.StatusBadRequest, "无效的角色")
 			return
 		}
-		target.Role = *req.Role
+		updates["role"] = *req.Role
 	}
 	if req.Active != nil {
-		target.Active = *req.Active
+		updates["active"] = *req.Active
 	}
 	if req.DailyQueryLimit != nil && *req.DailyQueryLimit >= 0 {
-		target.DailyQueryLimit = *req.DailyQueryLimit
+		updates["daily_query_limit"] = *req.DailyQueryLimit
 	}
-
-	if err := h.db.Save(&target).Error; err != nil {
+	if len(updates) > 0 {
+		if err := h.db.Model(&model.User{}).Where("id = ?", target.ID).Updates(updates).Error; err != nil {
+			Fail(c, http.StatusInternalServerError, "更新用户失败")
+			return
+		}
+	}
+	if req.Unlock != nil && *req.Unlock {
+		if err := h.authSvc.UnlockUser(target.ID); err != nil {
+			Fail(c, http.StatusInternalServerError, "解锁用户失败")
+			return
+		}
+	}
+	if err := h.db.First(&target, target.ID).Error; err != nil {
 		Fail(c, http.StatusInternalServerError, "更新用户失败")
 		return
 	}
@@ -189,17 +206,12 @@ func (h *UserHandler) ResetPassword(c *gin.Context) {
 		Fail(c, http.StatusNotFound, "用户不存在")
 		return
 	}
-	hash, err := crypto.HashPassword(req.NewPassword)
-	if err != nil {
-		Fail(c, http.StatusInternalServerError, "密码加密失败")
-		return
-	}
-	if err := h.db.Model(&target).Update("password_hash", hash).Error; err != nil {
+	if err := h.authSvc.SetPasswordByAdmin(target.ID, req.NewPassword); err != nil {
 		Fail(c, http.StatusInternalServerError, "重置密码失败")
 		return
 	}
 	actor := middleware.CurrentUser(c)
-	h.authSvc.RecordAudit(actor, "user.reset_password", target.Username, "管理员重置用户密码", c.ClientIP())
+	h.authSvc.RecordAudit(actor, "user.reset_password", target.Username, "管理员重置用户密码（已撤销该用户所有会话，下次登录须修改密码）", c.ClientIP())
 	OK(c, gin.H{"reset": true})
 }
 

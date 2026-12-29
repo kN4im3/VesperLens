@@ -5,6 +5,7 @@ import { Toaster } from 'sonner'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/store/authStore'
 import { AppLayout } from '@/components/layout/AppLayout'
+import { ForcePasswordChange } from '@/components/ForcePasswordChange'
 import { LoginPage } from '@/pages/LoginPage'
 import { DashboardPage } from '@/pages/DashboardPage'
 import { SearchPage } from '@/pages/SearchPage'
@@ -43,6 +44,9 @@ function ProtectedRoute({
   if (!token) {
     return <Navigate to="/login" replace />
   }
+  if (user?.must_change_password) {
+    return <ForcePasswordChange />
+  }
   if (adminOnly && user?.role !== 'admin') {
     return <Navigate to="/" replace />
   }
@@ -59,10 +63,16 @@ function SessionHydrator() {
       queryClient.clear()
     }
     if (!token) return
+    const requestedWith = token
     api
       .me()
-      .then(setUser)
-      .catch(() => logout())
+      .then((u) => {
+        // Ignore a slow response that belongs to a session that has since been replaced.
+        if (useAuthStore.getState().token === requestedWith) setUser(u)
+      })
+      .catch(() => {
+        if (useAuthStore.getState().token === requestedWith) logout()
+      })
   }, [token, setUser, logout])
 
   useEffect(() => {

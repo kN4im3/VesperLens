@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -35,7 +36,11 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		if runes := []rune(attempted); len(runes) > 64 {
 			attempted = string(runes[:64])
 		}
-		h.authSvc.RecordAudit(nil, "auth.login_failed", attempted, "用户登录失败", c.ClientIP())
+		action, detail := "auth.login_failed", "用户登录失败"
+		if errors.Is(err, service.ErrAccountLocked) {
+			action, detail = "auth.login_locked", "账号处于临时锁定期，登录被拒绝"
+		}
+		h.authSvc.RecordAudit(nil, action, attempted, detail, c.ClientIP())
 		Fail(c, http.StatusUnauthorized, err.Error())
 		return
 	}
@@ -63,10 +68,12 @@ func (h *AuthHandler) ChangePassword(c *gin.Context) {
 		return
 	}
 	user := middleware.CurrentUser(c)
-	if err := h.authSvc.ChangePassword(user.ID, req.OldPassword, req.NewPassword); err != nil {
+	token, err := h.authSvc.ChangePassword(user.ID, req.OldPassword, req.NewPassword)
+	if err != nil {
 		Fail(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	h.authSvc.RecordAudit(user, "auth.change_password", user.Username, "修改个人密码", c.ClientIP())
-	OK(c, gin.H{"updated": true})
+	h.authSvc.RecordAudit(user, "auth.change_password", user.Username, "修改个人密码（其他设备上的登录已失效）", c.ClientIP())
+	// Every previously issued token is now invalid; hand back a fresh one so this session continues.
+	OK(c, gin.H{"updated": true, "token": token})
 }
