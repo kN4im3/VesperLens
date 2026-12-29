@@ -152,7 +152,7 @@ Every user can create personal access tokens under **user menu → API Token** (
 
 - **Read/query endpoints only**: search, field & preset lookups, query translation, enterprise list/graph/assets, ICP records, export tasks, history, projects, credit summary. Account, token, user, settings, provider, LLM and AI-chat endpoints (and every write endpoint) are refused with `403`.
 - **Cache-only by default**: unless the token was created with *Allow live queries*, searches and exports are served from the local cache and never call an upstream engine (0 credits). An uncached query returns an empty result with an explanatory warning.
-- Tokens are stored as SHA-256 hashes, rate-limited per token (60 requests/minute), and revoked automatically when the account is disabled, deleted or has its password reset by an administrator. Creating a token requires re-entering your password. Administrators can list (never read) and revoke any token under the same page.
+- Tokens are stored as SHA-256 hashes, rate-limited per token (60 requests/minute), and revoked automatically when the account is disabled, deleted, has its password reset by an administrator, or when the user changes their own password. Creating a token requires re-entering your password (wrong guesses count towards the login lockout), and an IP that keeps presenting non-existent tokens is temporarily throttled. Administrators can list (never read) and revoke any token under the same page.
 
 ```bash
 curl -H "Authorization: Bearer $VESPERLENS_TOKEN" https://your-host/api/v1/search/presets

@@ -65,6 +65,7 @@ func (s *APITokenService) Create(userID uint, password, name string, expiresInDa
 		ExpiresAt: now.Add(time.Duration(expiresInDays) * 24 * time.Hour),
 	}
 
+	var denied error // a refused password must still commit its failure count, so it is not returned from the transaction
 	err = s.db.Transaction(func(tx *gorm.DB) error {
 		var user model.User
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&user, userID).Error; err != nil {
@@ -73,8 +74,15 @@ func (s *APITokenService) Create(userID uint, password, name string, expiresInDa
 		if !user.Active {
 			return errors.New("账号已被禁用")
 		}
-		if !crypto.CheckPassword(user.PasswordHash, password) {
-			return errors.New("密码不正确")
+		switch res, err := verifyPasswordCounted(tx, &user, password); {
+		case err != nil:
+			return err
+		case res == reauthLocked:
+			denied = ErrReauthLocked
+			return nil
+		case res == reauthWrong:
+			denied = errors.New("密码不正确")
+			return nil
 		}
 
 		// Housekeeping: drop long-dead tokens.
@@ -97,6 +105,9 @@ func (s *APITokenService) Create(userID uint, password, name string, expiresInDa
 	})
 	if err != nil {
 		return "", nil, err
+	}
+	if denied != nil {
+		return "", nil, denied
 	}
 	return plain, tok, nil
 }
@@ -152,7 +163,7 @@ func (s *APITokenService) Revoke(id uint, ownerID *uint) (*model.APIToken, error
 	return &tok, nil
 }
 
-// RevokeAllAPITokens invalidates every active token of a user (disable, delete, admin password reset).
+// RevokeAllAPITokens invalidates every active token of a user (disable, delete, admin password reset, own password change).
 func RevokeAllAPITokens(db *gorm.DB, userID uint) error {
 	return db.Model(&model.APIToken{}).
 		Where("user_id = ? AND revoked_at IS NULL", userID).

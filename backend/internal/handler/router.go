@@ -71,7 +71,10 @@ func NewRouter(ctx context.Context, cfg *config.Config, db *gorm.DB) *gin.Engine
 	}
 
 	authed := v1.Group("")
-	authed.Use(middleware.AuthRequired(cfg.JWTSecret, db))
+	// Blind guessing of API tokens is capped per client IP (tokens are 256-bit random, so this is defence in depth and
+	// a bound on the database lookups guessing can cause).
+	tokenFailures := middleware.NewFailureLimiter(ctx, 30, time.Minute, 50000)
+	authed.Use(middleware.AuthRequired(cfg.JWTSecret, db, middleware.WithAPITokenFailureLimiter(tokenFailures)))
 	// Personal access tokens get their own per-token budget (requests per minute) on top of the route allowlist.
 	authed.Use(middleware.NewAPITokenRateLimiter(ctx, 60, time.Minute))
 	{

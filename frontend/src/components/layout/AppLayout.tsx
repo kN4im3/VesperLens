@@ -228,7 +228,7 @@ export function AppLayout() {
       const res = await api.changePassword(oldPwd, newPwd)
       // The server revoked every older session; the returned token keeps this one signed in.
       useAuthStore.getState().replaceSession(requestedWith, res.token)
-      toast.success('密码已修改，其他设备上的登录已失效')
+      toast.success('密码已修改，其他设备上的登录和全部 API Token 已失效')
       setPwdOpen(false)
       setOldPwd('')
       setNewPwd('')
@@ -773,7 +773,9 @@ export function AppLayout() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>修改账号密码</DialogTitle>
-            <DialogDescription>请输入当前密码以及至少 8 位的新密码。</DialogDescription>
+            <DialogDescription>
+              请输入当前密码以及至少 8 位的新密码。修改后其他设备上的登录会失效，你名下的所有 API Token（MCP / Skill 使用的密钥）也会被吊销，需要重新创建。
+            </DialogDescription>
           </DialogHeader>
           <form onSubmit={handlePasswordSubmit} className="space-y-4">
             <div className="space-y-1.5">
