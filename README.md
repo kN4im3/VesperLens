@@ -140,6 +140,18 @@ Adaptive UI for desktop, tablet, and mobile viewports (`< 768px` slide-out navig
 | **Analyst (`analyst`)** | Full | Allowed | Full | Read-only status & personal theme |
 | **Viewer (`viewer`)** | Limited (AI Cache-First) | Denied (cache only) | Read-only (no batch/export/edit) | Read-only status & personal theme |
 
+### Personal API Tokens (for scripts and local agents)
+
+Every user can create personal access tokens under **user menu → API Token** (`vl_…`, shown once, 1–365 days, up to 10 active). A token acts as its owner — the owner's role and daily live-query limit still apply — but is deliberately narrow:
+
+- **Read/query endpoints only**: search, field & preset lookups, query translation, enterprise list/graph/assets, ICP records, export tasks, history, projects, credit summary. Account, token, user, settings, provider, LLM and AI-chat endpoints (and every write endpoint) are refused with `403`.
+- **Cache-only by default**: unless the token was created with *Allow live queries*, searches and exports are served from the local cache and never call an upstream engine (0 credits). An uncached query returns an empty result with an explanatory warning.
+- Tokens are stored as SHA-256 hashes, rate-limited per token (60 requests/minute), and revoked automatically when the account is disabled, deleted or has its password reset by an administrator. Creating a token requires re-entering your password. Administrators can list (never read) and revoke any token under the same page.
+
+```bash
+curl -H "Authorization: Bearer $VESPERLENS_TOKEN" https://your-host/api/v1/search/presets
+```
+
 ---
 
 ## Project Structure
@@ -340,6 +352,7 @@ cd frontend && npm install && npm run dev
 - Sessions are revocable: changing a password (or an administrator resetting it) invalidates every previously issued login, and the changing user stays signed in;
 - Accounts are temporarily locked for 15 minutes after 5 consecutive failed logins (administrators can unlock from the Users page); the response never reveals whether a user exists or is locked, and attempts during a lock do not extend it;
 - Publicly documented default passwords, and passwords chosen by an administrator, are temporary: the user is forced to set their own before using the platform;
+- Personal API tokens are hashed at rest, limited to a read-only route allowlist, cache-only unless explicitly granted live access, and revoked with the account state (see *Personal API Tokens*);
 - See [SECURITY.md](./SECURITY.md) for vulnerability reporting and hardening recommendations.
 
 ---

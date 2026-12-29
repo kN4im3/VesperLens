@@ -4,7 +4,9 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"io"
 
@@ -101,4 +103,24 @@ func IsKnownDefaultPassword(pw string) bool {
 		}
 	}
 	return false
+}
+
+// APITokenPrefix marks personal access tokens so the auth middleware can tell them from JWTs.
+const APITokenPrefix = "vl_"
+
+// NewAPIToken returns a fresh high-entropy token (256 bits) and its storage hash.
+func NewAPIToken() (token, hash string, err error) {
+	buf := make([]byte, 32)
+	if _, err = io.ReadFull(rand.Reader, buf); err != nil {
+		return "", "", err
+	}
+	token = APITokenPrefix + base64.RawURLEncoding.EncodeToString(buf)
+	return token, HashAPIToken(token), nil
+}
+
+// HashAPIToken is the lookup hash for a token. A plain SHA-256 is appropriate here: the secret is
+// 256 random bits, so there is nothing to brute-force and a slow KDF would only cost every request.
+func HashAPIToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
 }

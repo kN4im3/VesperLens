@@ -723,6 +723,17 @@ export function AppLayout() {
                       type="button"
                       onClick={() => {
                         setUserMenuOpen(false)
+                        navigate('/api-tokens')
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium hover:bg-accent cursor-pointer"
+                    >
+                      <KeyRound className="h-3.5 w-3.5 text-muted-foreground" />
+                      API Token
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserMenuOpen(false)
                         setPwdOpen(true)
                       }}
                       className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium hover:bg-accent cursor-pointer"

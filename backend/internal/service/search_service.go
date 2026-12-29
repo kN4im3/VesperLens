@@ -54,8 +54,10 @@ type SearchRequest struct {
 	Page            int                      `json:"page"`
 	PageSize        int                      `json:"page_size"`
 	ForceLive       bool                     `json:"force_live"`
-	SubType         string                   `json:"sub_type"`
-	QuakeLatest     *bool                    `json:"quake_latest"`
+	// CacheOnly serves the request from the local cache only and never calls an upstream engine (0 credits).
+	CacheOnly   bool   `json:"cache_only,omitempty"`
+	SubType     string `json:"sub_type"`
+	QuakeLatest *bool  `json:"quake_latest"`
 }
 
 type SearchResponse struct {
@@ -146,6 +148,9 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 	if req.PageSize < 1 {
 		req.PageSize = 20
 	}
+	if req.CacheOnly {
+		req.ForceLive = false
+	}
 
 	maxPageSize := s.providerSvc.GetSettingInt("max_page_size", 100)
 	if user != nil && user.Role == model.RoleViewer {
@@ -226,6 +231,7 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 					Offset:              offset,
 					Limit:               req.PageSize,
 					ForceRefresh:        req.ForceLive,
+					OnlyCached:          req.CacheOnly,
 					User:                user,
 					SourceType:          "search",
 					CheckDailyLimit:     true,
@@ -331,6 +337,7 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 						Offset:              slotOffset,
 						Limit:               slotLimit,
 						ForceRefresh:        forceRefresh,
+						OnlyCached:          req.CacheOnly,
 						User:                user,
 						SourceType:          "search",
 						CheckDailyLimit:     true,
@@ -526,6 +533,9 @@ func (s *SearchService) Search(ctx context.Context, user *model.User, req Search
 
 	if assets == nil {
 		assets = make([]provider.Asset, 0)
+	}
+	if req.CacheOnly && len(assets) == 0 {
+		warnings = append(warnings, "仅缓存模式：本地缓存中没有该查询的结果（不会调用上游引擎、不消耗积分）。请先在平台网页端执行该查询，或为 API Token 开启「允许实时查询」")
 	}
 
 	s.saveHistory(user, mode, targetProviders, displayQuery, req.Page, req.PageSize, totalAcross, len(assets), allCached, durationMs, "success", "")

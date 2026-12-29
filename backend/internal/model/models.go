@@ -36,6 +36,28 @@ type User struct {
 	UpdatedAt          time.Time `json:"updated_at"`
 }
 
+// APIToken is a personal access token for programmatic / agent access (MCP, scripts).
+// Only the SHA-256 of the secret is stored; the plaintext is shown once at creation.
+type APIToken struct {
+	ID     uint   `gorm:"primaryKey" json:"id"`
+	UserID uint   `gorm:"index;not null" json:"user_id"`
+	Name   string `gorm:"size:64;not null" json:"name"`
+	// TokenHash is the hex SHA-256 of the full token string.
+	TokenHash string `gorm:"uniqueIndex;size:64;not null" json:"-"`
+	// Prefix is the first characters of the token, shown so users can tell tokens apart.
+	Prefix string `gorm:"size:16;not null" json:"prefix"`
+	// AllowLive lets the token trigger paid live upstream queries. When false, every search or export
+	// made with this token is served from the local cache only (0 credits).
+	AllowLive  bool       `gorm:"not null;default:false" json:"allow_live"`
+	ExpiresAt  time.Time  `gorm:"not null" json:"expires_at"`
+	LastUsedAt *time.Time `json:"last_used_at"`
+	LastUsedIP string     `gorm:"size:64" json:"last_used_ip"`
+	RevokedAt  *time.Time `json:"revoked_at"`
+	CreatedAt  time.Time  `json:"created_at"`
+	// Username is filled in for the administrator listing only.
+	Username string `gorm:"-" json:"username,omitempty"`
+}
+
 type ProviderConfig struct {
 	ID           uint      `gorm:"primaryKey" json:"id"`
 	Name         string    `gorm:"uniqueIndex;size:32;not null" json:"name"` // quake, zoomeye, fofa

@@ -1,5 +1,6 @@
 import { useAuthStore } from '@/store/authStore'
 import type {
+  APIToken,
   AIChatRequest,
   AIChatResponse,
   AIConversation,
@@ -129,6 +130,24 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ old_password, new_password }),
     }),
+
+  // Personal access tokens
+  listAPITokens: () => request<APIToken[]>('/auth/tokens'),
+  createAPIToken: (payload: {
+    name: string
+    password: string
+    expires_in_days: number
+    allow_live: boolean
+  }) =>
+    request<{ token: string; info: APIToken }>('/auth/tokens', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  revokeAPIToken: (id: number) =>
+    request<{ revoked: boolean }>(`/auth/tokens/${id}`, { method: 'DELETE' }),
+  adminListAPITokens: () => request<APIToken[]>('/admin/tokens'),
+  adminRevokeAPIToken: (id: number) =>
+    request<{ revoked: boolean }>(`/admin/tokens/${id}`, { method: 'DELETE' }),
 
   // Dashboard & Toolbox
   getDashboardStats: () => request<DashboardStats>('/dashboard/stats'),

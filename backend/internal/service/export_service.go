@@ -259,7 +259,11 @@ func (s *ExportTaskService) runTask(taskID uint, spec exportJobSpec) {
 			continue
 		}
 
-		// Fallback if searchSvc is nil (e.g. isolated unit tests)
+		// Fallback if searchSvc is nil (e.g. isolated unit tests). It always talks to the upstream engine,
+		// so it must never run for a cache-only job.
+		if spec.CacheOnly {
+			continue
+		}
 		p, ok := s.registry.Get(pName)
 		if !ok {
 			warnings = append(warnings, fmt.Sprintf("未知测绘引擎: %s", pName))
