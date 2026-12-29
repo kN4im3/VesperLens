@@ -303,6 +303,10 @@ cd frontend && npm install && npm run dev
 | `GIN_MODE` | `debug` | Gin 运行模式（生产环境建议 `release`） |
 
 > **旧版兼容说明**：由 CyberLens 升级而来的既有部署仍自动兼容旧版 `CYBERLENS_*` 环境变量及历史加密 API Key，无需立即重填密钥。
+>
+> ⚠️ **默认值已变更**：兼容的只是环境变量*名称*，内置*默认值*已改为 `vesperlens`（数据库用户/库名）和 `VesperLens@2026`（数据库密码/初始管理员密码）。若旧部署依赖默认值（未配置 `.env`），升级前请显式设置 `VESPERLENS_DB_USER=cyberlens`、`VESPERLENS_DB_NAME=cyberlens`、`VESPERLENS_DB_PASSWORD=CyberLens@2026`；已有的 PostgreSQL 数据卷会保留原用户与库名，不会自动改名。已有管理员密码不受影响。升级后所有登录态会失效一次（JWT 签发方标识变更），重新登录即可。
+>
+> 启动时若检测到管理员账号仍在使用公开的默认密码，服务端会输出警告日志。
 
 ---
 

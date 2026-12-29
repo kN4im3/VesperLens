@@ -303,6 +303,10 @@ cd frontend && npm install && npm run dev
 | `GIN_MODE` | `debug` | Gin mode (`release` recommended in production) |
 
 > **Upgrade Note**: For existing deployments migrating from CyberLens, legacy `CYBERLENS_*` environment variables and previously encrypted API keys remain supported automatically as read fallbacks.
+>
+> ⚠️ **Default values changed.** Only the *variable names* are backward compatible — the built-in *defaults* are now `vesperlens` (DB user / DB name) and `VesperLens@2026` (DB password / initial admin password). If your old deployment relied on defaults (no `.env`), set `VESPERLENS_DB_USER=cyberlens`, `VESPERLENS_DB_NAME=cyberlens` and `VESPERLENS_DB_PASSWORD=CyberLens@2026` explicitly before upgrading; an existing PostgreSQL volume keeps its original user and database and will not be renamed. Existing admin passwords are unchanged. All logins are invalidated once after upgrading (JWT issuer changed) — just sign in again.
+>
+> The server logs a warning at startup if any admin account still uses a publicly known default password.
 
 ---
 

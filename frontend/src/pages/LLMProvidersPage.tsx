@@ -580,6 +580,14 @@ export function LLMProvidersPage() {
                 }
                 className="font-mono text-xs"
               />
+              {editing?.has_key &&
+                form.api_key.trim() === '' &&
+                form.base_url.trim().replace(/\/+$/, '').toLowerCase() !==
+                  editing.base_url.replace(/\/+$/, '').toLowerCase() && (
+                  <p className="text-xs text-amber-600">
+                    已修改接口地址：为避免旧 Key 被发送到新地址，请重新输入 API Key（或输入 __CLEAR__ 清空）。
+                  </p>
+                )}
             </div>
 
             <div className="grid grid-cols-3 gap-3">

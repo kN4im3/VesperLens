@@ -265,6 +265,11 @@ func validateLLMBaseURL(raw string) (string, error) {
 	return trimmed, nil
 }
 
+// sameLLMBaseURL compares two endpoint URLs ignoring case and trailing slashes.
+func sameLLMBaseURL(a, b string) bool {
+	return strings.EqualFold(strings.TrimRight(strings.TrimSpace(a), "/"), strings.TrimRight(strings.TrimSpace(b), "/"))
+}
+
 func clampLLMParams(temp *float64, maxTokens *int, timeoutSec *int) (float64, int, int) {
 	t := 0.3
 	if temp != nil {
@@ -422,11 +427,13 @@ func (s *LLMService) UpdateProvider(id uint, in LLMProviderInput) (*model.LLMPro
 			}
 			rec.Protocol = protocol
 		}
+		baseURLChanged := false
 		if strings.TrimSpace(in.BaseURL) != "" {
 			baseURL, err := validateLLMBaseURL(in.BaseURL)
 			if err != nil {
 				return err
 			}
+			baseURLChanged = !sameLLMBaseURL(baseURL, rec.BaseURL)
 			rec.BaseURL = baseURL
 		}
 		if m := strings.TrimSpace(in.Model); m != "" {
@@ -456,7 +463,10 @@ func (s *LLMService) UpdateProvider(id uint, in LLMProviderInput) (*model.LLMPro
 
 		switch strings.TrimSpace(in.APIKey) {
 		case "":
-			// keep existing key
+			// A stored key must never be silently forwarded to a different endpoint.
+			if baseURLChanged && rec.APIKeyEnc != "" {
+				return errors.New("修改接口地址时必须重新输入 API Key（或清除已保存的 Key），避免旧 Key 被发送到新地址")
+			}
 		case "__CLEAR__":
 			rec.APIKeyEnc = ""
 			rec.APIKeyMasked = ""
