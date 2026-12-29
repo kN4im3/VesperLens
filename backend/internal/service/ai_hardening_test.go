@@ -33,6 +33,10 @@ func TestSameLLMBaseURL(t *testing.T) {
 		{"https://API.openai.com/v1", "https://api.openai.com/v1", true},
 		{"https://api.openai.com/v1", "https://evil.example.com/v1", false},
 		{"https://api.openai.com/v1", "https://api.openai.com/v2", false},
+		{"https://gw.example.com/TenantA/v1", "https://gw.example.com/tenanta/v1", false},
+		{"https://gw.example.com/v1?Key=A", "https://gw.example.com/v1?key=A", false},
+		{"https://gw.example.com:8443/v1", "https://gw.example.com/v1", false},
+		{"http://gw.example.com/v1", "https://gw.example.com/v1", false},
 	}
 	for _, c := range cases {
 		if got := sameLLMBaseURL(c.a, c.b); got != c.want {

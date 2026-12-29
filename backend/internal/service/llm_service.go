@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -265,9 +266,21 @@ func validateLLMBaseURL(raw string) (string, error) {
 	return trimmed, nil
 }
 
-// sameLLMBaseURL compares two endpoint URLs ignoring case and trailing slashes.
+// sameLLMBaseURL reports whether two endpoint URLs target the same place. Scheme and host are
+// case-insensitive, while path and query stay case-sensitive (gateways may route on them);
+// trailing slashes are ignored. Anything that fails to parse is treated as different.
 func sameLLMBaseURL(a, b string) bool {
-	return strings.EqualFold(strings.TrimRight(strings.TrimSpace(a), "/"), strings.TrimRight(strings.TrimSpace(b), "/"))
+	norm := func(raw string) (string, bool) {
+		u, err := url.Parse(strings.TrimSpace(raw))
+		if err != nil || u.Host == "" {
+			return "", false
+		}
+		path := strings.TrimRight(u.EscapedPath(), "/")
+		return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host) + path + "?" + u.RawQuery, true
+	}
+	na, okA := norm(a)
+	nb, okB := norm(b)
+	return okA && okB && na == nb
 }
 
 func clampLLMParams(temp *float64, maxTokens *int, timeoutSec *int) (float64, int, int) {
