@@ -22,6 +22,8 @@
 - [核心功能](#核心功能)
 - [5 分钟快速上手](#5-分钟快速上手)
 - [角色权限矩阵（RBAC）](#角色权限矩阵rbac)
+- [个人 API Token](#个人-api-token供脚本与本地-agent-使用)
+- [接入本地 AI Agent（MCP + Skill）](#接入本地-ai-agentmcp-服务--skill)
 - [目录结构](#目录结构)
 - [多模式部署指南](#多模式部署指南)
 - [环境变量说明](#环境变量说明)
@@ -100,7 +102,7 @@
   - 独立「积分明细」视图统计各引擎/场景消耗与缓存节省额度，支持按用户限制每日实时查询次数
 - **Agent 与脚本接入（个人 API Token + MCP）**
   - 每位用户可创建 `vl_…` 个人 API Token（哈希存储、仅限只读接口白名单、默认只读缓存、随账号状态自动吊销），供脚本与本地 Agent 使用
-  - 基于官方 SDK 的 **MCP 服务**（`vesperlens-mcp`）与配套 **Skill**：Claude Code / Claude Desktop / Cursor 等可以 0 积分检索资产、企业图谱与 ICP 备案，所有结果都标记为不可信数据
+  - 基于官方 SDK 的 **MCP 服务**（`vesperlens-mcp`）与配套 **Skill**：Claude Code / Claude Desktop / Cursor 等可以 0 积分检索资产、企业图谱与 ICP 备案，所有结果都标记为不可信数据，详见[接入本地 AI Agent](#接入本地-ai-agentmcp-服务--skill)
 - **批量测绘、资产台账、监控告警与工具箱**
   - 单批最多 200 个目标分片测绘，支持后台异步生成 XLSX / CSV / JSON 导出任务
   - 项目资产台账支持状态流转、标签备注与导出
@@ -129,6 +131,8 @@
    进入 **「平台管理 → 测绘引擎」**，填入 360 Quake / ZoomEye / FOFA 的 API Key（支持多行 Key 轮询池）并启用，点击测试连通性确认额度正常。
 5. **（可选）配置大模型并启用 AI 助手**：
    进入 **「平台管理 → 大模型配置」**，点击厂商模板快速添加并启用任意模型，测试连通性后即可在 **「核心测绘 → AI 助手」** 中使用。
+6. **（可选）让本地 AI Agent（Claude Code 等）使用本平台**：
+   创建个人 API Token 并安装 `vesperlens-mcp`，见[接入本地 AI Agent](#接入本地-ai-agentmcp-服务--skill)。
 
 > **接入本地 Ollama / 内网 vLLM 提示**：
 > 在 `.env` 中设置 `VESPERLENS_ALLOW_PRIVATE_LLM=true` 后重启容器。若 VesperLens 运行在 Docker 容器内而 Ollama 运行在宿主机上，Base URL 建议使用 `http://host.docker.internal:11434/v1`（Linux 可同时在 `docker-compose.yml` 的 `vesperlens` 服务下配置 `extra_hosts: ["host.docker.internal:host-gateway"]`）。
@@ -142,6 +146,58 @@
 | **超级管理员 (`admin`)** | 全部 | 允许 | 全部 | 允许 |
 | **安全分析员 (`analyst`)** | 全部 | 允许 | 允许 | 仅查看状态与个人主题 |
 | **只读审计员 (`viewer`)** | 受限条数（AI 缓存优先） | 禁止（仅走缓存） | 仅查看，禁止批量导出与修改 | 仅查看状态与个人主题 |
+
+---
+
+## 个人 API Token（供脚本与本地 Agent 使用）
+
+每位用户可在 **右上角用户菜单 → API Token** 创建个人访问令牌（`vl_…`，仅创建时显示一次，有效期 1–365 天，同时最多 10 个有效令牌）。令牌以所有者的身份工作（角色与每日实时查询限额照常生效），但被刻意收窄：
+
+- **仅限查询类接口**：资产测绘、字段/预设、语法转换、企业清单/图谱/资产、ICP 备案、导出任务、历史记录、项目、积分汇总。账号、令牌、用户、系统设置、引擎、大模型、AI 对话以及所有写入类接口一律返回 `403`。
+- **默认仅读缓存**：除非创建时勾选「允许实时查询」，否则搜索与导出只读取平台本地缓存，不会调用上游引擎（0 积分）；未缓存的查询返回空结果并给出提示。
+- 令牌以 SHA-256 哈希存储，按令牌限流（60 次/分钟），账号被禁用、删除或被管理员重置密码时自动吊销；创建令牌需再次输入登录密码；管理员可在同一页面查看（不含令牌内容）并吊销任意令牌。
+
+```bash
+curl -H "Authorization: Bearer $VESPERLENS_TOKEN" https://your-host/api/v1/search/presets
+```
+
+---
+
+## 接入本地 AI Agent（MCP 服务 + Skill）
+
+让 **Claude Code**、Claude Desktop、Cursor 等本地 AI Agent 直接使用你部署的 VesperLens。一个小程序 `vesperlens-mcp` 运行在**你自己的电脑**上，凭个人 API Token 通过 HTTPS 访问你的服务器：
+
+```text
+本地 Agent ──stdio──▶ vesperlens-mcp（你的电脑）──HTTPS + 令牌──▶ 你的 VesperLens 服务器
+```
+
+服务器侧无需任何改动，只要能通过 **https** 访问，并且是包含 API Token 功能的版本。
+
+**快速配置（以 Claude Code 为例）**
+
+1. **创建令牌**：平台右上角用户菜单 → **API Token**。除非确实要让 Agent 消耗引擎积分，否则不要勾选「允许实时查询」。
+2. **获取程序**：到项目的 [Releases](https://github.com/kN4im3/VesperLens/releases) 页面下载与你系统对应的压缩包（名为 `vesperlens-mcp x.y.z` 的版本），用 `SHA256SUMS` 校验，把 `vesperlens-mcp` 放到 `PATH` 中（如 `/usr/local/bin`）。也可以自行编译：`cd mcp && go build -o vesperlens-mcp .`
+3. **注册到 Claude Code**：
+   ```bash
+   claude mcp add vesperlens \
+     --env VESPERLENS_URL=https://你的平台域名 \
+     --env VESPERLENS_TOKEN=vl_xxxxxxxx \
+     -- /usr/local/bin/vesperlens-mcp
+   ```
+4. **安装 Skill**，让 Agent 知道如何安全地使用这些工具：把 [`skills/vesperlens`](skills/vesperlens/SKILL.md) 目录复制到 `~/.claude/skills/`。
+
+**Agent 能做什么**（10 个固定工具，除“创建仅缓存的导出记录”外全部只读）
+
+| 方面 | 工具 |
+| --- | --- |
+| 资产 | `search_assets`、`translate_query` |
+| 企业 | `list_enterprises`、`get_enterprise`、`get_enterprise_graph`、`list_enterprise_assets` |
+| ICP 备案 | `query_icp` |
+| 账号与导出 | `get_account_status`、`create_export_task`、`list_export_tasks` |
+
+**默认安全**：检索只读本地缓存（0 积分；实时查询需要三重独立开启），所有结果都标记为不可信数据以抵御来自扫描内容的提示注入，并且拒绝通过明文 HTTP 发送令牌、拒绝跟随重定向。
+
+Claude Desktop / Cursor 的配置、全部环境变量、完整安全模型与发版流程详见 **[`mcp/README.md`](mcp/README.md)**。
 
 ---
 
@@ -336,25 +392,6 @@ cd frontend && npm install && npm run dev
   # 同步更新 .env 中的 VESPERLENS_DB_PASSWORD 后执行：
   docker compose up -d
   ```
-
----
-
-## 个人 API Token（供脚本与本地 Agent 使用）
-
-每位用户可在 **右上角用户菜单 → API Token** 创建个人访问令牌（`vl_…`，仅创建时显示一次，有效期 1–365 天，同时最多 10 个有效令牌）。令牌以所有者的身份工作（角色与每日实时查询限额照常生效），但被刻意收窄：
-
-- **仅限查询类接口**：资产测绘、字段/预设、语法转换、企业清单/图谱/资产、ICP 备案、导出任务、历史记录、项目、积分汇总。账号、令牌、用户、系统设置、引擎、大模型、AI 对话以及所有写入类接口一律返回 `403`。
-- **默认仅读缓存**：除非创建时勾选「允许实时查询」，否则搜索与导出只读取平台本地缓存，不会调用上游引擎（0 积分）；未缓存的查询返回空结果并给出提示。
-- 令牌以 SHA-256 哈希存储，按令牌限流（60 次/分钟），账号被禁用、删除或被管理员重置密码时自动吊销；创建令牌需再次输入登录密码；管理员可在同一页面查看（不含令牌内容）并吊销任意令牌。
-
-```bash
-curl -H "Authorization: Bearer $VESPERLENS_TOKEN" https://your-host/api/v1/search/presets
-```
-
-
-### 接入本地 AI Agent（MCP 服务 + Skill）
-
-[`mcp/`](mcp/README.md) 提供 `vesperlens-mcp`：一个基于 stdio 的小型 [MCP](https://modelcontextprotocol.io) 服务，让 Claude Code、Claude Desktop、Cursor 等支持 MCP 的客户端凭个人 API Token 查询本平台；[`skills/vesperlens/SKILL.md`](skills/vesperlens/SKILL.md) 是配套给 Agent 的使用手册。它只暴露固定且很窄的只读工具集（资产检索、企业股权图谱、ICP 备案、账号状态、仅缓存导出），默认只查本地缓存（0 积分），所有结果都标记为不可信数据以抵御来自扫描内容的提示注入，并拒绝通过明文 HTTP 发送令牌、不跟随重定向。`mcp-v*` 的 GitHub Release 附带 Linux / macOS / Windows 预编译二进制，无需安装 Go。安全模型、安装与客户端配置详见 [`mcp/README.md`](mcp/README.md)。
 
 ---
 

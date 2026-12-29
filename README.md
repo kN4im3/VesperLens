@@ -22,6 +22,7 @@ VesperLens unifies **360 Quake (API v3)**, **ZoomEye (API v2)**, and **FOFA (API
 - [Key Features](#key-features)
 - [5-Minute Quick Start](#5-minute-quick-start)
 - [RBAC Permission Matrix](#rbac-permission-matrix)
+- [AI Agent Integration (MCP & Skill)](#ai-agent-integration-mcp--skill)
 - [Project Structure](#project-structure)
 - [Multi-Mode Deployment Guide](#multi-mode-deployment-guide)
 - [Environment Variables](#environment-variables)
@@ -100,7 +101,7 @@ Adaptive UI for desktop, tablet, and mobile viewports (`< 768px` slide-out navig
   - Dedicated **Credit Ledger** page tracks consumption and cache savings by engine and scenario, alongside per-user daily live query limits
 - **Agent & Script Integration (Personal API Tokens + MCP)**
   - Per-user `vl_…` API tokens (hashed at rest, read-only route allowlist, cache-only by default, revoked with the account) for scripts and local agents
-  - Official-SDK **MCP server** (`vesperlens-mcp`) plus a ready-made **Skill**, so Claude Code / Claude Desktop / Cursor can query assets, enterprise graphs and ICP records at 0 credits, with every result marked as untrusted data
+  - Official-SDK **MCP server** (`vesperlens-mcp`) plus a ready-made **Skill**, so Claude Code / Claude Desktop / Cursor can query assets, enterprise graphs and ICP records at 0 credits, with every result marked as untrusted data — see [AI Agent Integration](#ai-agent-integration-mcp--skill)
 - **Batch Mapping, Asset Ledgers, Monitoring & Toolbox**
   - Sharded batch search for up to 200 targets and background async export tasks (XLSX / CSV / JSON)
   - Project asset ledgers with triage status workflows, tags, notes, and exports
@@ -129,6 +130,8 @@ Adaptive UI for desktop, tablet, and mobile viewports (`< 768px` slide-out navig
    Go to **Platform Management → Search Engines**, add API keys for 360 Quake / ZoomEye / FOFA (one key per line for pooling), enable the engines, and run a connectivity test.
 5. **(Optional) Configure an LLM and enable the AI Assistant**:
    Go to **Platform Management → LLM Configuration**, pick a vendor preset, save and test connectivity, then open **Core Mapping → AI Assistant**.
+6. **(Optional) Use the platform from your local AI agent (Claude Code, etc.)**:
+   Create a personal API token and install `vesperlens-mcp` — see [AI Agent Integration](#ai-agent-integration-mcp--skill).
 
 > **Connecting Local Ollama / Private vLLM**:
 > Local and private LLM endpoints are **disabled by default** for SSRF protection. Set `VESPERLENS_ALLOW_PRIVATE_LLM=true` in `.env` and restart the container to opt in. When VesperLens runs inside Docker and Ollama runs on the host machine, use `http://host.docker.internal:11434/v1` (on Linux, also add `extra_hosts: ["host.docker.internal:host-gateway"]` under the `vesperlens` service in `docker-compose.yml`).
@@ -155,10 +158,43 @@ Every user can create personal access tokens under **user menu → API Token** (
 curl -H "Authorization: Bearer $VESPERLENS_TOKEN" https://your-host/api/v1/search/presets
 ```
 
+---
 
-### Connect local AI agents (MCP server + Skill)
+## AI Agent Integration (MCP & Skill)
 
-[`mcp/`](mcp/README.md) contains `vesperlens-mcp`, a small stdio [MCP](https://modelcontextprotocol.io) server that lets Claude Code, Claude Desktop, Cursor and other MCP clients query this platform with a personal API token, and [`skills/vesperlens/SKILL.md`](skills/vesperlens/SKILL.md) is the matching playbook for the agent. It exposes a fixed, narrow set of read-only tools (asset search, enterprise graph, ICP records, account status, cache-only export), serves from the local cache by default (0 credits), marks every result as untrusted data to blunt prompt injection from scanned content, and refuses to send the token over plaintext HTTP or follow redirects. Prebuilt binaries for Linux, macOS and Windows are attached to the `mcp-v*` GitHub Releases, so no Go toolchain is needed. See [`mcp/README.md`](mcp/README.md) for the security model, install and client configuration.
+Use your VesperLens server from a local AI agent such as **Claude Code**, Claude Desktop or Cursor. A small program, `vesperlens-mcp`, runs on **your own computer** and talks to your server over HTTPS with a personal API token:
+
+```text
+Local agent ──stdio──▶ vesperlens-mcp (your computer) ──HTTPS + token──▶ your VesperLens server
+```
+
+The server needs no changes beyond being reachable over **https** (and being a version with API tokens).
+
+**Quick setup (Claude Code)**
+
+1. **Create a token** on the platform: user menu → **API Token**. Keep *Allow live queries* off unless you really want the agent to spend engine credits.
+2. **Get the program**: download the archive for your system from the project's [Releases](https://github.com/kN4im3/VesperLens/releases) page (entries named `vesperlens-mcp x.y.z`), verify it against `SHA256SUMS`, and put `vesperlens-mcp` on your `PATH` (e.g. `/usr/local/bin`). Or build it: `cd mcp && go build -o vesperlens-mcp .`
+3. **Register it**:
+   ```bash
+   claude mcp add vesperlens \
+     --env VESPERLENS_URL=https://your-vesperlens-domain \
+     --env VESPERLENS_TOKEN=vl_xxxxxxxx \
+     -- /usr/local/bin/vesperlens-mcp
+   ```
+4. **Install the Skill** so the agent knows how to use the tools safely: copy [`skills/vesperlens`](skills/vesperlens/SKILL.md) into `~/.claude/skills/`.
+
+**What the agent can do** (10 fixed tools, all read-only except creating a cache-only export record)
+
+| Area | Tools |
+| --- | --- |
+| Assets | `search_assets`, `translate_query` |
+| Enterprises | `list_enterprises`, `get_enterprise`, `get_enterprise_graph`, `list_enterprise_assets` |
+| ICP | `query_icp` |
+| Account & exports | `get_account_status`, `create_export_task`, `list_export_tasks` |
+
+**Safe by default**: searches are served from the local cache only (0 credits; live queries need three separate opt-ins), every result is marked as untrusted data to blunt prompt injection from scanned content, and the program refuses to send the token over plaintext HTTP or to follow redirects.
+
+Claude Desktop / Cursor configuration, all environment variables, the full security model and the release process are in **[`mcp/README.md`](mcp/README.md)**.
 
 ---
 
