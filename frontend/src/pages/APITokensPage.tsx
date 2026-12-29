@@ -236,6 +236,42 @@ export function APITokensPage() {
       </Card>
 
       <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-sm">
+            <KeyRound className="h-4 w-4 text-primary" /> 接入本地 Agent（MCP 服务 + Skill）
+          </CardTitle>
+          <CardDescription className="text-xs">
+            这里创建的令牌就是 MCP / Skill 用的密钥。平台地址已按当前页面填好，把令牌换成你刚创建的那一个。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2 text-xs leading-relaxed text-muted-foreground">
+          <p>
+            1. 点右上角「新建令牌」，需要再输入一次登录密码；令牌只显示一次。除非要让 Agent 消耗引擎积分，否则不要勾选「允许实时查询」。
+          </p>
+          <p>
+            2. 在项目 Releases 页面下载 <code className="rounded bg-muted px-1 font-mono text-[11px]">vesperlens-mcp</code>{' '}
+            放进 PATH，然后在 Claude Code 里注册（令牌建议先放进环境变量再引用，不要直接写在命令里留进历史记录）：
+          </p>
+          <pre className="overflow-x-auto rounded-md bg-muted px-3 py-2 font-mono text-[11px] leading-relaxed text-foreground">
+            {`claude mcp add vesperlens \\
+  --env VESPERLENS_URL=${window.location.origin} \\
+  --env VESPERLENS_TOKEN=$VESPERLENS_TOKEN \\
+  -- vesperlens-mcp`}
+          </pre>
+          <p>
+            3. 把仓库里的 <code className="rounded bg-muted px-1 font-mono text-[11px]">skills/vesperlens</code>{' '}
+            目录复制到 <code className="rounded bg-muted px-1 font-mono text-[11px]">~/.claude/skills/</code>
+            ，让 Agent 学会怎么用。装好后可运行 <code className="rounded bg-muted px-1 font-mono text-[11px]">vesperlens-mcp --check</code>{' '}
+            自检。
+          </p>
+          <p>
+            没有 https 的内网部署：MCP 默认拒绝通过明文 http 连接非本机地址，需要另设{' '}
+            <code className="rounded bg-muted px-1 font-mono text-[11px]">VESPERLENS_ALLOW_INSECURE_HTTP=true</code>。
+          </p>
+        </CardContent>
+      </Card>
+
+      <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-sm">我的令牌</CardTitle>
           <CardDescription className="text-xs">最多同时保留 10 个有效令牌，已吊销/过期的令牌保留 30 天后自动清理。</CardDescription>

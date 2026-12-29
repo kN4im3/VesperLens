@@ -262,6 +262,8 @@ export function AIAssistantPage() {
   const [detailAsset, setDetailAsset] = useState<Asset | null>(null)
   const endRef = useRef<HTMLDivElement | null>(null)
   const sessionNonceRef = useRef(0)
+  // Optimistic (not yet confirmed by the server) user messages get negative ids so they can't clash with real ones.
+  const tempIdRef = useRef(0)
   const activeConvIdRef = useRef<number | null>(null)
   const currentUserIdRef = useRef<number | undefined>(user?.id)
   currentUserIdRef.current = user?.id
@@ -354,6 +356,7 @@ export function AIAssistantPage() {
       originConvId: number | null
       originNonce: number
       originUserId?: number
+      tempId: number
     }) => {
       const provs = selectedProviders.length > 0 ? selectedProviders : enabledIds
       return api.aiChat({
@@ -376,8 +379,12 @@ export function AIAssistantPage() {
       ) {
         activeConvIdRef.current = resp.conversation.id
         setActiveConvId(resp.conversation.id)
-        setMessages((prev) => [...prev, resp.user_message, resp.assistant_message])
-        setInput('')
+        // Swap the optimistic bubble for the server's copy and append the reply.
+        setMessages((prev) => [
+          ...prev.filter((m) => m.id !== vars.tempId),
+          resp.user_message,
+          resp.assistant_message,
+        ])
       } else if (sameUser) {
         toast.info('原对话回复已生成，可在左侧历史记录中查看')
       }
@@ -385,6 +392,12 @@ export function AIAssistantPage() {
     onError: (err, vars) => {
       if (currentUserIdRef.current === vars.originUserId) {
         toast.error(err instanceof Error ? err.message : 'AI 回复失败')
+      }
+      // The message never got an answer: take the optimistic bubble back out and give the text back to the
+      // user (unless they have already started typing something else), so nothing they wrote is lost.
+      setMessages((prev) => prev.filter((m) => m.id !== vars.tempId))
+      if (sessionNonceRef.current === vars.originNonce && currentUserIdRef.current === vars.originUserId) {
+        setInput((cur) => cur || vars.text)
       }
     },
   })
@@ -396,11 +409,25 @@ export function AIAssistantPage() {
       toast.error('尚未配置可用的大模型，请先前往「大模型配置」启用')
       return
     }
+    // Show the message in the conversation and empty the composer right away; the answer follows when ready.
+    const tempId = --tempIdRef.current
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: tempId,
+        conversation_id: activeConvIdRef.current ?? 0,
+        role: 'user',
+        content: text,
+        created_at: new Date().toISOString(),
+      },
+    ])
+    if (overrideText === undefined) setInput('')
     chatMutation.mutate({
       text,
       originConvId: activeConvIdRef.current,
       originNonce: sessionNonceRef.current,
       originUserId: currentUserIdRef.current,
+      tempId,
     })
   }
 
@@ -772,7 +799,6 @@ export function AIAssistantPage() {
               }}
               rows={2}
               maxLength={8000}
-              disabled={chatMutation.isPending}
               placeholder={
                 mode === 'agent'
                   ? '输入测绘需求，例如：查上海 443 端口的 Nginx 服务...（Enter 发送，Shift+Enter 换行）'
