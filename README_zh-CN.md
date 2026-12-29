@@ -185,6 +185,7 @@ curl -H "Authorization: Bearer $VESPERLENS_TOKEN" https://your-host/api/v1/searc
      -- /usr/local/bin/vesperlens-mcp
    ```
 4. **安装 Skill**，让 Agent 知道如何安全地使用这些工具：把 [`skills/vesperlens`](skills/vesperlens/SKILL.md) 目录复制到 `~/.claude/skills/`。
+5. **自检**（可选但建议）：在终端设置好 `VESPERLENS_URL` 和 `VESPERLENS_TOKEN` 后运行 `vesperlens-mcp --check`，一条命令验证地址、令牌、连通性和权限边界，不消耗积分。详见 [`mcp/README.md`](mcp/README.md#自检)。
 
 **Agent 能做什么**（10 个固定工具，除“创建仅缓存的导出记录”外全部只读）
 
