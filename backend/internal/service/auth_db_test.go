@@ -351,3 +351,85 @@ func TestAdminPasswordResetRevokesSessionsAndForcesChange(t *testing.T) {
 		t.Fatalf("gate must apply after an admin reset, got %d", code)
 	}
 }
+
+// Two simultaneous changes that both know the old password: exactly one may win, the winner's token
+// must be bound to the version its own update produced, and the loser must not keep a valid session.
+func TestChangePasswordConcurrentRequestsOnlyOneWins(t *testing.T) {
+	s, db := newAuthTestSvc(t)
+	r := newAuthRouter(db)
+	u := mustUser(t, db, "mona", "Mona-Password-1", model.RoleAnalyst, true)
+
+	passwords := []string{"Mona-Candidate-A1", "Mona-Candidate-B2", "Mona-Candidate-C3", "Mona-Candidate-D4"}
+	tokens := make([]string, len(passwords))
+	errs := make([]error, len(passwords))
+	var wg sync.WaitGroup
+	for i := range passwords {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			tokens[i], errs[i] = s.ChangePassword(u.ID, "Mona-Password-1", passwords[i])
+		}(i)
+	}
+	wg.Wait()
+
+	winner := -1
+	for i, err := range errs {
+		if err == nil {
+			if winner != -1 {
+				t.Fatalf("more than one concurrent change succeeded with the same old password (%d and %d)", winner, i)
+			}
+			winner = i
+		}
+	}
+	if winner == -1 {
+		t.Fatalf("one of the changes must succeed: %v", errs)
+	}
+	var row model.User
+	db.First(&row, u.ID)
+	if row.TokenVersion != 1 || !crypto.CheckPassword(row.PasswordHash, passwords[winner]) {
+		t.Fatalf("exactly one version bump and the winner's password expected: %+v", row)
+	}
+	if code, _ := callAPI(r, "GET", "/api/v1/search/presets", tokens[winner]); code != 200 {
+		t.Fatalf("the winner's token must be valid, got %d", code)
+	}
+}
+
+// A password change or reset that lands after Login's unlocked bcrypt check but before it takes the
+// row lock must not let the replaced password through (nor refuse the new one).
+func TestLoginRechecksPasswordAgainstLockedRow(t *testing.T) {
+	s, db := newAuthTestSvc(t)
+	r := newAuthRouter(db)
+	u := mustUser(t, db, "nina", "Nina-Old-Password-1", model.RoleAnalyst, true)
+
+	t.Cleanup(func() { afterCredentialSnapshot = func() {} })
+	var once sync.Once
+	afterCredentialSnapshot = func() {
+		once.Do(func() {
+			if err := s.SetPasswordByAdmin(u.ID, "Nina-Reset-Password-2"); err != nil {
+				t.Errorf("interleaved reset failed: %v", err)
+			}
+		})
+	}
+
+	if tok, _, err := s.Login("nina", "Nina-Old-Password-1"); err == nil || tok != "" {
+		t.Fatal("a password replaced between the snapshot and the lock must be refused")
+	}
+
+	// The reverse interleaving: the NEW password is presented while the snapshot still holds the old hash.
+	once = sync.Once{}
+	db.Model(u).Updates(map[string]any{"failed_login_count": 0, "locked_until": nil})
+	afterCredentialSnapshot = func() {
+		once.Do(func() {
+			if err := s.SetPasswordByAdmin(u.ID, "Nina-Third-Password-3"); err != nil {
+				t.Errorf("interleaved reset failed: %v", err)
+			}
+		})
+	}
+	tok, _, err := s.Login("nina", "Nina-Third-Password-3")
+	if err != nil {
+		t.Fatalf("the newly set password must be accepted even if the snapshot was stale: %v", err)
+	}
+	if code, _ := callAPI(r, "GET", "/api/v1/auth/me", tok); code != 200 {
+		t.Fatalf("token from the re-verified login must be valid, got %d", code)
+	}
+}

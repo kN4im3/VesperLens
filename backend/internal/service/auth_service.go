@@ -42,6 +42,10 @@ func NewAuthService(db *gorm.DB, cfg *config.Config) *AuthService {
 	return &AuthService{db: db, cfg: cfg}
 }
 
+// afterCredentialSnapshot runs between the unlocked bcrypt check and taking the row lock in Login.
+// It is a no-op in production; tests use it to deterministically interleave a password change.
+var afterCredentialSnapshot = func() {}
+
 const (
 	maxFailedLogins = 5
 	lockoutDuration = 15 * time.Minute
@@ -85,6 +89,7 @@ func (s *AuthService) Login(username, password string) (string, *model.User, err
 	if lookupErr != nil {
 		return "", nil, ErrLoginFailed
 	}
+	afterCredentialSnapshot()
 
 	var outcome error
 	var fresh model.User
@@ -92,6 +97,13 @@ func (s *AuthService) Login(username, password string) (string, *model.User, err
 		// Row lock so concurrent attempts cannot lose failure counts.
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&fresh, user.ID).Error; err != nil {
 			return err
+		}
+		// The bcrypt check above used a snapshot taken before the lock. If the password was changed
+		// or reset in between, that result is stale (the old password would be accepted and paired
+		// with the new token version), so check again against the locked row.
+		matched := pwMatch
+		if fresh.PasswordHash != hash {
+			matched = crypto.CheckPassword(fresh.PasswordHash, password)
 		}
 		now := time.Now()
 		if fresh.LockedUntil != nil && fresh.LockedUntil.After(now) {
@@ -102,7 +114,7 @@ func (s *AuthService) Login(username, password string) (string, *model.User, err
 			fresh.FailedLoginCount = 0
 			fresh.LockedUntil = nil
 		}
-		if !pwMatch {
+		if !matched {
 			fresh.FailedLoginCount++
 			updates := map[string]any{"failed_login_count": fresh.FailedLoginCount, "locked_until": nil}
 			if fresh.FailedLoginCount >= maxFailedLogins {
@@ -139,16 +151,13 @@ func (s *AuthService) Login(username, password string) (string, *model.User, err
 
 // ChangePassword verifies the old password, stores the new one, revokes every previously issued
 // session (token_version bump) and returns a fresh token so the caller stays signed in.
+//
+// Everything happens under a row lock: the old password is checked against the locked row (so two
+// concurrent changes cannot both succeed with the same old password) and the returned token is bound
+// to the exact version this update produced (not a later one written by someone else).
 func (s *AuthService) ChangePassword(userID uint, oldPass, newPass string) (string, error) {
 	if err := ValidatePassword(newPass); err != nil {
 		return "", err
-	}
-	var user model.User
-	if err := s.db.First(&user, userID).Error; err != nil {
-		return "", errors.New("用户不存在")
-	}
-	if !crypto.CheckPassword(user.PasswordHash, oldPass) {
-		return "", errors.New("原密码不正确")
 	}
 	if oldPass == newPass {
 		return "", errors.New("新密码不能与原密码相同")
@@ -156,23 +165,41 @@ func (s *AuthService) ChangePassword(userID uint, oldPass, newPass string) (stri
 	if crypto.IsKnownDefaultPassword(newPass) {
 		return "", errors.New("新密码不能使用公开的默认密码")
 	}
-	hash, err := crypto.HashPassword(newPass)
+	newHash, err := crypto.HashPassword(newPass)
 	if err != nil {
 		return "", err
 	}
-	if err := s.db.Model(&user).Updates(map[string]any{
-		"password_hash":        hash,
-		"token_version":        gorm.Expr("token_version + 1"),
-		"must_change_password": false,
-		"failed_login_count":   0,
-		"locked_until":         nil,
-	}).Error; err != nil {
+
+	var token string
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		var user model.User
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&user, userID).Error; err != nil {
+			return errors.New("用户不存在")
+		}
+		if !crypto.CheckPassword(user.PasswordHash, oldPass) {
+			return errors.New("原密码不正确")
+		}
+		user.TokenVersion++
+		user.PasswordHash = newHash
+		user.MustChangePassword = false
+		user.FailedLoginCount = 0
+		user.LockedUntil = nil
+		if err := tx.Model(&model.User{}).Where("id = ?", user.ID).Updates(map[string]any{
+			"password_hash":        newHash,
+			"token_version":        user.TokenVersion,
+			"must_change_password": false,
+			"failed_login_count":   0,
+			"locked_until":         nil,
+		}).Error; err != nil {
+			return err
+		}
+		t, err := s.issueToken(&user)
+		token = t
+		return err
+	}); err != nil {
 		return "", err
 	}
-	if err := s.db.First(&user, userID).Error; err != nil {
-		return "", err
-	}
-	return s.issueToken(&user)
+	return token, nil
 }
 
 // SetPasswordByAdmin replaces a user's password on behalf of an administrator. All of the user's
