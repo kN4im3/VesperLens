@@ -150,7 +150,8 @@ func (s *AuthService) Login(username, password string) (string, *model.User, err
 }
 
 // ChangePassword verifies the old password, stores the new one, revokes every previously issued
-// session (token_version bump) and returns a fresh token so the caller stays signed in.
+// session (token_version bump) and every personal API token, and returns a fresh token so the caller
+// stays signed in. Wrong old passwords count towards the login lockout.
 //
 // Everything happens under a row lock: the old password is checked against the locked row (so two
 // concurrent changes cannot both succeed with the same old password) and the returned token is bound
@@ -171,13 +172,21 @@ func (s *AuthService) ChangePassword(userID uint, oldPass, newPass string) (stri
 	}
 
 	var token string
+	var denied error // committed with the failure count, so not returned from the transaction
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		var user model.User
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&user, userID).Error; err != nil {
 			return errors.New("用户不存在")
 		}
-		if !crypto.CheckPassword(user.PasswordHash, oldPass) {
-			return errors.New("原密码不正确")
+		switch res, err := verifyPasswordCounted(tx, &user, oldPass); {
+		case err != nil:
+			return err
+		case res == reauthLocked:
+			denied = ErrReauthLocked
+			return nil
+		case res == reauthWrong:
+			denied = errors.New("原密码不正确")
+			return nil
 		}
 		user.TokenVersion++
 		user.PasswordHash = newHash
@@ -193,11 +202,19 @@ func (s *AuthService) ChangePassword(userID uint, oldPass, newPass string) (stri
 		}).Error; err != nil {
 			return err
 		}
+		// A password change is the "my credentials may be exposed" lever: tokens minted under the old
+		// password go too (create a new one afterwards), just like on an administrator reset.
+		if err := RevokeAllAPITokens(tx, userID); err != nil {
+			return err
+		}
 		t, err := s.issueToken(&user)
 		token = t
 		return err
 	}); err != nil {
 		return "", err
+	}
+	if denied != nil {
+		return "", denied
 	}
 	return token, nil
 }

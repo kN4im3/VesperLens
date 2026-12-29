@@ -1,8 +1,10 @@
 package middleware
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -92,7 +94,25 @@ type Claims struct {
 	jwt.RegisteredClaims
 }
 
-func AuthRequired(jwtSecret string, db *gorm.DB) gin.HandlerFunc {
+// AuthOption customises AuthRequired.
+type AuthOption func(*authOptions)
+
+type authOptions struct {
+	tokenFailures *FailureLimiter
+}
+
+// WithAPITokenFailureLimiter makes AuthRequired refuse (429) clients that keep presenting API tokens that do not exist.
+// Only unknown tokens count as failures: expired and revoked ones are real tokens, and an IP that is blocked is
+// refused before any database lookup, valid tokens included, until its failures age out of the window.
+func WithAPITokenFailureLimiter(f *FailureLimiter) AuthOption {
+	return func(o *authOptions) { o.tokenFailures = f }
+}
+
+func AuthRequired(jwtSecret string, db *gorm.DB, opts ...AuthOption) gin.HandlerFunc {
+	var o authOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
 	return func(c *gin.Context) {
 		authHeader := c.GetHeader("Authorization")
 		if authHeader == "" || !strings.HasPrefix(authHeader, "Bearer ") {
@@ -105,7 +125,7 @@ func AuthRequired(jwtSecret string, db *gorm.DB) gin.HandlerFunc {
 
 		tokenStr := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
 		if strings.HasPrefix(tokenStr, crypto.APITokenPrefix) {
-			authenticateAPIToken(c, db, tokenStr)
+			authenticateAPIToken(c, db, tokenStr, o.tokenFailures)
 			return
 		}
 		claims := &Claims{}
@@ -172,11 +192,26 @@ func unauthorized(c *gin.Context, msg string) {
 
 // authenticateAPIToken authenticates "Authorization: Bearer vl_..." requests. Failure responses are
 // deliberately uniform for unknown / revoked / expired tokens.
-func authenticateAPIToken(c *gin.Context, db *gorm.DB, tokenStr string) {
+func authenticateAPIToken(c *gin.Context, db *gorm.DB, tokenStr string, failures *FailureLimiter) {
 	const invalid = "API Token 无效、已过期或已被吊销"
+
+	ip := c.ClientIP()
+	if failures != nil {
+		if retry, blocked := failures.Blocked(ip); blocked {
+			c.Header("Retry-After", strconv.Itoa(int((retry+time.Second-1)/time.Second)))
+			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
+				"code":    429,
+				"message": "无效 API Token 的尝试次数过多，请稍后再试",
+			})
+			return
+		}
+	}
 
 	var tok model.APIToken
 	if err := db.Where("token_hash = ?", crypto.HashAPIToken(tokenStr)).First(&tok).Error; err != nil {
+		if failures != nil && errors.Is(err, gorm.ErrRecordNotFound) {
+			failures.Record(ip)
+		}
 		unauthorized(c, invalid)
 		return
 	}

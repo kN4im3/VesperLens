@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -52,6 +53,11 @@ func (h *APITokenHandler) Create(c *gin.Context) {
 	user := middleware.CurrentUser(c)
 	plain, tok, err := h.tokenSvc.Create(user.ID, req.Password, req.Name, req.ExpiresInDays, req.AllowLive)
 	if err != nil {
+		if errors.Is(err, service.ErrReauthLocked) {
+			h.authSvc.RecordAudit(user, "auth.reauth.locked", user.Username, "创建 API Token 被拒绝：账号因密码错误次数过多处于临时锁定", c.ClientIP())
+			Fail(c, http.StatusTooManyRequests, err.Error())
+			return
+		}
 		Fail(c, http.StatusBadRequest, err.Error())
 		return
 	}

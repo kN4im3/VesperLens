@@ -70,10 +70,15 @@ func (h *AuthHandler) ChangePassword(c *gin.Context) {
 	user := middleware.CurrentUser(c)
 	token, err := h.authSvc.ChangePassword(user.ID, req.OldPassword, req.NewPassword)
 	if err != nil {
+		if errors.Is(err, service.ErrReauthLocked) {
+			h.authSvc.RecordAudit(user, "auth.reauth.locked", user.Username, "修改密码被拒绝：账号因密码错误次数过多处于临时锁定", c.ClientIP())
+			Fail(c, http.StatusTooManyRequests, err.Error())
+			return
+		}
 		Fail(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	h.authSvc.RecordAudit(user, "auth.change_password", user.Username, "修改个人密码（其他设备上的登录已失效）", c.ClientIP())
+	h.authSvc.RecordAudit(user, "auth.change_password", user.Username, "修改个人密码（其他设备上的登录和全部 API Token 已失效）", c.ClientIP())
 	// Every previously issued token is now invalid; hand back a fresh one so this session continues.
 	OK(c, gin.H{"updated": true, "token": token})
 }
