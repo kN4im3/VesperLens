@@ -68,15 +68,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers,
   })
 
-  // Only end the session if it is still the one this request was sent with. After a password change
-  // the server revokes the old token while background requests may still be in flight; their late
-  // 401s must not log out the freshly issued replacement session.
-  if (res.status === 401 && useAuthStore.getState().token === token) {
+  // Everything below acts on the *session*, so it only applies if that session is still the one this
+  // request was sent with. After a password change the server revokes the old token while background
+  // requests may still be in flight; their late 401/403 responses must neither log out nor re-flag the
+  // freshly issued replacement session.
+  const sessionUnchanged = useAuthStore.getState().token === token
+
+  if (res.status === 401 && sessionUnchanged) {
     useAuthStore.getState().logout()
   }
 
   const json = (await res.json().catch(() => null)) as (ApiEnvelope<T> & { reason?: string }) | null
-  if (res.status === 403 && json?.reason === 'password_change_required') {
+  if (res.status === 403 && json?.reason === 'password_change_required' && sessionUnchanged) {
     // The server flagged this account while a session was already open: show the forced-change screen.
     const { user, setUser } = useAuthStore.getState()
     if (user && !user.must_change_password) setUser({ ...user, must_change_password: true })
