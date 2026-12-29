@@ -131,7 +131,7 @@ const SIDEBAR_KEY = 'vesperlens_sidebar_collapsed'
 export function AppLayout() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { user, logout, theme, toggleTheme, setAuth } = useAuthStore()
+  const { user, logout, theme, toggleTheme } = useAuthStore()
 
   // Desktop / iPad sidebar collapse state (auto-collapse on iPad portrait 768-1023px if not explicitly saved)
   const [collapsed, setCollapsed] = useState<boolean>(() => {
@@ -218,10 +218,13 @@ export function AppLayout() {
   const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setSavingPwd(true)
+    // Remember which session is changing the password: if it is gone by the time the response
+    // arrives (logout / another account), the new token must not be installed.
+    const requestedWith = useAuthStore.getState().token
     try {
       const res = await api.changePassword(oldPwd, newPwd)
       // The server revoked every older session; the returned token keeps this one signed in.
-      if (user) setAuth(res.token, { ...user, must_change_password: false })
+      useAuthStore.getState().replaceSession(requestedWith, res.token)
       toast.success('密码已修改，其他设备上的登录已失效')
       setPwdOpen(false)
       setOldPwd('')

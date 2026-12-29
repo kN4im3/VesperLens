@@ -13,6 +13,13 @@ interface AuthState {
   theme: 'dark' | 'light' // resolved effective theme
   setAuth: (token: string, user: User) => void
   setUser: (user: User) => void
+  /**
+   * Swap in the token issued by a successful password change, but only if the session that made the
+   * request is still the active one. If the user logged out (or signed in as someone else) while the
+   * request was in flight, the late response must not resurrect or overwrite that session.
+   * Returns whether the new token was installed.
+   */
+  replaceSession: (expectedToken: string | null, token: string) => boolean
   logout: () => void
   setThemeConfig: (patch: Partial<ThemeConfig>) => void
   resetThemeConfig: () => void
@@ -56,7 +63,7 @@ function loadInitialThemeConfig(): ThemeConfig {
 const initialThemeConfig = loadInitialThemeConfig()
 const initialResolved = applyThemeConfig(initialThemeConfig)
 
-export const useAuthStore = create<AuthState>((set) => ({
+export const useAuthStore = create<AuthState>((set, get) => ({
   token: readWithLegacy(TOKEN_KEY, LEGACY_TOKEN_KEY),
   user: loadInitialUser(),
   themeConfig: initialThemeConfig,
@@ -74,6 +81,18 @@ export const useAuthStore = create<AuthState>((set) => ({
     localStorage.setItem(USER_KEY, JSON.stringify(user))
     localStorage.removeItem(LEGACY_USER_KEY)
     set({ user })
+  },
+
+  replaceSession: (expectedToken, token) => {
+    const { token: current, user } = get()
+    if (!current || current !== expectedToken || !user) return false
+    const next: User = { ...user, must_change_password: false }
+    localStorage.setItem(TOKEN_KEY, token)
+    localStorage.setItem(USER_KEY, JSON.stringify(next))
+    localStorage.removeItem(LEGACY_TOKEN_KEY)
+    localStorage.removeItem(LEGACY_USER_KEY)
+    set({ token, user: next })
+    return true
   },
 
   logout: () => {

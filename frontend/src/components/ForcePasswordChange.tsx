@@ -14,7 +14,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
  * (the API refuses every other endpoint) until the user picks their own.
  */
 export function ForcePasswordChange() {
-  const { user, setAuth, logout } = useAuthStore()
+  const { user, logout } = useAuthStore()
   const [oldPwd, setOldPwd] = useState('')
   const [newPwd, setNewPwd] = useState('')
   const [confirmPwd, setConfirmPwd] = useState('')
@@ -27,9 +27,11 @@ export function ForcePasswordChange() {
       return
     }
     setSaving(true)
+    // If the user logs out (or switches account) while this is in flight, don't install the token.
+    const requestedWith = useAuthStore.getState().token
     try {
       const res = await api.changePassword(oldPwd, newPwd)
-      if (user) setAuth(res.token, { ...user, must_change_password: false })
+      useAuthStore.getState().replaceSession(requestedWith, res.token)
       toast.success('密码已修改')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '修改密码失败')
