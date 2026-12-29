@@ -23,6 +23,7 @@ import { LLMProvidersPage } from '@/pages/LLMProvidersPage'
 import { AIAssistantPage } from '@/pages/AIAssistantPage'
 import { UsersPage } from '@/pages/UsersPage'
 import { SettingsPage } from '@/pages/SettingsPage'
+import { APITokensPage } from '@/pages/APITokensPage'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -126,6 +127,7 @@ export default function App() {
               }
             />
             <Route path="settings" element={<SettingsPage />} />
+            <Route path="api-tokens" element={<APITokensPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

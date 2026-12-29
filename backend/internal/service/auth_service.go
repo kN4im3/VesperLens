@@ -213,20 +213,24 @@ func (s *AuthService) SetPasswordByAdmin(userID uint, newPass string) error {
 	if err != nil {
 		return err
 	}
-	res := s.db.Model(&model.User{}).Where("id = ?", userID).Updates(map[string]any{
-		"password_hash":        hash,
-		"token_version":        gorm.Expr("token_version + 1"),
-		"must_change_password": true,
-		"failed_login_count":   0,
-		"locked_until":         nil,
+	// An administrator reset is the "this account may be compromised" lever, so it also revokes the
+	// user's personal access tokens, not just their browser sessions.
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&model.User{}).Where("id = ?", userID).Updates(map[string]any{
+			"password_hash":        hash,
+			"token_version":        gorm.Expr("token_version + 1"),
+			"must_change_password": true,
+			"failed_login_count":   0,
+			"locked_until":         nil,
+		})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return errors.New("用户不存在")
+		}
+		return RevokeAllAPITokens(tx, userID)
 	})
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return errors.New("用户不存在")
-	}
-	return nil
 }
 
 // UnlockUser clears a temporary lockout immediately.

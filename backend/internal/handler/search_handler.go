@@ -40,6 +40,11 @@ func (h *SearchHandler) Search(c *gin.Context) {
 		return
 	}
 	user := middleware.CurrentUser(c)
+	if middleware.RequiresCacheOnly(c) {
+		// API tokens without allow_live never reach the upstream engines, whatever the body says.
+		req.CacheOnly = true
+		req.ForceLive = false
+	}
 	resp, err := h.searchSvc.Search(c.Request.Context(), user, req)
 	if err != nil {
 		Fail(c, http.StatusBadRequest, err.Error())
@@ -71,6 +76,10 @@ func (h *SearchHandler) CreateExportTask(c *gin.Context) {
 		return
 	}
 	user := middleware.CurrentUser(c)
+	if middleware.RequiresCacheOnly(c) {
+		req.CacheOnly = true
+		req.ForceLive = false
+	}
 	task, err := h.exportTaskSvc.CreateTask(user, req)
 	if err != nil {
 		Fail(c, http.StatusBadRequest, err.Error())

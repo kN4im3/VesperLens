@@ -678,3 +678,21 @@ export interface AIChatResponse {
   user_message: AIMessage
   assistant_message: AIMessage
 }
+
+/** A personal access token (the secret itself is only ever returned once, at creation). */
+export interface APIToken {
+  id: number
+  user_id: number
+  /** Only present in the administrator listing. */
+  username?: string
+  name: string
+  /** Leading characters of the token, to tell tokens apart. */
+  prefix: string
+  /** false = every search/export made with this token is served from the local cache only. */
+  allow_live: boolean
+  expires_at: string
+  last_used_at?: string | null
+  last_used_ip?: string
+  revoked_at?: string | null
+  created_at: string
+}

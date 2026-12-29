@@ -55,6 +55,7 @@ func NewRouter(ctx context.Context, cfg *config.Config, db *gorm.DB) *gin.Engine
 	creditH := NewCreditHandler(creditSvc)
 	enterpriseH := NewEnterpriseHandler(enterpriseSvc, authSvc)
 	aiH := NewAIHandler(llmSvc, aiSvc, authSvc)
+	tokenH := NewAPITokenHandler(service.NewAPITokenService(db), authSvc)
 
 	v1 := r.Group("/api/v1")
 	{
@@ -71,10 +72,17 @@ func NewRouter(ctx context.Context, cfg *config.Config, db *gorm.DB) *gin.Engine
 
 	authed := v1.Group("")
 	authed.Use(middleware.AuthRequired(cfg.JWTSecret, db))
+	// Personal access tokens get their own per-token budget (requests per minute) on top of the route allowlist.
+	authed.Use(middleware.NewAPITokenRateLimiter(ctx, 60, time.Minute))
 	{
 		// Account self-service
 		authed.GET("/auth/me", authH.Me)
 		authed.POST("/auth/password", authH.ChangePassword)
+
+		// Personal access tokens (browser sessions only: tokens cannot manage tokens)
+		authed.GET("/auth/tokens", tokenH.List)
+		authed.POST("/auth/tokens", tokenH.Create)
+		authed.DELETE("/auth/tokens/:id", tokenH.Revoke)
 
 		// Dashboard & Toolbox
 		authed.GET("/dashboard/stats", toolboxH.DashboardStats)
@@ -184,6 +192,9 @@ func NewRouter(ctx context.Context, cfg *config.Config, db *gorm.DB) *gin.Engine
 			admin.PUT("/settings", settingsH.Update)
 			admin.POST("/settings/clear-cache", settingsH.ClearCache)
 			admin.GET("/audit-logs", settingsH.ListAuditLogs)
+
+			admin.GET("/admin/tokens", tokenH.AdminList)
+			admin.DELETE("/admin/tokens/:id", tokenH.AdminRevoke)
 		}
 	}
 

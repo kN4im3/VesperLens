@@ -13,6 +13,27 @@ import (
 
 // NewIPRateLimiter enforces a per-IP sliding-window request limit and cleans up stale buckets when ctx is active.
 func NewIPRateLimiter(ctx context.Context, limit int, window time.Duration) gin.HandlerFunc {
+	return NewKeyedRateLimiter(ctx, limit, window, func(c *gin.Context) string {
+		if ip := c.ClientIP(); ip != "" {
+			return ip
+		}
+		return "unknown"
+	})
+}
+
+// NewAPITokenRateLimiter limits requests made with personal access tokens, per token. Requests
+// authenticated any other way are not counted (they have their own limits).
+func NewAPITokenRateLimiter(ctx context.Context, limit int, window time.Duration) gin.HandlerFunc {
+	return NewKeyedRateLimiter(ctx, limit, window, func(c *gin.Context) string {
+		if t := CurrentAPIToken(c); t != nil {
+			return "token:" + strconv.FormatUint(uint64(t.ID), 10)
+		}
+		return ""
+	})
+}
+
+// NewKeyedRateLimiter enforces a sliding-window limit per key. A handler returning an empty key is not limited.
+func NewKeyedRateLimiter(ctx context.Context, limit int, window time.Duration, keyFn func(*gin.Context) string) gin.HandlerFunc {
 	if limit <= 0 {
 		limit = 10
 	}
@@ -56,9 +77,10 @@ func NewIPRateLimiter(ctx context.Context, limit int, window time.Duration) gin.
 	}
 
 	return func(c *gin.Context) {
-		ip := c.ClientIP()
+		ip := keyFn(c)
 		if ip == "" {
-			ip = "unknown"
+			c.Next()
+			return
 		}
 		now := time.Now()
 		cutoff := now.Add(-window)
