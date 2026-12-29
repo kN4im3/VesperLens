@@ -182,6 +182,7 @@ The server needs no changes beyond being reachable over **https** (and being a v
      -- /usr/local/bin/vesperlens-mcp
    ```
 4. **Install the Skill** so the agent knows how to use the tools safely: copy [`skills/vesperlens`](skills/vesperlens/SKILL.md) into `~/.claude/skills/`.
+5. **Self-check** (optional, recommended): with `VESPERLENS_URL` and `VESPERLENS_TOKEN` set in your terminal, run `vesperlens-mcp --check`. It verifies the address, token, connectivity and the token's permission boundary in one go, without spending credits. See [`mcp/README.md`](mcp/README.md#自检).
 
 **What the agent can do** (10 fixed tools, all read-only except creating a cache-only export record)
 

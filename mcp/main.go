@@ -37,8 +37,21 @@ func run() error {
 			fmt.Println(version)
 			return nil
 		}
+		if a == "--check" || a == "-check" || a == "check" {
+			os.Exit(RunCheck(context.Background(), os.Stdout, CheckConfig{
+				URL:               os.Getenv("VESPERLENS_URL"),
+				Token:             os.Getenv("VESPERLENS_TOKEN"),
+				AllowInsecureHTTP: envBool("VESPERLENS_ALLOW_INSECURE_HTTP"),
+				AllowLive:         envBool("VESPERLENS_ALLOW_LIVE"),
+				Version:           version,
+			}))
+		}
 		if a == "--help" || a == "-h" {
 			fmt.Fprint(os.Stderr, "vesperlens-mcp — VesperLens 的 MCP 服务（stdio）\n\n"+
+				"用法：\n"+
+				"  vesperlens-mcp           作为 MCP 服务运行（由客户端启动，通过 stdin/stdout 通信）\n"+
+				"  vesperlens-mcp --check   自检：验证地址、令牌、连通性与权限边界，不消耗积分\n"+
+				"  vesperlens-mcp --version 显示版本\n\n"+
 				"环境变量：\n"+
 				"  VESPERLENS_URL                 平台地址，如 https://vesperlens.example.com（必填）\n"+
 				"  VESPERLENS_TOKEN               个人 API Token（以 vl_ 开头，必填）\n"+

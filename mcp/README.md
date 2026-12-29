@@ -89,6 +89,18 @@ claude mcp add vesperlens \
 
 配套的使用手册见 [`skills/vesperlens/SKILL.md`](../skills/vesperlens/SKILL.md)，把整个 `skills/vesperlens` 目录放进客户端的 skills 目录（如 `~/.claude/skills/`）即可让 Agent 学会如何正确使用这些工具。
 
+### 自检
+
+配置好后，先运行一次自检，再交给 Agent 用（环境变量与上面注册时填的一致；令牌用 `read -rs` 输入，不会进 shell 历史）：
+
+```bash
+export VESPERLENS_URL=https://你的平台域名
+read -rs VESPERLENS_TOKEN; export VESPERLENS_TOKEN
+vesperlens-mcp --check
+```
+
+它只发只读请求和一次**仅缓存**检索（0 积分，不联系上游引擎），依次检查：地址与令牌格式、能否连上并通过认证、令牌是否被限制在只读白名单内（管理类接口应被拒绝，若竟然能访问会判失败）、可用的测绘引擎、企业库/备案/积分读取、缓存检索，以及 MCP 协议握手。通过时退出码为 0，有 `✗` 时为 1；报告里不会出现令牌。
+
 ## 工具
 
 | 工具 | 用途 |
