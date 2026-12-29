@@ -48,6 +48,16 @@ import type {
 
 const BASE_URL = '/api/v1'
 
+/** An error response from the server (as opposed to a network failure, which surfaces as a plain Error). */
+export class ApiError extends Error {
+  status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
 interface ApiEnvelope<T> {
   code: number
   message: string
@@ -87,7 +97,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
   }
   if (!res.ok || !json || json.code !== 0) {
-    throw new Error(json?.message || `请求失败 (HTTP ${res.status})`)
+    throw new ApiError(json?.message || `请求失败 (HTTP ${res.status})`, res.status)
   }
   return json.data
 }
