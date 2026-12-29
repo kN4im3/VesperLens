@@ -1,0 +1,58 @@
+name: Release vesperlens-mcp
+
+# Publish prebuilt vesperlens-mcp binaries when a tag like `mcp-v1.2.3` (or `mcp-v1.2.3-rc.1`) is pushed.
+# Users then download an archive instead of installing a Go toolchain (see mcp/README.md).
+on:
+  push:
+    tags:
+      - "mcp-v*"
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Build and publish release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # create the GitHub release and upload the archives
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: mcp/go.mod
+          cache-dependency-path: mcp/go.sum
+      - name: Test
+        working-directory: mcp
+        run: go test -race -count=1 ./...
+      - name: Package
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          # package.sh rejects anything that is not a strict semver, so a hostile tag name cannot reach
+          # the linker flags or file names.
+          version="${TAG#mcp-v}"
+          mcp/scripts/package.sh "$version" dist
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Verify checksums
+        working-directory: dist
+        run: sha256sum -c SHA256SUMS
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cat > notes.md <<NOTES
+          ## vesperlens-mcp ${VERSION}
+
+          MCP server that lets local AI agents (Claude Code, Claude Desktop, Cursor, ...) query a VesperLens
+          platform with a personal API token. Setup and the security model: [mcp/README.md](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/mcp/README.md).
+
+          **Install:** download the archive for your system, check it against \`SHA256SUMS\`, unpack, and put
+          \`vesperlens-mcp\` somewhere stable. The binaries are not code-signed.
+          NOTES
+          sed -i 's/^          //' notes.md
+          flags=()
+          if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$TAG" dist/* --title "vesperlens-mcp ${VERSION}" --notes-file notes.md "${flags[@]}"
