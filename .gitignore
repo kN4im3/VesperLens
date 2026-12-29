@@ -34,3 +34,5 @@ certs/
 .idea/
 .vscode/
 *.log
+/mcp/bin/
+/mcp/vesperlens-mcp

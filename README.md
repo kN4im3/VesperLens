@@ -152,6 +152,11 @@ Every user can create personal access tokens under **user menu → API Token** (
 curl -H "Authorization: Bearer $VESPERLENS_TOKEN" https://your-host/api/v1/search/presets
 ```
 
+
+### Connect local AI agents (MCP server + Skill)
+
+[`mcp/`](mcp/README.md) contains `vesperlens-mcp`, a small stdio [MCP](https://modelcontextprotocol.io) server that lets Claude Code, Claude Desktop, Cursor and other MCP clients query this platform with a personal API token, and [`skills/vesperlens/SKILL.md`](skills/vesperlens/SKILL.md) is the matching playbook for the agent. It exposes a fixed, narrow set of read-only tools (asset search, enterprise graph, ICP records, account status, cache-only export), serves from the local cache by default (0 credits), marks every result as untrusted data to blunt prompt injection from scanned content, and refuses to send the token over plaintext HTTP or follow redirects. See [`mcp/README.md`](mcp/README.md) for the security model, install and client configuration.
+
 ---
 
 ## Project Structure
