@@ -98,6 +98,9 @@ Adaptive UI for desktop, tablet, and mobile viewports (`< 768px` slide-out navig
 - **Credit Ledger & Cache-First Protection**
   - **Cache-First PostgreSQL query cache** avoids burning credits on repeated queries within TTL
   - Dedicated **Credit Ledger** page tracks consumption and cache savings by engine and scenario, alongside per-user daily live query limits
+- **Agent & Script Integration (Personal API Tokens + MCP)**
+  - Per-user `vl_…` API tokens (hashed at rest, read-only route allowlist, cache-only by default, revoked with the account) for scripts and local agents
+  - Official-SDK **MCP server** (`vesperlens-mcp`) plus a ready-made **Skill**, so Claude Code / Claude Desktop / Cursor can query assets, enterprise graphs and ICP records at 0 credits, with every result marked as untrusted data
 - **Batch Mapping, Asset Ledgers, Monitoring & Toolbox**
   - Sharded batch search for up to 200 targets and background async export tasks (XLSX / CSV / JSON)
   - Project asset ledgers with triage status workflows, tags, notes, and exports
@@ -120,8 +123,8 @@ Adaptive UI for desktop, tablet, and mobile viewports (`< 768px` slide-out navig
    docker compose up -d --build
    ```
    For built-in Docker Caddy HTTPS or host Caddy / Nginx reverse proxying, jump to the [Multi-Mode Deployment Guide](#multi-mode-deployment-guide).
-3. **Sign in and change the default password**:
-   Open `http://127.0.0.1:8088` (or your reverse-proxied domain), log in with the admin credentials from `.env`, and change the password from the top-right user menu.
+3. **Sign in and set your own password**:
+   Open `http://127.0.0.1:8088` (or your reverse-proxied domain) and log in with the admin credentials from `.env`. If the account still uses a publicly documented default password, the platform requires you to set a new one before anything else; you can change it again any time from the top-right user menu.
 4. **Configure mapping engine API keys**:
    Go to **Platform Management → Search Engines**, add API keys for 360 Quake / ZoomEye / FOFA (one key per line for pooling), enable the engines, and run a connectivity test.
 5. **(Optional) Configure an LLM and enable the AI Assistant**:
@@ -174,16 +177,19 @@ vesperlens/
 │       ├── model/          # Database models (including LLM & AI chat models)
 │       ├── provider/       # Quake v3 / ZoomEye v2 / FOFA v1 adapters & dedup
 │       └── service/        # Cache, LLM client, AI agent, enterprise, monitors, etc.
-├── frontend/               # React 19 + Vite 6 + TypeScript + Tailwind v4 + shadcn/ui
+├── frontend/               # React 19 + Vite 6 + TypeScript + Tailwind v4 + shadcn/ui (route-level code splitting)
+├── mcp/                    # vesperlens-mcp: stdio MCP server for local AI agents (separate Go module)
+├── skills/vesperlens/      # SKILL.md playbook that teaches an agent to use the MCP tools safely
 ├── deploy/
 │   ├── caddy/              # Built-in Docker Caddy configs (Auto HTTPS / Cloudflare Origin CA)
 │   ├── host/               # Host-machine Caddy / Nginx reverse-proxy templates
 │   └── systemd/            # Linux systemd unit template for binary deployment
+├── .github/workflows/      # CI: backend (with PostgreSQL), MCP, frontend, compose validation
 ├── docs/screenshots/       # README screenshots
 ├── .env.example            # Full environment variable template
 ├── docker-compose.yml      # Default without Caddy; enable via --profile caddy
 ├── Dockerfile              # Multi-stage build (single Go + static SPA image)
-├── Makefile                # Local test and standalone binary build helpers
+├── Makefile                # Local test, standalone binary and MCP build helpers
 ├── LICENSE                 # MIT License
 ├── SECURITY.md             # Security policy & authorized-use disclaimer
 └── CONTRIBUTING.md         # Contributor guide
@@ -358,6 +364,7 @@ cd frontend && npm install && npm run dev
 - Accounts are temporarily locked for 15 minutes after 5 consecutive failed logins (administrators can unlock from the Users page); the response never reveals whether a user exists or is locked, and attempts during a lock do not extend it;
 - Publicly documented default passwords, and passwords chosen by an administrator, are temporary: the user is forced to set their own before using the platform;
 - Personal API tokens are hashed at rest, limited to a read-only route allowlist, cache-only unless explicitly granted live access, and revoked with the account state (see *Personal API Tokens*);
+- The MCP server exposes a fixed read-only tool set, defaults to cache-only (0 credits; live queries need three separate opt-ins), treats all returned scan data as untrusted to blunt prompt injection, and refuses plaintext HTTP to non-local hosts and redirects so the token cannot leak (see [`mcp/README.md`](mcp/README.md));
 - See [SECURITY.md](./SECURITY.md) for vulnerability reporting and hardening recommendations.
 
 ---

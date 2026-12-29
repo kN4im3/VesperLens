@@ -37,6 +37,12 @@ go vet ./...
 go test -race -count=1 ./...
 go build -o /dev/null ./cmd/server
 
+# MCP 服务（独立 Go module）
+cd ../mcp
+gofmt -l .        # 应无任何输出
+go vet ./...
+go test -race -count=1 ./...
+
 # 前端类型检查与生产构建
 cd ../frontend
 npm run build
@@ -62,7 +68,7 @@ cd backend && go test -race -count=1 ./...
 ### 持续集成
 
 `.github/workflows/ci.yml` 会在每个 PR 与推送到 `main` 时自动运行：后端 gofmt / vet / build / 带竞态检测的测试（含 PostgreSQL 服务容器）、
-前端类型检查与构建、`docker-compose.yml` 配置校验。请在合并前确保全部通过。
+MCP 服务的 gofmt / vet / 竞态测试与 5 个平台的交叉编译、前端类型检查与构建、`docker-compose.yml` 配置校验。请在合并前确保全部通过。
 
 ## 代码与 PR 规范
 

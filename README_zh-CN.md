@@ -98,6 +98,9 @@
 - **积分明细 & 缓存风控**
   - **Cache-First 本地 PostgreSQL 缓存**，相同查询在 TTL 内不重复扣费
   - 独立「积分明细」视图统计各引擎/场景消耗与缓存节省额度，支持按用户限制每日实时查询次数
+- **Agent 与脚本接入（个人 API Token + MCP）**
+  - 每位用户可创建 `vl_…` 个人 API Token（哈希存储、仅限只读接口白名单、默认只读缓存、随账号状态自动吊销），供脚本与本地 Agent 使用
+  - 基于官方 SDK 的 **MCP 服务**（`vesperlens-mcp`）与配套 **Skill**：Claude Code / Claude Desktop / Cursor 等可以 0 积分检索资产、企业图谱与 ICP 备案，所有结果都标记为不可信数据
 - **批量测绘、资产台账、监控告警与工具箱**
   - 单批最多 200 个目标分片测绘，支持后台异步生成 XLSX / CSV / JSON 导出任务
   - 项目资产台账支持状态流转、标签备注与导出
@@ -120,8 +123,8 @@
    docker compose up -d --build
    ```
    如需容器内置 Caddy 自动 HTTPS 或配合宿主机 Caddy / Nginx 使用，请直接跳转 [多模式部署指南](#多模式部署指南)。
-3. **登录并修改初始密码**：
-   访问 `http://127.0.0.1:8088`（或你的反代域名），使用 `.env` 中的管理员账号登录，在右上角菜单及时修改密码。
+3. **登录并设置自己的密码**：
+   访问 `http://127.0.0.1:8088`（或你的反代域名），使用 `.env` 中的管理员账号登录。如果账号仍在使用公开的默认密码，平台会要求你先设置新密码才能继续；之后也可随时在右上角菜单再次修改。
 4. **配置测绘引擎 API Key**：
    进入 **「平台管理 → 测绘引擎」**，填入 360 Quake / ZoomEye / FOFA 的 API Key（支持多行 Key 轮询池）并启用，点击测试连通性确认额度正常。
 5. **（可选）配置大模型并启用 AI 助手**：
@@ -157,16 +160,19 @@ vesperlens/
 │       ├── model/          # 数据表模型（含 LLM / AI 对话模型）
 │       ├── provider/       # Quake v3 / ZoomEye v2 / FOFA v1 适配器与跨源去重
 │       └── service/        # 搜索缓存、LLM 客户端、AI Agent、企业情报、监控调度等
-├── frontend/               # React 19 + Vite 6 + TypeScript + Tailwind v4 + shadcn/ui
+├── frontend/               # React 19 + Vite 6 + TypeScript + Tailwind v4 + shadcn/ui（路由级按需加载）
+├── mcp/                    # vesperlens-mcp：面向本地 AI Agent 的 stdio MCP 服务（独立 Go module）
+├── skills/vesperlens/      # SKILL.md：教 Agent 安全使用这些 MCP 工具的手册
 ├── deploy/
 │   ├── caddy/              # Docker 内置 Caddy 配置（Auto HTTPS / Cloudflare Origin CA）
 │   ├── host/               # 宿主机（物理机）Caddy / Nginx 反向代理模板
 │   └── systemd/            # Linux systemd 二进制托管模板
+├── .github/workflows/      # CI：后端（含 PostgreSQL）、MCP、前端、compose 校验
 ├── docs/screenshots/       # README 运行截图
 ├── .env.example            # 环境变量完整模板
 ├── docker-compose.yml      # 默认无 Caddy；通过 --profile caddy 启用内置 Caddy
 ├── Dockerfile              # 多阶段构建（Go + 前端一体化镜像）
-├── Makefile                # 本地测试与单机二进制生产构建
+├── Makefile                # 本地测试、单机二进制与 MCP 构建
 ├── LICENSE                 # MIT 开源许可证
 ├── SECURITY.md             # 安全政策与合法授权声明
 └── CONTRIBUTING.md         # 贡献指南
@@ -360,6 +366,7 @@ curl -H "Authorization: Bearer $VESPERLENS_TOKEN" https://your-host/api/v1/searc
 - 账号级防暴力破解：连续 5 次登录失败后账号临时锁定 15 分钟（管理员可在「用户管理」页解锁）；响应不会泄露用户是否存在或是否被锁定，锁定期间的尝试不会延长锁定；
 - 公开的默认密码以及由管理员设置的密码都属于临时密码：用户必须先设置自己的密码才能使用平台；
 - 个人 API Token 以哈希存储，仅可访问只读接口白名单，默认只读缓存，并随账号状态自动吊销（详见「个人 API Token」）；
+- MCP 服务只暴露固定的只读工具集，默认只读缓存（0 积分，实时查询需要三重独立开启），把返回的扫描数据一律视为不可信以抵御提示注入，并拒绝对非本机地址使用明文 HTTP 及跟随重定向，避免令牌泄露（详见 [`mcp/README.md`](mcp/README.md)）；
 - 漏洞上报流程与更多安全加固建议请参阅 [SECURITY.md](./SECURITY.md)。
 
 ---
