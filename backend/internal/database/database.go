@@ -91,6 +91,8 @@ func seedDefaults(db *gorm.DB, cfg *config.Config) error {
 		log.Printf("[VesperLens] Initialized default admin account: username=%s", cfg.DefaultAdminUser)
 	}
 
+	warnDefaultAdminPasswords(db)
+
 	// 2. Seed provider configs (Quake v3, ZoomEye v2, FOFA v1)
 	defaultProviders := []model.ProviderConfig{
 		{
@@ -148,4 +150,23 @@ func seedDefaults(db *gorm.DB, cfg *config.Config) error {
 	}
 
 	return nil
+}
+
+// knownDefaultPasswords are the publicly documented initial admin passwords (current and legacy brand).
+var knownDefaultPasswords = []string{"VesperLens@2026", "CyberLens@2026"}
+
+// warnDefaultAdminPasswords logs a loud warning when any active admin still uses a publicly known default password.
+func warnDefaultAdminPasswords(db *gorm.DB) {
+	var admins []model.User
+	if err := db.Where("role = ? AND active = ?", model.RoleAdmin, true).Find(&admins).Error; err != nil {
+		return
+	}
+	for _, a := range admins {
+		for _, pw := range knownDefaultPasswords {
+			if crypto.CheckPassword(a.PasswordHash, pw) {
+				log.Printf("[VesperLens] WARNING: admin account %q still uses a publicly known default password — change it immediately (Settings → Users) before exposing this service.", a.Username)
+				break
+			}
+		}
+	}
 }

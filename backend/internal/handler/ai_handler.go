@@ -1,11 +1,13 @@
 package handler
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
 
 	"vesperlens/internal/middleware"
+	"vesperlens/internal/model"
 	"vesperlens/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -34,6 +36,12 @@ func (h *AIHandler) ListLLMProviders(c *gin.Context) {
 	if err != nil {
 		Fail(c, http.StatusInternalServerError, "获取大模型配置失败")
 		return
+	}
+	// Endpoint addresses may point to internal hosts; only admins need to see them.
+	if user := middleware.CurrentUser(c); user == nil || user.Role != model.RoleAdmin {
+		for i := range list {
+			list[i].BaseURL = ""
+		}
 	}
 	OK(c, list)
 }
@@ -168,6 +176,10 @@ func (h *AIHandler) Chat(c *gin.Context) {
 	user := middleware.CurrentUser(c)
 	resp, err := h.aiSvc.Chat(c.Request.Context(), user, req)
 	if err != nil {
+		if errors.Is(err, service.ErrAIRateLimited) {
+			Fail(c, http.StatusTooManyRequests, err.Error())
+			return
+		}
 		Fail(c, http.StatusBadRequest, err.Error())
 		return
 	}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -256,13 +257,41 @@ func normalizeLLMProtocol(p string) (string, error) {
 
 func validateLLMBaseURL(raw string) (string, error) {
 	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
-	if _, err := ValidateExternalURL(trimmed, AllowPrivateLLM()); err != nil {
+	u, err := ValidateExternalURL(trimmed, AllowPrivateLLM())
+	if err == nil {
+		// The request path is built by appending to the raw string, so a query or fragment would
+		// swallow the suffix and silently redirect the authenticated call to another handler.
+		if u.User != nil {
+			return "", errors.New("接口地址不能包含用户名或密码")
+		}
+		if u.RawQuery != "" || u.Fragment != "" || strings.ContainsAny(trimmed, "?#") {
+			return "", errors.New("接口地址不能包含查询参数（?）或锚点（#），请只填写基础路径，如 https://api.example.com/v1")
+		}
+	}
+	if err != nil {
 		if !AllowPrivateLLM() && (strings.Contains(err.Error(), "内网") || strings.Contains(err.Error(), "本地")) {
 			return "", fmt.Errorf("%s（若对接本地 Ollama / 内网 vLLM，请在环境变量设置 VESPERLENS_ALLOW_PRIVATE_LLM=true）", err.Error())
 		}
 		return "", err
 	}
 	return trimmed, nil
+}
+
+// sameLLMBaseURL reports whether two endpoint URLs target the same place. Scheme and host are
+// case-insensitive, while path and query stay case-sensitive (gateways may route on them);
+// trailing slashes are ignored. Anything that fails to parse is treated as different.
+func sameLLMBaseURL(a, b string) bool {
+	norm := func(raw string) (string, bool) {
+		u, err := url.Parse(strings.TrimSpace(raw))
+		if err != nil || u.Host == "" {
+			return "", false
+		}
+		path := strings.TrimRight(u.EscapedPath(), "/")
+		return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host) + path + "?" + u.RawQuery, true
+	}
+	na, okA := norm(a)
+	nb, okB := norm(b)
+	return okA && okB && na == nb
 }
 
 func clampLLMParams(temp *float64, maxTokens *int, timeoutSec *int) (float64, int, int) {
@@ -422,11 +451,13 @@ func (s *LLMService) UpdateProvider(id uint, in LLMProviderInput) (*model.LLMPro
 			}
 			rec.Protocol = protocol
 		}
+		baseURLChanged := false
 		if strings.TrimSpace(in.BaseURL) != "" {
 			baseURL, err := validateLLMBaseURL(in.BaseURL)
 			if err != nil {
 				return err
 			}
+			baseURLChanged = !sameLLMBaseURL(baseURL, rec.BaseURL)
 			rec.BaseURL = baseURL
 		}
 		if m := strings.TrimSpace(in.Model); m != "" {
@@ -456,7 +487,10 @@ func (s *LLMService) UpdateProvider(id uint, in LLMProviderInput) (*model.LLMPro
 
 		switch strings.TrimSpace(in.APIKey) {
 		case "":
-			// keep existing key
+			// A stored key must never be silently forwarded to a different endpoint.
+			if baseURLChanged && rec.APIKeyEnc != "" {
+				return errors.New("修改接口地址时必须重新输入 API Key（或清除已保存的 Key），避免旧 Key 被发送到新地址")
+			}
 		case "__CLEAR__":
 			rec.APIKeyEnc = ""
 			rec.APIKeyMasked = ""

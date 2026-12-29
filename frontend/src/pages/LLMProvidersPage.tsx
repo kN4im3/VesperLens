@@ -51,6 +51,21 @@ interface FormState {
   description: string
 }
 
+// Mirrors the backend check: scheme/host are case-insensitive, path/query are case-sensitive.
+function sameBaseURL(a: string, b: string): boolean {
+  const norm = (raw: string): string | null => {
+    try {
+      const u = new URL(raw.trim())
+      return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, '')}?${u.search.replace(/^\?/, '')}`
+    } catch {
+      return null
+    }
+  }
+  const na = norm(a)
+  const nb = norm(b)
+  return na !== null && na === nb
+}
+
 const DEFAULT_FORM: FormState = {
   name: '',
   vendor: 'openai',
@@ -580,6 +595,13 @@ export function LLMProvidersPage() {
                 }
                 className="font-mono text-xs"
               />
+              {editing?.has_key &&
+                form.api_key.trim() === '' &&
+                !sameBaseURL(form.base_url, editing.base_url) && (
+                  <p className="text-xs text-amber-600">
+                    已修改接口地址：为避免旧 Key 被发送到新地址，请重新输入 API Key（或输入 __CLEAR__ 清空）。
+                  </p>
+                )}
             </div>
 
             <div className="grid grid-cols-3 gap-3">
