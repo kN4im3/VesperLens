@@ -15,6 +15,25 @@
 
 ## 安装
 
+### 方式一：下载预编译二进制（推荐）
+
+到仓库的 **Releases** 页面，下载标题为 `vesperlens-mcp x.y.z` 的版本中与你系统对应的压缩包（`linux`/`darwin`(macOS)/`windows`，`amd64`/`arm64`），校验后解压：
+
+```bash
+# 校验（Linux）；macOS 用 shasum -a 256 -c SHA256SUMS --ignore-missing
+sha256sum -c SHA256SUMS --ignore-missing
+
+tar -xzf vesperlens-mcp_<版本>_<系统>_<架构>.tar.gz
+sudo install vesperlens-mcp_*/vesperlens-mcp /usr/local/bin/vesperlens-mcp
+vesperlens-mcp --version
+```
+
+二进制**没有代码签名**：macOS 若用浏览器下载，可能提示“无法验证开发者”，执行
+`xattr -d com.apple.quarantine /usr/local/bin/vesperlens-mcp` 即可（用 curl 下载不会有这个标记）；Windows 可能出现 SmartScreen 提示。
+不放心的话请用方式二自行编译，并用 `SHA256SUMS` 核对下载文件。
+
+### 方式二：从源码编译
+
 需要 Go 1.25+：
 
 ```bash
@@ -82,6 +101,17 @@ claude mcp add vesperlens \
 | `query_icp` | ICP 备案 |
 | `get_account_status` | 账号、近期积分消耗/节省、已配置引擎 |
 | `create_export_task` / `list_export_tasks` | 异步导出（仅缓存；文件需在网页端下载） |
+
+## 发布（维护者）
+
+打一个形如 `mcp-vX.Y.Z`（预发布如 `mcp-vX.Y.Z-rc.1`）的 tag 并推送，`.github/workflows/release-mcp.yml` 会先跑测试，再用
+`mcp/scripts/package.sh` 构建 5 个平台的压缩包与 `SHA256SUMS`，并创建 GitHub Release。版本号必须是严格的语义化版本，否则脚本会拒绝。
+
+```bash
+git tag mcp-v0.1.0 && git push origin mcp-v0.1.0
+```
+
+CI 会在每个 PR 里用同一个脚本演练一遍打包，所以发布流程坏了会在 PR 阶段就发现。
 
 ## 开发
 

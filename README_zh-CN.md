@@ -354,7 +354,7 @@ curl -H "Authorization: Bearer $VESPERLENS_TOKEN" https://your-host/api/v1/searc
 
 ### 接入本地 AI Agent（MCP 服务 + Skill）
 
-[`mcp/`](mcp/README.md) 提供 `vesperlens-mcp`：一个基于 stdio 的小型 [MCP](https://modelcontextprotocol.io) 服务，让 Claude Code、Claude Desktop、Cursor 等支持 MCP 的客户端凭个人 API Token 查询本平台；[`skills/vesperlens/SKILL.md`](skills/vesperlens/SKILL.md) 是配套给 Agent 的使用手册。它只暴露固定且很窄的只读工具集（资产检索、企业股权图谱、ICP 备案、账号状态、仅缓存导出），默认只查本地缓存（0 积分），所有结果都标记为不可信数据以抵御来自扫描内容的提示注入，并拒绝通过明文 HTTP 发送令牌、不跟随重定向。安全模型、安装与客户端配置详见 [`mcp/README.md`](mcp/README.md)。
+[`mcp/`](mcp/README.md) 提供 `vesperlens-mcp`：一个基于 stdio 的小型 [MCP](https://modelcontextprotocol.io) 服务，让 Claude Code、Claude Desktop、Cursor 等支持 MCP 的客户端凭个人 API Token 查询本平台；[`skills/vesperlens/SKILL.md`](skills/vesperlens/SKILL.md) 是配套给 Agent 的使用手册。它只暴露固定且很窄的只读工具集（资产检索、企业股权图谱、ICP 备案、账号状态、仅缓存导出），默认只查本地缓存（0 积分），所有结果都标记为不可信数据以抵御来自扫描内容的提示注入，并拒绝通过明文 HTTP 发送令牌、不跟随重定向。`mcp-v*` 的 GitHub Release 附带 Linux / macOS / Windows 预编译二进制，无需安装 Go。安全模型、安装与客户端配置详见 [`mcp/README.md`](mcp/README.md)。
 
 ---
 
