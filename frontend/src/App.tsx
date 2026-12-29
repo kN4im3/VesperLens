@@ -63,10 +63,16 @@ function SessionHydrator() {
       queryClient.clear()
     }
     if (!token) return
+    const requestedWith = token
     api
       .me()
-      .then(setUser)
-      .catch(() => logout())
+      .then((u) => {
+        // Ignore a slow response that belongs to a session that has since been replaced.
+        if (useAuthStore.getState().token === requestedWith) setUser(u)
+      })
+      .catch(() => {
+        if (useAuthStore.getState().token === requestedWith) logout()
+      })
   }, [token, setUser, logout])
 
   useEffect(() => {

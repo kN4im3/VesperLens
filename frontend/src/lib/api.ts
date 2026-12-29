@@ -68,7 +68,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers,
   })
 
-  if (res.status === 401) {
+  // Only end the session if it is still the one this request was sent with. After a password change
+  // the server revokes the old token while background requests may still be in flight; their late
+  // 401s must not log out the freshly issued replacement session.
+  if (res.status === 401 && useAuthStore.getState().token === token) {
     useAuthStore.getState().logout()
   }
 
