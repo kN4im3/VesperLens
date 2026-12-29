@@ -2,28 +2,31 @@ import { useEffect, useRef } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import { useAuthStore } from '@/store/authStore'
 import { AppLayout } from '@/components/layout/AppLayout'
 import { ForcePasswordChange } from '@/components/ForcePasswordChange'
 import { LoginPage } from '@/pages/LoginPage'
-import { DashboardPage } from '@/pages/DashboardPage'
-import { SearchPage } from '@/pages/SearchPage'
-import { BatchSearchPage } from '@/pages/BatchSearchPage'
-import { ProjectsPage } from '@/pages/ProjectsPage'
-import { MonitorsPage } from '@/pages/MonitorsPage'
-import { ToolboxPage } from '@/pages/ToolboxPage'
-import { HistoryPage } from '@/pages/HistoryPage'
-import { CreditsPage } from '@/pages/CreditsPage'
-import { EnterprisesPage } from '@/pages/EnterprisesPage'
-import { ICPPage } from '@/pages/ICPPage'
-import { EnterpriseAggregatePage } from '@/pages/EnterpriseAggregatePage'
-import { ProvidersPage } from '@/pages/ProvidersPage'
-import { LLMProvidersPage } from '@/pages/LLMProvidersPage'
-import { AIAssistantPage } from '@/pages/AIAssistantPage'
-import { UsersPage } from '@/pages/UsersPage'
-import { SettingsPage } from '@/pages/SettingsPage'
-import { APITokensPage } from '@/pages/APITokensPage'
+import { lazyPage } from '@/lib/lazyPage'
+
+// Route-level code splitting: each page is downloaded the first time it is visited.
+const DashboardPage = lazyPage(() => import('@/pages/DashboardPage'), 'DashboardPage')
+const SearchPage = lazyPage(() => import('@/pages/SearchPage'), 'SearchPage')
+const BatchSearchPage = lazyPage(() => import('@/pages/BatchSearchPage'), 'BatchSearchPage')
+const ProjectsPage = lazyPage(() => import('@/pages/ProjectsPage'), 'ProjectsPage')
+const MonitorsPage = lazyPage(() => import('@/pages/MonitorsPage'), 'MonitorsPage')
+const ToolboxPage = lazyPage(() => import('@/pages/ToolboxPage'), 'ToolboxPage')
+const HistoryPage = lazyPage(() => import('@/pages/HistoryPage'), 'HistoryPage')
+const CreditsPage = lazyPage(() => import('@/pages/CreditsPage'), 'CreditsPage')
+const EnterprisesPage = lazyPage(() => import('@/pages/EnterprisesPage'), 'EnterprisesPage')
+const ICPPage = lazyPage(() => import('@/pages/ICPPage'), 'ICPPage')
+const EnterpriseAggregatePage = lazyPage(() => import('@/pages/EnterpriseAggregatePage'), 'EnterpriseAggregatePage')
+const ProvidersPage = lazyPage(() => import('@/pages/ProvidersPage'), 'ProvidersPage')
+const LLMProvidersPage = lazyPage(() => import('@/pages/LLMProvidersPage'), 'LLMProvidersPage')
+const AIAssistantPage = lazyPage(() => import('@/pages/AIAssistantPage'), 'AIAssistantPage')
+const UsersPage = lazyPage(() => import('@/pages/UsersPage'), 'UsersPage')
+const SettingsPage = lazyPage(() => import('@/pages/SettingsPage'), 'SettingsPage')
+const APITokensPage = lazyPage(() => import('@/pages/APITokensPage'), 'APITokensPage')
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -71,8 +74,12 @@ function SessionHydrator() {
         // Ignore a slow response that belongs to a session that has since been replaced.
         if (useAuthStore.getState().token === requestedWith) setUser(u)
       })
-      .catch(() => {
-        if (useAuthStore.getState().token === requestedWith) logout()
+      .catch((err: unknown) => {
+        // Only end the session when the server actually refused it (expired / revoked token, disabled
+        // account). A network failure - an offline moment, or the request being aborted because the
+        // page is reloading - says nothing about the session and must not log the user out.
+        const refused = err instanceof ApiError && (err.status === 401 || err.status === 403)
+        if (refused && useAuthStore.getState().token === requestedWith) logout()
       })
   }, [token, setUser, logout])
 

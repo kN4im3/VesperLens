@@ -13,17 +13,19 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          'react-vendor': ['react', 'react-dom', 'react-router-dom', '@tanstack/react-query', 'zustand'],
-          'ui-vendor': [
-            '@radix-ui/react-dialog',
-            '@radix-ui/react-label',
-            '@radix-ui/react-slot',
-            '@radix-ui/react-switch',
-            '@radix-ui/react-tabs',
-            'sonner',
-          ],
-          icons: ['lucide-react'],
+        // Group the long-lived vendor code into stable chunks so an app update doesn't invalidate it.
+        // (Function form: the object form only matches bare package names and misses subpaths such as
+        // react-dom/client, which silently left React DOM inside the main bundle.)
+        manualChunks(id: string) {
+          if (!id.includes('node_modules')) return undefined
+          if (/node_modules\/(react|react-dom|scheduler|react-router|react-router-dom|@tanstack|zustand)\//.test(id)) {
+            return 'react-vendor'
+          }
+          if (/node_modules\/(@radix-ui|sonner|class-variance-authority|clsx|tailwind-merge)\//.test(id)) {
+            return 'ui-vendor'
+          }
+          if (id.includes('node_modules/lucide-react/')) return 'icons'
+          return undefined
         },
       },
     },

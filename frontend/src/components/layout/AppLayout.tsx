@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { RouteBoundary } from '@/components/layout/RouteBoundary'
 import { useQuery } from '@tanstack/react-query'
 import {
   Radar,
@@ -759,7 +760,9 @@ export function AppLayout() {
 
         {/* Page Content with responsive padding */}
         <main className="flex-1 overflow-auto p-3 sm:p-5 lg:p-6">
-          <Outlet />
+          <RouteBoundary>
+            <Outlet />
+          </RouteBoundary>
         </main>
       </div>
 
