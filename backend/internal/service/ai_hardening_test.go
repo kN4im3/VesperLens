@@ -44,3 +44,24 @@ func TestSameLLMBaseURL(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateLLMBaseURLRejectsQueryFragmentAndUserinfo(t *testing.T) {
+	t.Setenv("VESPERLENS_ALLOW_PRIVATE_LLM", "")
+	t.Setenv("CYBERLENS_ALLOW_PRIVATE_LLM", "")
+	bad := []string{
+		"https://gw.example.com/v1#other",
+		"https://gw.example.com/v1?x=1",
+		"https://gw.example.com/v1?",
+		"https://gw.example.com/v1#",
+		"https://user:pass@gw.example.com/v1",
+	}
+	for _, raw := range bad {
+		if _, err := validateLLMBaseURL(raw); err == nil {
+			t.Errorf("validateLLMBaseURL(%q) should be rejected", raw)
+		}
+	}
+	got, err := validateLLMBaseURL(" https://api.openai.com/v1/ ")
+	if err != nil || got != "https://api.openai.com/v1" {
+		t.Errorf("valid URL rejected or not normalized: %q %v", got, err)
+	}
+}
