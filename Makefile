@@ -9,8 +9,9 @@ build-all:
 run-prod: build-all
 	cd backend && GIN_MODE=release ./bin/vesperlens
 
+# Set VESPERLENS_TEST_DSN to also run the PostgreSQL integration tests (see CONTRIBUTING.md).
 test:
-	cd backend && go test -v ./...
+	cd backend && gofmt -l . | (! grep .) && go vet ./... && go test -race -count=1 ./...
 	cd frontend && npm run build
 
 clean:

@@ -15,13 +15,13 @@ import (
 )
 
 type cachedPoolPayload struct {
-	Provider  string          `json:"provider"`
-	QueryUsed string          `json:"query_used"`
-	Total     int64           `json:"total"`
+	Provider  string           `json:"provider"`
+	QueryUsed string           `json:"query_used"`
+	Total     int64            `json:"total"`
 	Assets    []provider.Asset `json:"assets"`
-	Facets    provider.Facets `json:"facets"`
-	Exhausted bool            `json:"exhausted"`
-	CachedAt  time.Time       `json:"cached_at"`
+	Facets    provider.Facets  `json:"facets"`
+	Exhausted bool             `json:"exhausted"`
+	CachedAt  time.Time        `json:"cached_at"`
 }
 
 type PoolFetchOptions struct {

@@ -34,6 +34,20 @@ func Init(cfg *config.Config) (*gorm.DB, error) {
 		return nil, fmt.Errorf("ping postgresql failed: %w", err)
 	}
 
+	if err := Migrate(db); err != nil {
+		return nil, err
+	}
+
+	if err := seedDefaults(db, cfg); err != nil {
+		return nil, err
+	}
+
+	log.Printf("[VesperLens] Connected to PostgreSQL (%s:%s/%s)", cfg.DBHost, cfg.DBPort, cfg.DBName)
+	return db, nil
+}
+
+// Migrate creates / updates all application tables. It is shared by Init and the integration tests.
+func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(
 		&model.User{},
 		&model.ProviderConfig{},
@@ -57,15 +71,9 @@ func Init(cfg *config.Config) (*gorm.DB, error) {
 		&model.AIConversation{},
 		&model.AIMessage{},
 	); err != nil {
-		return nil, fmt.Errorf("auto migrate: %w", err)
+		return fmt.Errorf("auto migrate: %w", err)
 	}
-
-	if err := seedDefaults(db, cfg); err != nil {
-		return nil, err
-	}
-
-	log.Printf("[VesperLens] Connected to PostgreSQL (%s:%s/%s)", cfg.DBHost, cfg.DBPort, cfg.DBName)
-	return db, nil
+	return nil
 }
 
 func seedDefaults(db *gorm.DB, cfg *config.Config) error {

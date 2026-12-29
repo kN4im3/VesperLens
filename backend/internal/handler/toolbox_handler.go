@@ -153,9 +153,9 @@ func (h *ToolboxHandler) DashboardStats(c *gin.Context) {
 			"total_alerts":         totalAlerts,
 			"enabled_engines":      enabledEngines,
 		},
-		"query_trend":       trend,
-		"engine_breakdown":  engines,
-		"asset_status":      assetStatus,
-		"recent_alerts":     recentAlerts,
+		"query_trend":      trend,
+		"engine_breakdown": engines,
+		"asset_status":     assetStatus,
+		"recent_alerts":    recentAlerts,
 	})
 }

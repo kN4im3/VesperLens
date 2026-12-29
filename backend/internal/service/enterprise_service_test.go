@@ -9,8 +9,8 @@ import (
 
 func TestICPLicenseAndDomainHelpers(t *testing.T) {
 	licenseCases := []struct {
-		in      string
-		wantLic bool
+		in       string
+		wantLic  bool
 		stripped string
 	}{
 		{"京ICP备030173号", true, "京ICP备030173号"},
@@ -71,9 +71,9 @@ func TestICPLicenseAndDomainHelpers(t *testing.T) {
 
 func TestBuildICPLookupQuery(t *testing.T) {
 	cases := []struct {
-		engine   string
-		keyword  string
-		want     string
+		engine    string
+		keyword   string
+		want      string
 		forbidden []string
 	}{
 		{

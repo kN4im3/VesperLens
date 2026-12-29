@@ -30,8 +30,9 @@ npm run dev
 提交 PR 前请确认以下检查全部通过：
 
 ```bash
-# 后端静态检查、并发竞态测试与构建校验
+# 后端格式、静态检查、并发竞态测试与构建校验
 cd backend
+gofmt -l .        # 应无任何输出
 go vet ./...
 go test -race -count=1 ./...
 go build -o /dev/null ./cmd/server
@@ -40,6 +41,28 @@ go build -o /dev/null ./cmd/server
 cd ../frontend
 npm run build
 ```
+
+### PostgreSQL 集成测试
+
+企业图谱、大模型配置、AI 对话、认证等逻辑依赖 PostgreSQL。设置 `VESPERLENS_TEST_DSN` 后，这些测试会连接到该库，
+并且**每个测试使用独立的临时 schema**（测试结束自动删除），不会碰你的业务数据，但仍建议使用一次性的测试库：
+
+```bash
+docker run -d --name vl-test-pg -p 5432:5432 \
+  -e POSTGRES_USER=vl_test -e POSTGRES_PASSWORD=vl_test -e POSTGRES_DB=vl_test postgres:16-alpine
+
+export VESPERLENS_TEST_DSN="postgres://vl_test:vl_test@127.0.0.1:5432/vl_test?sslmode=disable"
+cd backend && go test -race -count=1 ./...
+```
+
+未设置 `VESPERLENS_TEST_DSN` 时这些测试会被**跳过**（其余纯逻辑测试照常运行）；
+设置 `VESPERLENS_REQUIRE_DB=1` 则缺少 DSN 时直接失败（CI 即采用此模式，防止集成测试被悄悄跳过）。
+新增依赖数据库的测试请使用 `internal/testutil` 的 `testutil.NewDB(t)`。
+
+### 持续集成
+
+`.github/workflows/ci.yml` 会在每个 PR 与推送到 `main` 时自动运行：后端 gofmt / vet / build / 带竞态检测的测试（含 PostgreSQL 服务容器）、
+前端类型检查与构建、`docker-compose.yml` 配置校验。请在合并前确保全部通过。
 
 ## 代码与 PR 规范
 
