@@ -72,7 +72,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     useAuthStore.getState().logout()
   }
 
-  const json = (await res.json().catch(() => null)) as ApiEnvelope<T> | null
+  const json = (await res.json().catch(() => null)) as (ApiEnvelope<T> & { reason?: string }) | null
+  if (res.status === 403 && json?.reason === 'password_change_required') {
+    // The server flagged this account while a session was already open: show the forced-change screen.
+    const { user, setUser } = useAuthStore.getState()
+    if (user && !user.must_change_password) setUser({ ...user, must_change_password: true })
+  }
   if (!res.ok || !json || json.code !== 0) {
     throw new Error(json?.message || `请求失败 (HTTP ${res.status})`)
   }
@@ -113,7 +118,7 @@ export const api = {
     }),
   me: () => request<User>('/auth/me'),
   changePassword: (old_password: string, new_password: string) =>
-    request<{ updated: boolean }>('/auth/password', {
+    request<{ updated: boolean; token: string }>('/auth/password', {
       method: 'POST',
       body: JSON.stringify({ old_password, new_password }),
     }),
@@ -343,6 +348,7 @@ export const api = {
       role?: Role
       active?: boolean
       daily_query_limit?: number
+      unlock?: boolean
     }
   ) =>
     request<User>(`/users/${id}`, {

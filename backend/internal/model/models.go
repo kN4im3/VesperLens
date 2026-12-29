@@ -24,8 +24,16 @@ type User struct {
 	Active          bool       `gorm:"not null;default:true" json:"active"`
 	DailyQueryLimit int        `gorm:"not null;default:0" json:"daily_query_limit"` // 0 = unlimited
 	LastLoginAt     *time.Time `json:"last_login_at"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"`
+	// TokenVersion is embedded in every issued JWT; bumping it invalidates all outstanding sessions.
+	TokenVersion int `gorm:"not null;default:0" json:"-"`
+	// FailedLoginCount / LockedUntil implement per-account temporary lockout after repeated failures.
+	FailedLoginCount int        `gorm:"not null;default:0" json:"-"`
+	LockedUntil      *time.Time `json:"locked_until,omitempty"`
+	// MustChangePassword forces the user to set a new password before using anything else
+	// (set for publicly known default passwords and after an administrator resets a password).
+	MustChangePassword bool      `gorm:"not null;default:false" json:"must_change_password"`
+	CreatedAt          time.Time `json:"created_at"`
+	UpdatedAt          time.Time `json:"updated_at"`
 }
 
 type ProviderConfig struct {

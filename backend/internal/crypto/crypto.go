@@ -89,3 +89,16 @@ func MaskSecret(secret string) string {
 	}
 	return secret[:4] + "****" + secret[n-4:]
 }
+
+// knownDefaultPasswords are the publicly documented initial passwords (current and legacy brand).
+var knownDefaultPasswords = []string{"VesperLens@2026", "CyberLens@2026"}
+
+// IsKnownDefaultPassword reports whether pw is one of the publicly documented default passwords.
+func IsKnownDefaultPassword(pw string) bool {
+	for _, d := range knownDefaultPasswords {
+		if pw == d {
+			return true
+		}
+	}
+	return false
+}

@@ -35,6 +35,9 @@ func TestSeedDefaultsCreatesAdminAndProvidersOnce(t *testing.T) {
 	if admin.Role != model.RoleAdmin || !admin.Active || !crypto.CheckPassword(admin.PasswordHash, "Seed-Password-123") {
 		t.Fatalf("seeded admin is wrong: %+v", admin)
 	}
+	if admin.MustChangePassword {
+		t.Fatal("an operator-chosen admin password must not force a change")
+	}
 	var providers int64
 	db.Model(&model.ProviderConfig{}).Count(&providers)
 	if providers != 3 {
@@ -89,5 +92,31 @@ func TestWarnDefaultAdminPasswords(t *testing.T) {
 	}
 	if strings.Contains(out, "VesperLens@2026") || strings.Contains(out, "CyberLens@2026") {
 		t.Error("the warning must not print the password itself")
+	}
+
+	mustChange := map[string]bool{}
+	var users []model.User
+	db.Find(&users)
+	for _, u := range users {
+		mustChange[u.Username] = u.MustChangePassword
+	}
+	if !mustChange["admin"] || !mustChange["legacy"] {
+		t.Errorf("admins on a public default password must be forced to change it: %v", mustChange)
+	}
+	if mustChange["safe"] || mustChange["viewer"] {
+		t.Errorf("only default-password admins may be flagged: %v", mustChange)
+	}
+}
+
+func TestSeedDefaultAdminWithPublicPasswordMustChangeIt(t *testing.T) {
+	db := testutil.NewDB(t)
+	cfg := &config.Config{DefaultAdminUser: "admin", DefaultAdminPass: "VesperLens@2026", EncryptionKey: []byte("0123456789abcdef0123456789abcdef")}
+	if err := database.SeedDefaults(db, cfg); err != nil {
+		t.Fatal(err)
+	}
+	var admin model.User
+	db.Where("username = ?", "admin").First(&admin)
+	if !admin.MustChangePassword {
+		t.Fatal("the publicly documented default password must be changed at first login")
 	}
 }

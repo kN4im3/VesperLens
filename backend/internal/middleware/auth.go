@@ -14,12 +14,23 @@ import (
 
 const (
 	ContextUserKey = "auth_user"
+
+	// ReasonPasswordChangeRequired is returned in the "reason" field while a forced password change is pending.
+	ReasonPasswordChangeRequired = "password_change_required"
 )
+
+// allowedWhilePasswordChangePending are the only endpoints usable while user.MustChangePassword is set.
+var allowedWhilePasswordChangePending = map[string]bool{
+	"/api/v1/auth/me":       true,
+	"/api/v1/auth/password": true,
+}
 
 type Claims struct {
 	UserID   uint       `json:"uid"`
 	Username string     `json:"username"`
 	Role     model.Role `json:"role"`
+	// TokenVersion must equal the user's current token_version; legacy tokens without it read as 0.
+	TokenVersion int `json:"tv"`
 	jwt.RegisteredClaims
 }
 
@@ -69,6 +80,21 @@ func AuthRequired(jwtSecret string, db *gorm.DB) gin.HandlerFunc {
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
 				"code":    403,
 				"message": "账号已被禁用，请联系管理员",
+			})
+			return
+		}
+		if claims.TokenVersion != user.TokenVersion {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+				"code":    401,
+				"message": "登录已失效（密码已变更或会话已被撤销），请重新登录",
+			})
+			return
+		}
+		if user.MustChangePassword && !allowedWhilePasswordChangePending[c.FullPath()] {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+				"code":    403,
+				"message": "请先修改初始/临时密码后再继续使用",
+				"reason":  ReasonPasswordChangeRequired,
 			})
 			return
 		}

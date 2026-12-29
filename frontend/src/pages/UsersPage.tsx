@@ -66,10 +66,10 @@ export function UsersPage() {
       payload,
     }: {
       id: number
-      payload: { role?: Role; active?: boolean; daily_query_limit?: number }
+      payload: { role?: Role; active?: boolean; daily_query_limit?: number; unlock?: boolean }
     }) => api.updateUser(id, payload),
     onSuccess: () => {
-      toast.success('权限已更新')
+      toast.success('用户已更新')
       qc.invalidateQueries({ queryKey: ['users'] })
     },
     onError: (e: Error) => toast.error(e.message),
@@ -78,7 +78,7 @@ export function UsersPage() {
   const resetMutation = useMutation({
     mutationFn: () => api.resetUserPassword(resetTarget!.id, resetPwd),
     onSuccess: () => {
-      toast.success(`已重置 ${resetTarget?.username} 的密码`)
+      toast.success(`已重置 ${resetTarget?.username} 的密码（其会话已失效，下次登录须自行修改）`)
       setResetTarget(null)
       setResetPwd('')
     },
@@ -147,6 +147,16 @@ export function UsersPage() {
                         当前账号
                       </Badge>
                     )}
+                    {u.must_change_password && (
+                      <Badge variant="outline" className="ml-2 text-[10px]" title="该账号使用初始/临时密码，登录后须先修改">
+                        待改密
+                      </Badge>
+                    )}
+                    {u.locked_until && new Date(u.locked_until).getTime() > Date.now() && (
+                      <Badge variant="destructive" className="ml-2 text-[10px]">
+                        已锁定至 {formatDateTime(u.locked_until)}
+                      </Badge>
+                    )}
                   </TableCell>
                   <TableCell>
                     <div className="text-xs font-medium">{u.display_name || '-'}</div>
@@ -204,6 +214,16 @@ export function UsersPage() {
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-1">
+                      {u.locked_until && new Date(u.locked_until).getTime() > Date.now() && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 text-xs"
+                          onClick={() => updateMutation.mutate({ id: u.id, payload: { unlock: true } })}
+                        >
+                          解锁
+                        </Button>
+                      )}
                       <Button
                         variant="ghost"
                         size="sm"

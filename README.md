@@ -306,7 +306,7 @@ cd frontend && npm install && npm run dev
 >
 > ⚠️ **Default values changed.** Only the *variable names* are backward compatible — the built-in *defaults* are now `vesperlens` (DB user / DB name) and `VesperLens@2026` (DB password / initial admin password). If your old deployment relied on defaults (no `.env`), set `VESPERLENS_DB_USER=cyberlens`, `VESPERLENS_DB_NAME=cyberlens` and `VESPERLENS_DB_PASSWORD=CyberLens@2026` explicitly before upgrading; an existing PostgreSQL volume keeps its original user and database and will not be renamed. Existing admin passwords are unchanged. All logins are invalidated once after upgrading (JWT issuer changed) — just sign in again.
 >
-> The server logs a warning at startup if any admin account still uses a publicly known default password.
+> If any admin account still uses a publicly known default password (`VesperLens@2026` / `CyberLens@2026`), the server logs a warning at startup **and that account must choose a new password at its next login** — nothing else is usable until it does.
 
 ---
 
@@ -337,6 +337,9 @@ cd frontend && npm install && npm run dev
 
 - All cyberspace engine API keys, external ICP tokens, and LLM API keys are encrypted at rest with AES-256-GCM (with AAD);
 - Loopback, private, and link-local outbound requests are blocked by default (SSRF protection), and LLM HTTP clients reject redirects;
+- Sessions are revocable: changing a password (or an administrator resetting it) invalidates every previously issued login, and the changing user stays signed in;
+- Accounts are temporarily locked for 15 minutes after 5 consecutive failed logins (administrators can unlock from the Users page); the response never reveals whether a user exists or is locked, and attempts during a lock do not extend it;
+- Publicly documented default passwords, and passwords chosen by an administrator, are temporary: the user is forced to set their own before using the platform;
 - See [SECURITY.md](./SECURITY.md) for vulnerability reporting and hardening recommendations.
 
 ---

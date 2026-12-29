@@ -5,6 +5,7 @@ import { Toaster } from 'sonner'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/store/authStore'
 import { AppLayout } from '@/components/layout/AppLayout'
+import { ForcePasswordChange } from '@/components/ForcePasswordChange'
 import { LoginPage } from '@/pages/LoginPage'
 import { DashboardPage } from '@/pages/DashboardPage'
 import { SearchPage } from '@/pages/SearchPage'
@@ -42,6 +43,9 @@ function ProtectedRoute({
   const { token, user } = useAuthStore()
   if (!token) {
     return <Navigate to="/login" replace />
+  }
+  if (user?.must_change_password) {
+    return <ForcePasswordChange />
   }
   if (adminOnly && user?.role !== 'admin') {
     return <Navigate to="/" replace />
