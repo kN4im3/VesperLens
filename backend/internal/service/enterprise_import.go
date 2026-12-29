@@ -488,8 +488,13 @@ func (s *EnterpriseService) ImportSpreadsheet(user *model.User, filename string,
 				if relType == "" && strings.Contains(lowerSheet, "分支") {
 					relType = "branch"
 				}
+				// CreateRelation upserts, so only count an edge as created when it did not exist before.
+				var existed int64
+				s.db.Model(&model.EnterpriseRelation{}).Where("parent_id = ? AND child_id = ?", pEnt.ID, cEnt.ID).Count(&existed)
 				if _, err := s.CreateRelation(pEnt.ID, cEnt.ID, relType, ratio, cellByAliases(row, hdr, "认缴出资", "invest_amount", "出资金额"), cellByAliases(row, hdr, "备注", "notes"), "import"); err == nil {
-					res.RelationsCreated++
+					if existed == 0 {
+						res.RelationsCreated++
+					}
 				} else {
 					res.Skipped++
 				}

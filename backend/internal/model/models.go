@@ -164,13 +164,13 @@ type ExportTask struct {
 
 // MonitorTask tracks scheduled asset discovery & change alerts.
 type MonitorTask struct {
-	ID               uint       `gorm:"primaryKey" json:"id"`
-	UserID           uint       `gorm:"index;not null" json:"user_id"`
-	Username         string     `gorm:"size:64" json:"username"`
-	Name             string     `gorm:"size:128;not null" json:"name"`
-	Provider         string     `gorm:"size:32;not null" json:"provider"` // quake, zoomeye, fofa
-	Query            string     `gorm:"type:text;not null" json:"query"`
-	IntervalMinutes  int        `gorm:"not null;default:1440" json:"interval_minutes"`
+	ID                uint       `gorm:"primaryKey" json:"id"`
+	UserID            uint       `gorm:"index;not null" json:"user_id"`
+	Username          string     `gorm:"size:64" json:"username"`
+	Name              string     `gorm:"size:128;not null" json:"name"`
+	Provider          string     `gorm:"size:32;not null" json:"provider"` // quake, zoomeye, fofa
+	Query             string     `gorm:"type:text;not null" json:"query"`
+	IntervalMinutes   int        `gorm:"not null;default:1440" json:"interval_minutes"`
 	PageSize          int        `gorm:"not null;default:50" json:"page_size"`
 	ChannelID         *uint      `gorm:"index" json:"channel_id"`
 	WebhookURL        string     `gorm:"size:512" json:"webhook_url"`

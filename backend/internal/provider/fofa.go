@@ -55,13 +55,13 @@ func parseFOFAKey(raw string) (email, key string) {
 }
 
 type fofaSearchResp struct {
-	Error   bool            `json:"error"`
-	ErrMsg  string          `json:"errmsg"`
-	Size    int64           `json:"size"`
-	Page    int             `json:"page"`
-	Mode    string          `json:"mode"`
-	Query   string          `json:"query"`
-	Results [][]any         `json:"results"`
+	Error   bool    `json:"error"`
+	ErrMsg  string  `json:"errmsg"`
+	Size    int64   `json:"size"`
+	Page    int     `json:"page"`
+	Mode    string  `json:"mode"`
+	Query   string  `json:"query"`
+	Results [][]any `json:"results"`
 }
 
 type fofaUserResp struct {
