@@ -754,7 +754,7 @@ export function QueryWorkspace({
                 setLegacyMode(false)
                 setStructuredForm(parseUnifiedSearchInput(val))
               }}
-              placeholder='域名、IP/网段、关键词，或组合条件（如 domain=example.com port=443 title="后台"）'
+              placeholder={wide ? '域名、IP/网段、关键词，或组合条件（如 domain=example.com port=443 title="后台"）' : '域名、IP、关键词或组合条件'}
             />
           </div>
           <Button

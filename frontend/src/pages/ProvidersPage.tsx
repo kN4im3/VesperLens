@@ -35,7 +35,7 @@ export function ProvidersPage() {
         <InlineNotification kind="info" lowContrast hideCloseButton title="仅管理员可修改 API Key 配置。" />
       )}
 
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="vl-card-grid">
         {providers?.map((p) => (
           <ProviderCard
             key={p.name}
@@ -181,20 +181,17 @@ function ProviderCard({
               : 'ZoomEye API-KEY（支持每行一个多 Key 轮询）'
           }
           helperText={provider.has_key ? `已配置: ${provider.api_key_masked}` : undefined}
-          rows={2}
+          // One line like the fields around it; grows as more keys are pasted.
+          rows={Math.min(6, apiKey.split('\n').length)}
           value={apiKey}
           onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setApiKey(e.target.value)}
           disabled={!isAdmin}
           placeholder={
-            provider.has_key
-              ? '留空保持当前 Key 池不变；粘贴新 Key（每行一个）将覆盖保存'
-              : provider.name === 'fofa'
-              ? '粘贴 FOFA Key（或 email:key），可换行填写多个 Key 自动轮询'
-              : '粘贴第三方平台 API Key，可换行填写多个 Key 自动轮询'
+            provider.has_key ? '留空不变；填写则覆盖现有 Key' : provider.name === 'fofa' ? 'Key 或 email:key' : '粘贴 API Key'
           }
         />
 
-        <div className="w-48">
+        <div>
           <TextInput
             id={`timeout-${provider.name}`}
             labelText="请求超时时间（秒）"
@@ -208,7 +205,7 @@ function ProviderCard({
         </div>
 
         {isAdmin && (
-          <div className="flex justify-end gap-2">
+          <div className="mt-auto flex justify-end gap-2">
             <Button
               kind="tertiary"
               size="md"

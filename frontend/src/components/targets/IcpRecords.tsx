@@ -283,7 +283,7 @@ export function IcpRecords({ enterprise }: { enterprise?: { id: number; name: st
                 setFilterQ(e.target.value)
                 setPage(1)
               }}
-              placeholder="筛选本地已入库台账（域名、主办单位、备案号、网站名称）..."
+              placeholder="域名、单位或备案号"
             />
           </div>
           <div className="w-40">

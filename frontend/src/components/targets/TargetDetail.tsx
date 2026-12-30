@@ -644,7 +644,7 @@ export function TargetDetail({
                   setAssetFilter(e.target.value)
                   setPage(1)
                 }}
-                placeholder="筛 IP / 域名 / 标题 / 命中来源..."
+                placeholder="筛选资产"
               />
             </div>
             {canWrite && totalAssets > 0 && (

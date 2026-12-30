@@ -300,14 +300,14 @@ export function LLMProvidersPage() {
           </p>
         </div>
       ) : (
-        <div className="grid items-start gap-4 lg:grid-cols-2">
+        <div className="vl-card-grid">
           {providers.map((p) => {
             const preset = vendorMap.get(p.vendor)
             const testRes = testResults[p.id]
             return (
               <section key={p.id} className="vl-panel">
                 <div className="vl-panel-header">
-                  <div>
+                  <div className="flex min-w-0 flex-col gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <h2 className="vl-heading">{p.name}</h2>
                       {p.is_default && <Tag type="blue" size="sm">默认</Tag>}
@@ -357,7 +357,7 @@ export function LLMProvidersPage() {
                   )}
 
                   {isAdmin && (
-                    <div className="flex flex-wrap items-center gap-1">
+                    <div className="mt-auto flex flex-wrap items-center gap-1">
                       <Button
                         kind="tertiary"
                         size="sm"

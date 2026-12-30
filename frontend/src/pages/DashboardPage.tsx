@@ -169,7 +169,7 @@ export function DashboardPage() {
         )}
       </form>
 
-      <div className="grid items-start gap-6 lg:grid-cols-3">
+      <div className="grid gap-6 lg:grid-cols-3">
         <section className="vl-panel lg:col-span-2">
           <div className="vl-panel-header">
             <h2 className="vl-heading">待处理</h2>

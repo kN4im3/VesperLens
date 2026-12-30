@@ -107,7 +107,7 @@ export function PreferenceSettings() {
                 labelText="全局代理地址（留空直连）"
                 value={form.proxy_url || ''}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, proxy_url: e.target.value })}
-                placeholder="如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080"
+                placeholder="如 http://127.0.0.1:7890"
               />
                 <Toggle
                   id="set-cache"
@@ -212,7 +212,7 @@ export function PreferenceSettings() {
                 labelText="外部 ICP 接口 URL 模板"
                 value={form.icp_api_url || ''}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, icp_api_url: e.target.value })}
-                placeholder="如 https://api.example.com/icp?keyword={keyword}"
+                placeholder="https://…/icp?q={keyword}"
               />
                 </div>
               <TextInput

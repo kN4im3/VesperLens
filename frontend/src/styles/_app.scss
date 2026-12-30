@@ -104,6 +104,23 @@
     padding: 1rem;
   }
 
+  // Cards side by side (header + body) share both rows, so their dividers and bottoms line up.
+  .vl-card-grid {
+    display: grid;
+    gap: 1rem;
+
+    @include breakpoint(lg) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    > .vl-panel {
+      display: grid;
+      grid-row: span 2;
+      grid-template-rows: subgrid;
+      row-gap: 0;
+    }
+  }
+
   // Carbon fields default to the layer-01 field colour; inside a panel they need to step up a layer.
   .vl-panel .cds--text-input,
   .vl-panel .cds--text-area,
