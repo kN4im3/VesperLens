@@ -1,31 +1,26 @@
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Upload, Play, Download, FolderPlus, Layers, Copy, ExternalLink } from 'lucide-react'
-import { toast } from 'sonner'
+import {
+  Button,
+  FileUploaderButton,
+  Select,
+  SelectItem,
+  TableCell,
+  TableRow,
+  Tag,
+  TextArea,
+  TextInput,
+} from '@carbon/react'
+import { Copy, Download, FolderAdd, Launch, PlayFilledAlt } from '@carbon/icons-react'
+import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
 import { EngineSelector, useSyncedEngineSelection } from '@/components/common/EngineSelector'
 import type { Asset, BatchSearchResponse } from '@/types'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import { AssetDetailSheet } from '@/components/search/AssetDetailSheet'
+import { FormModal } from '@/components/common/FormModal'
+import { PageHeader } from '@/components/common/PageHeader'
+import { ProviderTag } from '@/components/common/ProviderTag'
+import { SimpleTable } from '@/components/common/SimpleTable'
 
 export function BatchSearchPage() {
   const {
@@ -62,6 +57,8 @@ export function BatchSearchPage() {
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
+    // Clear the input so picking the same file again re-imports it.
+    e.target.value = ''
     if (!file) return
     const reader = new FileReader()
     reader.onload = () => {
@@ -113,96 +110,94 @@ export function BatchSearchPage() {
     .filter((s) => s && !s.startsWith('#')).length
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-bold">批量测绘</h1>
-      </div>
+    <div className="vl-page">
+      <PageHeader title="批量测绘" />
 
-      <Card>
-        <CardHeader className="pb-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <CardTitle className="text-base">目标清单</CardTitle>
-              <CardDescription>每行一个 IP、CIDR 或域名，单次最多 200 条</CardDescription>
-            </div>
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border bg-background px-3 py-1.5 text-xs font-medium hover:bg-accent">
-              <Upload className="h-3.5 w-3.5" />
-              导入 TXT 清单
-              <input type="file" accept=".txt,.csv" className="hidden" onChange={handleFileUpload} />
-            </label>
+      <section className="vl-panel">
+        <div className="vl-panel-header">
+          <div>
+            <h2 className="vl-heading">目标清单</h2>
+            <p className="m-0 mt-1 text-xs text-secondary">每行一个 IP、CIDR 或域名，单次最多 200 条</p>
           </div>
-        </CardHeader>
+          <FileUploaderButton
+            labelText="导入 TXT 清单"
+            buttonKind="tertiary"
+            size="sm"
+            accept={['.txt', '.csv']}
+            disableLabelChanges
+            onChange={handleFileUpload}
+          />
+        </div>
 
-        <CardContent className="space-y-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-xs font-medium text-muted-foreground">选择测绘引擎：</span>
-            <EngineSelector
-              selected={selectedProviders}
-              onToggle={toggleProvider}
-              enabledMap={enabledMap}
-              providersLoaded={providersLoaded}
+        <div className="vl-panel-body flex flex-col gap-4">
+          <EngineSelector
+            selected={selectedProviders}
+            onToggle={toggleProvider}
+            enabledMap={enabledMap}
+            providersLoaded={providersLoaded}
+          />
+
+          <TextArea
+            id="batch-targets"
+            labelText="测绘目标"
+            value={rawTargets}
+            onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setRawTargets(e.target.value)}
+            rows={6}
+            placeholder={`每行输入一个 IP、CIDR 或域名，例如：\n1.1.1.1\n10.0.0.0/24\nexample.com`}
+            className="font-mono"
+          />
+
+          <div className="grid items-start gap-4 md:grid-cols-3">
+            <div className="md:col-span-2">
+              <TextInput
+                id="batch-filter"
+                labelText='可选附加过滤条件（拼接在每个分片后，如 port:443 或 protocol="https"）'
+                value={extraFilter}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setExtraFilter(e.target.value)}
+                placeholder="留空则查询目标全部开放服务"
+                className="font-mono"
+              />
+            </div>
+            <TextInput
+              id="batch-size"
+              labelText="每分片最大返回条数"
+              type="number"
+              min={10}
+              max={100}
+              value={pageSize}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setPageSize(Number(e.target.value))}
             />
           </div>
 
-          <textarea
-            value={rawTargets}
-            onChange={(e) => setRawTargets(e.target.value)}
-            rows={6}
-            placeholder={`每行输入一个 IP、CIDR 或域名，例如：\n1.1.1.1\n10.0.0.0/24\nexample.com`}
-            className="w-full rounded-lg border border-input bg-background/70 p-3 font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          />
-
-          <div className="grid gap-3 md:grid-cols-3">
-            <div className="space-y-1 md:col-span-2">
-              <Label className="text-xs">可选附加过滤条件（拼接在每个分片后，如 port:443 或 protocol="https"）</Label>
-              <Input
-                value={extraFilter}
-                onChange={(e) => setExtraFilter(e.target.value)}
-                placeholder="留空则查询目标全部开放服务"
-                className="font-mono text-xs"
-              />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">每分片最大返回条数</Label>
-              <Input
-                type="number"
-                min={10}
-                max={100}
-                value={pageSize}
-                onChange={(e) => setPageSize(Number(e.target.value))}
-                className="font-mono text-xs"
-              />
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between pt-1">
-            <span className="text-xs text-muted-foreground">
-              当前已识别有效目标：<strong className="font-mono text-foreground">{targetLinesCount}</strong> 个（预计分{' '}
-              <strong className="font-mono text-foreground">{Math.ceil(targetLinesCount / 10)}</strong> 个查询分片）
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs text-secondary">
+              当前已识别有效目标：<strong className="text-primary">{targetLinesCount}</strong> 个（预计分{' '}
+              <strong className="text-primary">{Math.ceil(targetLinesCount / 10)}</strong> 个查询分片）
             </span>
-            <Button onClick={handleRun} disabled={batchMutation.isPending || selectedProviders.length === 0}>
-              <Play className="h-4 w-4" />
+            <Button
+              size="md"
+              renderIcon={PlayFilledAlt}
+              onClick={handleRun}
+              disabled={batchMutation.isPending || selectedProviders.length === 0}
+            >
               {batchMutation.isPending ? '批量并发测绘中...' : '启动批量测绘'}
             </Button>
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </section>
 
       {result && (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-2.5 text-xs">
-            <div className="flex items-center gap-3">
-              <Layers className="h-4 w-4 text-primary" />
-              <span>
-                扫描目标 <strong>{result.total_targets}</strong> 个，去重汇总资产{' '}
-                <strong className="font-mono text-sm text-primary">{result.total_assets}</strong> 条（耗时 {result.duration_ms} ms）
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
+        <section className="vl-panel">
+          <div className="vl-panel-header">
+            <span className="text-xs">
+              扫描目标 <strong>{result.total_targets}</strong> 个，去重汇总资产 <strong>{result.total_assets}</strong> 条（耗时{' '}
+              {result.duration_ms} ms）
+            </span>
+            <div className="vl-actions">
               <Button
-                variant="outline"
+                kind="ghost"
                 size="sm"
-                className="h-7 text-xs"
+                renderIcon={FolderAdd}
                 onClick={() => {
                   if (!projects || projects.length === 0) {
                     toast.error('请先前往「资产台账」创建一个项目')
@@ -212,118 +207,115 @@ export function BatchSearchPage() {
                   setProjectOpen(true)
                 }}
               >
-                <FolderPlus className="h-3.5 w-3.5" /> 全部入库项目
+                全部入库项目
               </Button>
-              <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => api.exportAssets('xlsx', result.assets)}>
-                <Download className="h-3 w-3" /> Excel (.xlsx)
+              <Button kind="ghost" size="sm" renderIcon={Download} onClick={() => api.exportAssets('xlsx', result.assets)}>
+                Excel (.xlsx)
               </Button>
-              <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => api.exportAssets('csv', result.assets)}>
+              <Button kind="ghost" size="sm" onClick={() => api.exportAssets('csv', result.assets)}>
                 CSV
               </Button>
-              <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => api.exportAssets('ip_port', result.assets)}>
+              <Button kind="ghost" size="sm" onClick={() => api.exportAssets('ip_port', result.assets)}>
                 IP:Port
               </Button>
             </div>
           </div>
 
-          <Card className="overflow-hidden">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>IP:Port</TableHead>
-                  <TableHead>标题 / 域名</TableHead>
-                  <TableHead>服务 / 产品</TableHead>
-                  <TableHead>地区 / 归属</TableHead>
-                  <TableHead>来源引擎</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {result.assets.map((asset) => (
-                  <TableRow key={asset.id} className="cursor-pointer" onClick={() => setSelectedAsset(asset)}>
-                    <TableCell>
-                      <div className="flex items-center gap-1.5 font-mono text-xs font-semibold">
-                        {asset.ip}:{asset.port}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            navigator.clipboard.writeText(`${asset.ip}:${asset.port}`)
-                            toast.success('已复制')
-                          }}
-                          className="text-muted-foreground hover:text-primary"
-                        >
-                          <Copy className="h-3 w-3" />
-                        </button>
-                        {asset.url && (
-                          <a href={asset.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
-                            <ExternalLink className="h-3 w-3 text-muted-foreground hover:text-primary" />
-                          </a>
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell className="max-w-[260px]">
-                      <div className="truncate text-xs font-medium">{asset.title || '-'}</div>
-                      <div className="truncate font-mono text-[11px] text-muted-foreground">{asset.domain}</div>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap gap-1">
-                        {asset.service && <Badge variant="outline" className="text-[10px]">{asset.service}</Badge>}
-                        {asset.product && <Badge variant="secondary" className="text-[10px]">{asset.product}</Badge>}
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-xs">
-                      {[asset.country, asset.city].filter(Boolean).join(' · ') || '-'}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex gap-1">
-                        {asset.sources.map((s) => (
-                          <Badge key={s} variant={s === 'quake' ? 'quake' : s === 'fofa' ? 'fofa' : 'zoomeye'}>
-                            {s}
-                          </Badge>
-                        ))}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </Card>
-        </div>
+          <SimpleTable
+            label="批量测绘结果"
+            headers={['IP:Port', '标题 / 域名', '服务 / 产品', '地区 / 归属', '来源引擎']}
+            isEmpty={result.assets.length === 0}
+          >
+            {result.assets.map((asset) => (
+              <TableRow
+                key={asset.id}
+                className="vl-clickable"
+                tabIndex={0}
+                onClick={() => setSelectedAsset(asset)}
+                onKeyDown={(e: React.KeyboardEvent) => {
+                  if (e.key === 'Enter' && e.target === e.currentTarget) setSelectedAsset(asset)
+                }}
+              >
+                <TableCell>
+                  <div className="flex items-center gap-1 whitespace-nowrap font-mono">
+                    {asset.ip}:{asset.port}
+                    <Button
+                      kind="ghost"
+                      size="sm"
+                      hasIconOnly
+                      renderIcon={Copy}
+                      iconDescription="复制 IP:Port"
+                      onClick={(e: React.MouseEvent) => {
+                        e.stopPropagation()
+                        navigator.clipboard.writeText(`${asset.ip}:${asset.port}`)
+                        toast.success('已复制')
+                      }}
+                    />
+                    {asset.url && (
+                      <Button
+                        kind="ghost"
+                        size="sm"
+                        hasIconOnly
+                        renderIcon={Launch}
+                        iconDescription="在新标签页打开"
+                        href={asset.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(e: React.MouseEvent) => e.stopPropagation()}
+                      />
+                    )}
+                  </div>
+                </TableCell>
+                <TableCell className="max-w-[260px]">
+                  <div className="truncate">{asset.title || '-'}</div>
+                  <div className="truncate font-mono text-xs text-secondary">{asset.domain}</div>
+                </TableCell>
+                <TableCell>
+                  <div className="flex flex-wrap gap-1">
+                    {asset.service && <Tag type="outline" size="sm">{asset.service}</Tag>}
+                    {asset.product && <Tag type="gray" size="sm">{asset.product}</Tag>}
+                  </div>
+                </TableCell>
+                <TableCell>{[asset.country, asset.city].filter(Boolean).join(' · ') || '-'}</TableCell>
+                <TableCell>
+                  <div className="flex gap-1">
+                    {asset.sources.map((source) => (
+                      <ProviderTag key={source} provider={source} />
+                    ))}
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </SimpleTable>
+        </section>
       )}
 
       <AssetDetailSheet asset={selectedAsset} open={Boolean(selectedAsset)} onOpenChange={(o) => !o && setSelectedAsset(null)} />
 
-      <Dialog open={projectOpen} onOpenChange={setProjectOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>批量入库到资产项目</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3">
-            <div className="space-y-1">
-              <Label className="text-xs">目标项目</Label>
-              <select
-                value={targetProjectId}
-                onChange={(e) => setTargetProjectId(Number(e.target.value))}
-                className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-              >
-                {projects?.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.asset_count} 条)
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">统一标签</Label>
-              <Input value={projectTags} onChange={(e) => setProjectTags(e.target.value)} />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setProjectOpen(false)}>取消</Button>
-            <Button onClick={handleSaveToProject}>确认入库 ({result?.assets.length ?? 0} 条)</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <FormModal
+        open={projectOpen}
+        onClose={() => setProjectOpen(false)}
+        title="批量入库到资产项目"
+        onSubmit={handleSaveToProject}
+        submitText={`确认入库 (${result?.assets.length ?? 0} 条)`}
+      >
+        <Select
+          id="batch-project"
+          labelText="目标项目"
+          value={targetProjectId}
+          onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setTargetProjectId(Number(e.target.value))}
+        >
+          {projects?.map((p) => (
+            <SelectItem key={p.id} value={p.id} text={`${p.name} (${p.asset_count} 条)`} />
+          ))}
+        </Select>
+        <TextInput
+          id="batch-tags"
+          labelText="统一标签"
+          value={projectTags}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setProjectTags(e.target.value)}
+        />
+      </FormModal>
     </div>
   )
 }

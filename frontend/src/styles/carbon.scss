@@ -1,0 +1,20 @@
+@use 'sass:meta';
+
+// Fonts are self-hosted from the @ibm/plex-* packages: the platform must not call out to a CDN.
+// Only the Sans and Mono families are declared; Carbon's Serif family is not used here.
+@use '@carbon/styles/scss/config' with (
+  $css--font-face: false,
+  $use-per-family-plex: true,
+  $font-path: '@ibm/plex'
+);
+@use '@carbon/styles/scss/fonts/sans';
+@use '@carbon/styles/scss/fonts/mono';
+
+@include sans.default();
+@include mono.default();
+
+@layer carbon {
+  @include meta.load-css('@carbon/react');
+}
+
+@include meta.load-css('app');

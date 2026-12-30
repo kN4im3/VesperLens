@@ -8,7 +8,7 @@
 
 **English** | [简体中文](./README_zh-CN.md)
 
-A multi-source cyberspace asset mapping and attack-surface operations platform built with **Go 1.25 (Gin + GORM + PostgreSQL 16)** and **React 19 + TypeScript + Vite 6 + Tailwind CSS v4 + shadcn/ui**.
+A multi-source cyberspace asset mapping and attack-surface operations platform built with **Go 1.25 (Gin + GORM + PostgreSQL 16)** and **React 19 + TypeScript + Vite 6 + IBM Carbon Design System** (Tailwind CSS v4 for layout only).
 
 VesperLens unifies **360 Quake (API v3)**, **ZoomEye (API v2)**, and **FOFA (API v1)** behind a single workspace, complete with an **AI Assistant & multi-vendor LLM configuration**, **Enterprise Intelligence (ENScan import, bidirectional equity graph, ICP filing lookup, and asset aggregation)**, **Cache-First credit protection**, **credit ledger**, **batch mapping & async exports**, **project asset ledgers**, and **scheduled change monitoring**.
 
@@ -66,10 +66,10 @@ Configure multiple API keys per engine with automatic rotation and failover (enc
 
 ![Search Engines Configuration](./docs/screenshots/providers.png)
 
-### System Settings & Theme Customization
-Includes theme customization (light / dark / system, accent colors, surface tones, and border radius), global HTTP/SOCKS5 outbound proxy, cache guardrails, and security audit logs.
+### System Settings
+Includes the light / dark / follow-system theme switch (Carbon's default White and Gray 100 themes), global HTTP/SOCKS5 outbound proxy, cache guardrails, and security audit logs.
 
-![System Settings & Theme Customization](./docs/screenshots/settings.png)
+![System Settings](./docs/screenshots/settings.png)
 
 ### Login & Mobile Responsive Layout
 Adaptive UI for desktop, tablet, and mobile viewports (`< 768px` slide-out navigation drawer and compact quota popover).
@@ -214,7 +214,7 @@ vesperlens/
 │       ├── model/          # Database models (including LLM & AI chat models)
 │       ├── provider/       # Quake v3 / ZoomEye v2 / FOFA v1 adapters & dedup
 │       └── service/        # Cache, LLM client, AI agent, enterprise, monitors, etc.
-├── frontend/               # React 19 + Vite 6 + TypeScript + Tailwind v4 + shadcn/ui (route-level code splitting)
+├── frontend/               # React 19 + Vite 6 + TypeScript + IBM Carbon (route-level code splitting)
 ├── mcp/                    # vesperlens-mcp: stdio MCP server for local AI agents (separate Go module)
 ├── skills/vesperlens/      # SKILL.md playbook that teaches an agent to use the MCP tools safely
 ├── deploy/

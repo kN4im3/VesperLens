@@ -1,12 +1,9 @@
 import { useState } from 'react'
-import { KeyRound, LogOut } from 'lucide-react'
-import { toast } from 'sonner'
+import { Button, PasswordInput, Tile } from '@carbon/react'
+import { Logout } from '@carbon/icons-react'
+import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/store/authStore'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
 /**
  * Full-screen gate shown while the server reports must_change_password: the account is using a
@@ -41,65 +38,49 @@ export function ForcePasswordChange() {
   }
 
   return (
-    <div className="flex min-h-[100dvh] items-center justify-center bg-background p-4">
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-            <KeyRound className="h-5 w-5" />
+    <div className="flex min-h-[100dvh] items-center justify-center p-4">
+      <Tile className="w-full max-w-md">
+        <h1 className="vl-title">请先修改密码</h1>
+        <p className="vl-description mb-6">
+          账号 {user?.username} 正在使用初始或临时密码，为保证安全，修改后才能继续使用平台。
+        </p>
+        <form onSubmit={submit} className="vl-panel flex flex-col gap-4">
+          <PasswordInput
+            id="fp-old"
+            labelText="当前密码"
+            autoComplete="current-password"
+            required
+            value={oldPwd}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setOldPwd(e.target.value)}
+          />
+          <PasswordInput
+            id="fp-new"
+            labelText="新密码（不少于 8 位，不能使用公开的默认密码）"
+            autoComplete="new-password"
+            required
+            minLength={8}
+            value={newPwd}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setNewPwd(e.target.value)}
+          />
+          <PasswordInput
+            id="fp-confirm"
+            labelText="确认新密码"
+            autoComplete="new-password"
+            required
+            minLength={8}
+            value={confirmPwd}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setConfirmPwd(e.target.value)}
+          />
+          <div className="flex items-center justify-between gap-2 pt-2">
+            <Button type="button" kind="ghost" size="md" renderIcon={Logout} onClick={logout}>
+              退出登录
+            </Button>
+            <Button type="submit" size="md" disabled={saving}>
+              {saving ? '提交中...' : '修改并继续'}
+            </Button>
           </div>
-          <CardTitle>请先修改密码</CardTitle>
-          <CardDescription>
-            账号 {user?.username} 正在使用初始或临时密码，为保证安全，修改后才能继续使用平台。
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={submit} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="fp-old">当前密码</Label>
-              <Input
-                id="fp-old"
-                type="password"
-                autoComplete="current-password"
-                required
-                value={oldPwd}
-                onChange={(e) => setOldPwd(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="fp-new">新密码（不少于 8 位，不能使用公开的默认密码）</Label>
-              <Input
-                id="fp-new"
-                type="password"
-                autoComplete="new-password"
-                required
-                minLength={8}
-                value={newPwd}
-                onChange={(e) => setNewPwd(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="fp-confirm">确认新密码</Label>
-              <Input
-                id="fp-confirm"
-                type="password"
-                autoComplete="new-password"
-                required
-                minLength={8}
-                value={confirmPwd}
-                onChange={(e) => setConfirmPwd(e.target.value)}
-              />
-            </div>
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <Button type="button" variant="ghost" size="sm" onClick={logout}>
-                <LogOut className="h-4 w-4" /> 退出登录
-              </Button>
-              <Button type="submit" disabled={saving}>
-                {saving ? '提交中...' : '修改并继续'}
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
+        </form>
+      </Tile>
     </div>
   )
 }

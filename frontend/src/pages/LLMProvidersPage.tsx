@@ -1,17 +1,18 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  BrainCircuit,
-  CheckCircle2,
-  Pencil,
-  PlugZap,
-  Plus,
-  ShieldAlert,
-  Star,
-  Trash2,
-  XCircle,
-} from 'lucide-react'
-import { toast } from 'sonner'
+  Button,
+  InlineNotification,
+  PasswordInput,
+  Select,
+  SelectItem,
+  SelectableTag,
+  Tag,
+  TextInput,
+  Toggle,
+} from '@carbon/react'
+import { Add, Connect, Edit, Star, TrashCan } from '@carbon/icons-react'
+import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/store/authStore'
@@ -21,20 +22,8 @@ import type {
   LLMTestResult,
   LLMVendorPreset,
 } from '@/types'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
-import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { FormModal } from '@/components/common/FormModal'
+import { PageHeader } from '@/components/common/PageHeader'
 
 interface FormState {
   name: string
@@ -245,209 +234,158 @@ export function LLMProvidersPage() {
   }
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold">大模型配置</h1>
-          <p className="mt-1 text-xs text-muted-foreground">
+    <div className="vl-page">
+      <PageHeader
+        title="大模型配置"
+        description={
+          <>
             统一管理 AI 助手可用的大模型接口，API Key 经 AES-256-GCM 加密存储，兼容 OpenAI 协议与 Anthropic 原生协议。
-            对接本地 Ollama 或内网 vLLM 时，请在服务端环境变量中设置{' '}
-            <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">
-              VESPERLENS_ALLOW_PRIVATE_LLM=true
-            </code>
-            。
-          </p>
-        </div>
+            对接本地 Ollama 或内网 vLLM 时，请在服务端环境变量中设置 <code className="font-mono">VESPERLENS_ALLOW_PRIVATE_LLM=true</code>。
+          </>
+        }
+      >
         {isAdmin && (
-          <Button onClick={() => openCreateFromPreset()} className="gap-1.5">
-            <Plus className="h-4 w-4" />
+          <Button size="md" renderIcon={Add} onClick={() => openCreateFromPreset()}>
             添加模型
           </Button>
         )}
-      </div>
+      </PageHeader>
 
       {!isAdmin && (
-        <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-4 py-2.5 text-xs text-muted-foreground">
-          <ShieldAlert className="h-4 w-4 text-primary" />
-          仅管理员可增删改大模型配置，当前展示已配置模型状态。
-        </div>
+        <InlineNotification
+          kind="info"
+          lowContrast
+          hideCloseButton
+          title="只读"
+          subtitle="仅管理员可增删改大模型配置，当前展示已配置模型状态。"
+          className="!max-w-full"
+        />
       )}
 
       {isAdmin && vendors.length > 0 && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm">快速添加主流厂商</CardTitle>
-            <CardDescription className="text-xs">
-              点击下方厂商模板可自动填充协议、默认 Base URL 与推荐模型名
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-2">
+        <section className="vl-panel">
+          <div className="vl-panel-header">
+            <div>
+              <h2 className="vl-heading">快速添加主流厂商</h2>
+              <p className="m-0 mt-1 text-xs text-secondary">点击下方厂商模板可自动填充协议、默认 Base URL 与推荐模型名</p>
+            </div>
+          </div>
+          <div className="vl-panel-body flex flex-wrap gap-2">
             {vendors.map((v) => (
               <Button
                 key={v.vendor}
-                variant="outline"
+                kind="tertiary"
                 size="sm"
-                className="h-8 gap-1.5 text-xs"
-                onClick={() => openCreateFromPreset(v)}
+                renderIcon={Add}
                 title={v.description}
+                onClick={() => openCreateFromPreset(v)}
               >
-                <Plus className="h-3 w-3 text-muted-foreground" />
                 {v.display_name}
-                {v.is_local && (
-                  <Badge variant="outline" className="ml-0.5 h-4 px-1 text-[10px]">
-                    本地
-                  </Badge>
-                )}
+                {v.is_local ? '（本地）' : ''}
               </Button>
             ))}
-          </CardContent>
-        </Card>
+          </div>
+        </section>
       )}
 
       {isLoading ? (
-        <Card>
-          <CardContent className="py-12 text-center text-sm text-muted-foreground">
-            正在加载大模型配置...
-          </CardContent>
-        </Card>
+        <div className="vl-panel vl-empty">正在加载大模型配置...</div>
       ) : providers.length === 0 ? (
-        <Card>
-          <CardContent className="flex flex-col items-center justify-center gap-3 py-12 text-center">
-            <BrainCircuit className="h-10 w-10 text-muted-foreground/50" />
-            <div className="space-y-1">
-              <p className="text-sm font-medium">尚未配置任何大模型</p>
-              <p className="text-xs text-muted-foreground">
-                {isAdmin
-                  ? '请点击上方「快速添加主流厂商」或「添加模型」开始配置，启用后即可使用 AI 助手。'
-                  : '请联系管理员前往「大模型配置」添加并启用模型。'}
-              </p>
-            </div>
-          </CardContent>
-        </Card>
+        <div className="vl-panel vl-empty">
+          <p className="m-0">尚未配置任何大模型</p>
+          <p className="m-0 text-xs">
+            {isAdmin
+              ? '请点击上方「快速添加主流厂商」或「添加模型」开始配置，启用后即可使用 AI 助手。'
+              : '请联系管理员前往「大模型配置」添加并启用模型。'}
+          </p>
+        </div>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid items-start gap-4 lg:grid-cols-2">
           {providers.map((p) => {
             const preset = vendorMap.get(p.vendor)
             const testRes = testResults[p.id]
             return (
-              <Card key={p.id} className={cn(!p.enabled && 'opacity-80')}>
-                <CardHeader className="pb-3">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <CardTitle className="text-base">{p.name}</CardTitle>
-                        {p.is_default && (
-                          <Badge variant="default" className="gap-1 text-[10px]">
-                            <Star className="h-2.5 w-2.5" />
-                            默认
-                          </Badge>
-                        )}
-                        <Badge variant={p.enabled ? 'success' : 'warning'} className="text-[10px]">
-                          {p.enabled ? '已启用' : '已停用'}
-                        </Badge>
-                      </div>
-                      <CardDescription className="flex flex-wrap items-center gap-1.5 text-xs">
-                        <span>{preset?.display_name || p.vendor}</span>
-                        <span>·</span>
-                        <Badge variant="outline" className="h-4 px-1.5 text-[10px]">
-                          {p.protocol === 'anthropic' ? 'Anthropic 原生' : 'OpenAI 兼容'}
-                        </Badge>
-                      </CardDescription>
+              <section key={p.id} className="vl-panel">
+                <div className="vl-panel-header">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="vl-heading">{p.name}</h2>
+                      {p.is_default && <Tag type="blue" size="sm">默认</Tag>}
+                      <Tag type={p.enabled ? 'green' : 'gray'} size="sm">{p.enabled ? '已启用' : '已停用'}</Tag>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-secondary">
+                      <span>{preset?.display_name || p.vendor}</span>
+                      <Tag type="outline" size="sm">{p.protocol === 'anthropic' ? 'Anthropic 原生' : 'OpenAI 兼容'}</Tag>
                     </div>
                   </div>
-                </CardHeader>
+                </div>
 
-                <CardContent className="space-y-3 text-xs">
-                  <div className="grid grid-cols-1 gap-2 rounded-md border bg-muted/25 p-3 sm:grid-cols-2">
-                    <div className="space-y-0.5">
-                      <div className="text-[11px] text-muted-foreground">模型名 (Model)</div>
-                      <div className="truncate font-mono font-medium">{p.model}</div>
+                <div className="vl-panel-body flex flex-col gap-3 text-xs">
+                  <dl className="m-0 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="min-w-0">
+                      <dt className="vl-stat-label">模型名 (Model)</dt>
+                      <dd className="m-0 truncate font-mono text-sm">{p.model}</dd>
                     </div>
-                    <div className="space-y-0.5">
-                      <div className="text-[11px] text-muted-foreground">API Key</div>
-                      <div className="truncate font-mono">
+                    <div className="min-w-0">
+                      <dt className="vl-stat-label">API Key</dt>
+                      <dd className="m-0 truncate font-mono text-sm">
                         {p.has_key ? p.api_key_masked || '已配置' : '未配置（免 Key 本地/网关）'}
-                      </div>
+                      </dd>
                     </div>
-                    <div className="space-y-0.5 sm:col-span-2">
-                      <div className="text-[11px] text-muted-foreground">Base URL</div>
-                      <div className="truncate font-mono text-muted-foreground">{p.base_url}</div>
+                    <div className="min-w-0 sm:col-span-2">
+                      <dt className="vl-stat-label">Base URL</dt>
+                      <dd className="m-0 truncate font-mono text-sm">{p.base_url}</dd>
                     </div>
-                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground sm:col-span-2">
-                      <span>Temperature: {p.temperature}</span>
-                      <span>Max Tokens: {p.max_tokens}</span>
-                      <span>超时: {p.timeout_sec}s</span>
-                    </div>
+                  </dl>
+                  <div className="flex flex-wrap items-center gap-4 text-helper">
+                    <span>Temperature: {p.temperature}</span>
+                    <span>Max Tokens: {p.max_tokens}</span>
+                    <span>超时: {p.timeout_sec}s</span>
                   </div>
 
-                  {p.description && (
-                    <p className="text-xs text-muted-foreground">{p.description}</p>
-                  )}
+                  {p.description && <p className="m-0 text-secondary">{p.description}</p>}
 
                   {testRes && (
-                    <div
-                      className={cn(
-                        'flex items-start gap-2 rounded-md border px-3 py-2 text-xs',
-                        testRes.connected
-                          ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                          : 'border-destructive/30 bg-destructive/10 text-destructive'
-                      )}
-                    >
-                      {testRes.connected ? (
-                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                      ) : (
-                        <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                      )}
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="font-medium">
-                          {testRes.message}（{testRes.latency_ms} ms）
-                        </div>
-                        {testRes.reply && (
-                          <div className="truncate font-mono text-[11px] opacity-90">
-                            模型返回: {testRes.reply}
-                          </div>
-                        )}
-                      </div>
-                    </div>
+                    <InlineNotification
+                      kind={testRes.connected ? 'success' : 'error'}
+                      lowContrast
+                      hideCloseButton
+                      title={`${testRes.message}（${testRes.latency_ms} ms）`}
+                      subtitle={testRes.reply ? `模型返回: ${testRes.reply}` : ''}
+                      className="!max-w-full"
+                    />
                   )}
 
                   {isAdmin && (
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-1">
                       <Button
+                        kind="tertiary"
                         size="sm"
-                        variant="outline"
-                        className="h-8 gap-1 text-xs"
+                        renderIcon={Connect}
                         disabled={testingId === p.id}
                         onClick={() => handleTest(p.id)}
                       >
-                        <PlugZap className="h-3.5 w-3.5" />
                         {testingId === p.id ? '测试中...' : '测试连通性'}
                       </Button>
                       {p.enabled && !p.is_default && (
                         <Button
+                          kind="ghost"
                           size="sm"
-                          variant="outline"
-                          className="h-8 gap-1 text-xs"
+                          renderIcon={Star}
                           disabled={setDefaultMutation.isPending}
                           onClick={() => setDefaultMutation.mutate(p.id)}
                         >
-                          <Star className="h-3.5 w-3.5" />
                           设为默认
                         </Button>
                       )}
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-8 gap-1 text-xs"
-                        onClick={() => openEdit(p)}
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
+                      <Button kind="ghost" size="sm" renderIcon={Edit} onClick={() => openEdit(p)}>
                         编辑
                       </Button>
                       <Button
+                        kind="danger--ghost"
                         size="sm"
-                        variant="ghost"
-                        className="ml-auto h-8 gap-1 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        renderIcon={TrashCan}
+                        className="ml-auto"
                         disabled={deleteMutation.isPending}
                         onClick={() => {
                           if (window.confirm(`确认删除模型配置「${p.name}」吗？`)) {
@@ -455,246 +393,191 @@ export function LLMProvidersPage() {
                           }
                         }}
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
                         删除
                       </Button>
                     </div>
                   )}
-                </CardContent>
-              </Card>
+                </div>
+              </section>
             )
           })}
         </div>
       )}
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-w-xl">
-          <DialogHeader>
-            <DialogTitle>{editing ? '编辑大模型配置' : '添加大模型配置'}</DialogTitle>
-            <DialogDescription>
-              {currentPreset?.description || '支持 OpenAI 兼容协议与 Anthropic 原生 /v1/messages 协议'}
-            </DialogDescription>
-          </DialogHeader>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              saveMutation.mutate()
-            }}
-            className="space-y-4"
+      <FormModal
+        open={dialogOpen}
+        onClose={() => setDialogOpen(false)}
+        title={editing ? '编辑大模型配置' : '添加大模型配置'}
+        description={currentPreset?.description || '支持 OpenAI 兼容协议与 Anthropic 原生 /v1/messages 协议'}
+        size="md"
+        onSubmit={() => saveMutation.mutate()}
+        submitText={saveMutation.isPending ? '保存中...' : '保存配置'}
+        submitDisabled={saveMutation.isPending}
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Select
+            id="llm-vendor"
+            labelText="厂商模板"
+            value={form.vendor}
+            onChange={(e: React.ChangeEvent<HTMLSelectElement>) => handleVendorChange(e.target.value)}
           >
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="llm-vendor">厂商模板</Label>
-                <select
-                  id="llm-vendor"
-                  value={form.vendor}
-                  onChange={(e) => handleVendorChange(e.target.value)}
-                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
-                >
-                  {vendors.map((v) => (
-                    <option key={v.vendor} value={v.vendor}>
-                      {v.display_name}
-                    </option>
-                  ))}
-                  {!vendors.some((v) => v.vendor === form.vendor) && (
-                    <option value={form.vendor}>{form.vendor}</option>
-                  )}
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="llm-protocol">接口协议</Label>
-                <select
-                  id="llm-protocol"
-                  value={form.protocol}
-                  onChange={(e) =>
-                    setForm((prev) => ({
-                      ...prev,
-                      protocol: e.target.value === 'anthropic' ? 'anthropic' : 'openai',
-                    }))
-                  }
-                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
-                >
-                  <option value="openai">OpenAI 兼容 (/chat/completions)</option>
-                  <option value="anthropic">Anthropic 原生 (/v1/messages)</option>
-                </select>
-              </div>
-            </div>
+            {vendors.map((v) => (
+              <SelectItem key={v.vendor} value={v.vendor} text={v.display_name} />
+            ))}
+            {!vendors.some((v) => v.vendor === form.vendor) && <SelectItem value={form.vendor} text={form.vendor} />}
+          </Select>
+          <Select
+            id="llm-protocol"
+            labelText="接口协议"
+            value={form.protocol}
+            onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
+              setForm((prev) => ({ ...prev, protocol: e.target.value === 'anthropic' ? 'anthropic' : 'openai' }))
+            }
+          >
+            <SelectItem value="openai" text="OpenAI 兼容 (/chat/completions)" />
+            <SelectItem value="anthropic" text="Anthropic 原生 (/v1/messages)" />
+          </Select>
+          <TextInput
+            id="llm-name"
+            labelText="显示名称"
+            required
+            placeholder="例如：DeepSeek 生产"
+            value={form.name}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+              setForm((prev) => ({ ...prev, name: e.target.value }))
+            }
+          />
+          <TextInput
+            id="llm-model"
+            labelText="模型名 (Model ID)"
+            required
+            placeholder="例如：deepseek-chat / gpt-4o-mini"
+            value={form.model}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+              setForm((prev) => ({ ...prev, model: e.target.value }))
+            }
+          />
+        </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="llm-name">显示名称</Label>
-                <Input
-                  id="llm-name"
-                  required
-                  value={form.name}
-                  onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-                  placeholder="例如：DeepSeek 生产"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="llm-model">模型名 (Model ID)</Label>
-                <Input
-                  id="llm-model"
-                  required
-                  value={form.model}
-                  onChange={(e) => setForm((prev) => ({ ...prev, model: e.target.value }))}
-                  placeholder="例如：deepseek-chat / gpt-4o-mini"
-                  className="font-mono text-xs"
-                />
-              </div>
-            </div>
-
-            {currentPreset && currentPreset.suggested_models.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className="text-muted-foreground">推荐模型：</span>
-                {currentPreset.suggested_models.map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setForm((prev) => ({ ...prev, model: m }))}
-                    className={cn(
-                      'rounded border px-1.5 py-0.5 font-mono transition-colors cursor-pointer',
-                      form.model === m
-                        ? 'border-primary bg-primary/10 text-primary'
-                        : 'border-border bg-muted/40 text-muted-foreground hover:text-foreground'
-                    )}
-                  >
-                    {m}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <div className="space-y-1.5">
-              <Label htmlFor="llm-url">Base URL</Label>
-              <Input
-                id="llm-url"
-                required
-                value={form.base_url}
-                onChange={(e) => setForm((prev) => ({ ...prev, base_url: e.target.value }))}
-                placeholder="https://api.openai.com/v1"
-                className="font-mono text-xs"
+        {currentPreset && currentPreset.suggested_models.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1 text-xs">
+            <span className="text-secondary">推荐模型：</span>
+            {currentPreset.suggested_models.map((m) => (
+              <SelectableTag
+                key={m}
+                size="sm"
+                text={m}
+                selected={form.model === m}
+                onChange={() => setForm((prev) => ({ ...prev, model: m }))}
               />
-            </div>
+            ))}
+          </div>
+        )}
 
-            <div className="space-y-1.5">
-              <Label htmlFor="llm-key">API Key</Label>
-              <Input
-                id="llm-key"
-                type="password"
-                autoComplete="off"
-                value={form.api_key}
-                onChange={(e) => setForm((prev) => ({ ...prev, api_key: e.target.value }))}
-                placeholder={
-                  editing
-                    ? '留空保持现有 Key，输入 __CLEAR__ 清空'
-                    : currentPreset?.requires_key === false
-                    ? '本地模型或免密网关可留空'
-                    : 'sk-...'
-                }
-                className="font-mono text-xs"
-              />
-              {editing?.has_key &&
-                form.api_key.trim() === '' &&
-                !sameBaseURL(form.base_url, editing.base_url) && (
-                  <p className="text-xs text-amber-600">
-                    已修改接口地址：为避免旧 Key 被发送到新地址，请重新输入 API Key（或输入 __CLEAR__ 清空）。
-                  </p>
-                )}
-            </div>
+          <TextInput
+            id="llm-url"
+            labelText="Base URL"
+            required
+            placeholder="https://api.openai.com/v1"
+            value={form.base_url}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+              setForm((prev) => ({ ...prev, base_url: e.target.value }))
+            }
+          />
 
-            <div className="grid grid-cols-3 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="llm-temp">Temperature</Label>
-                <Input
-                  id="llm-temp"
-                  type="number"
-                  min={0}
-                  max={2}
-                  step={0.1}
-                  value={form.temperature}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, temperature: Number(e.target.value) }))
-                  }
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="llm-max-tokens">Max Tokens</Label>
-                <Input
-                  id="llm-max-tokens"
-                  type="number"
-                  min={128}
-                  max={32768}
-                  step={128}
-                  value={form.max_tokens}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, max_tokens: Number(e.target.value) }))
-                  }
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="llm-timeout">超时（秒）</Label>
-                <Input
-                  id="llm-timeout"
-                  type="number"
-                  min={5}
-                  max={180}
-                  value={form.timeout_sec}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, timeout_sec: Number(e.target.value) }))
-                  }
-                />
-              </div>
-            </div>
+        <PasswordInput
+          id="llm-key"
+          labelText="API Key"
+          autoComplete="off"
+          showPasswordLabel="显示"
+          hidePasswordLabel="隐藏"
+          value={form.api_key}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setForm((prev) => ({ ...prev, api_key: e.target.value }))}
+          placeholder={
+            editing
+              ? '留空保持现有 Key，输入 __CLEAR__ 清空'
+              : currentPreset?.requires_key === false
+              ? '本地模型或免密网关可留空'
+              : 'sk-...'
+          }
+          warn={Boolean(
+            editing?.has_key && form.api_key.trim() === '' && !sameBaseURL(form.base_url, editing.base_url)
+          )}
+          warnText="已修改接口地址：为避免旧 Key 被发送到新地址，请重新输入 API Key（或输入 __CLEAR__ 清空）。"
+        />
 
-            <div className="space-y-1.5">
-              <Label htmlFor="llm-desc">备注（可选）</Label>
-              <Input
-                id="llm-desc"
-                value={form.description}
-                onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
-                placeholder="例如：内网推理节点 / 团队主力模型"
-              />
-            </div>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <TextInput
+            id="llm-temp"
+            labelText="Temperature"
+            type="number"
+            min={0}
+            max={2}
+            step={0.1}
+            value={form.temperature}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+              setForm((prev) => ({ ...prev, temperature: Number(e.target.value) }))
+            }
+          />
+          <TextInput
+            id="llm-max-tokens"
+            labelText="Max Tokens"
+            type="number"
+            min={128}
+            max={32768}
+            step={128}
+            value={form.max_tokens}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+              setForm((prev) => ({ ...prev, max_tokens: Number(e.target.value) }))
+            }
+          />
+          <TextInput
+            id="llm-timeout"
+            labelText="超时（秒）"
+            type="number"
+            min={5}
+            max={180}
+            value={form.timeout_sec}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+              setForm((prev) => ({ ...prev, timeout_sec: Number(e.target.value) }))
+            }
+          />
+        </div>
 
-            <div className="flex flex-wrap items-center gap-6 pt-1">
-              <div className="flex items-center gap-2">
-                <Switch
-                  checked={form.enabled}
-                  onCheckedChange={(checked) =>
-                    setForm((prev) => ({
-                      ...prev,
-                      enabled: checked,
-                      is_default: checked ? prev.is_default : false,
-                    }))
-                  }
-                />
-                <span className="text-xs">启用该模型</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <Switch
-                  checked={form.is_default}
-                  disabled={!form.enabled}
-                  onCheckedChange={(checked) =>
-                    setForm((prev) => ({ ...prev, is_default: checked }))
-                  }
-                />
-                <span className="text-xs">设为默认模型</span>
-              </div>
-            </div>
+          <TextInput
+            id="llm-desc"
+            labelText="备注（可选）"
+            placeholder="例如：内网推理节点 / 团队主力模型"
+            value={form.description}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+              setForm((prev) => ({ ...prev, description: e.target.value }))
+            }
+          />
 
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
-                取消
-              </Button>
-              <Button type="submit" disabled={saveMutation.isPending}>
-                {saveMutation.isPending ? '保存中...' : '保存配置'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+        <div className="flex flex-wrap items-center gap-8">
+          <Toggle
+            id="llm-enabled"
+            size="sm"
+            labelText="启用该模型"
+            labelA="否"
+            labelB="是"
+            toggled={form.enabled}
+            onToggle={(checked: boolean) =>
+              setForm((prev) => ({ ...prev, enabled: checked, is_default: checked ? prev.is_default : false }))
+            }
+          />
+          <Toggle
+            id="llm-default"
+            size="sm"
+            labelText="设为默认模型"
+            labelA="否"
+            labelB="是"
+            disabled={!form.enabled}
+            toggled={form.is_default}
+            onToggle={(checked: boolean) => setForm((prev) => ({ ...prev, is_default: checked }))}
+          />
+        </div>
+      </FormModal>
     </div>
   )
 }

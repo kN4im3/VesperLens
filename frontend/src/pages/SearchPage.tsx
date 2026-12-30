@@ -2,25 +2,35 @@ import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  Button,
+  Checkbox,
+  ContentSwitcher,
+  DismissibleTag,
+  InlineNotification,
+  MenuButton,
+  MenuItem,
   Search,
-  Sparkles,
-  BookmarkPlus,
-  Download,
+  Select,
+  SelectItem,
+  Switch,
+  TableCell,
+  TableRow,
+  Tag,
+  TextInput,
+  Toggle,
+} from '@carbon/react'
+import {
+  BookmarkAdd,
   Copy,
-  ExternalLink,
-  AlertTriangle,
-  Database,
-  Zap,
-  ChevronLeft,
-  ChevronRight,
-  Layers,
-  FolderPlus,
-  FileSpreadsheet,
-  SlidersHorizontal,
-  X,
-  RefreshCw,
-} from 'lucide-react'
-import { toast } from 'sonner'
+  DocumentExport,
+  Filter,
+  FolderAdd,
+  Launch,
+  Renew,
+  Search as SearchIcon,
+  Watson,
+} from '@carbon/icons-react'
+import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
 import { cn, formatRelativeTime } from '@/lib/utils'
 import {
@@ -38,30 +48,26 @@ import {
 } from '@/components/common/EngineSelector'
 import { useAuthStore } from '@/store/authStore'
 import type { Asset, SearchRequest, SearchResponse, StructuredQuery } from '@/types'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Badge } from '@/components/ui/badge'
-import { Card, CardContent } from '@/components/ui/card'
-import { Switch } from '@/components/ui/switch'
-import { Label } from '@/components/ui/label'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import { AssetDetailSheet } from '@/components/search/AssetDetailSheet'
 import { FacetSidebar } from '@/components/search/FacetSidebar'
+import { FormModal } from '@/components/common/FormModal'
+import { PageHeader } from '@/components/common/PageHeader'
+import { PaginationBar } from '@/components/common/PaginationBar'
+import { ProviderTag } from '@/components/common/ProviderTag'
+import { SimpleTable } from '@/components/common/SimpleTable'
+
+const ENGINE_NAMES: Record<string, string> = { quake: 'Quake', fofa: 'FOFA', zoomeye: 'ZoomEye' }
+
+const ADVANCED_FIELDS: { key: keyof StructuredQuery; label: string; placeholder: string }[] = [
+  { key: 'domain', label: '域名 (domain)', placeholder: '如 example.com' },
+  { key: 'ip', label: 'IP / 网段', placeholder: '如 1.1.1.0/24' },
+  { key: 'port', label: '端口 (port)', placeholder: '如 443' },
+  { key: 'title', label: '网站标题 (title)', placeholder: '如 后台管理' },
+  { key: 'service', label: '服务协议', placeholder: '如 https / ssh' },
+  { key: 'component', label: '组件指纹', placeholder: '如 Nginx' },
+  { key: 'country', label: '国家代码', placeholder: '如 CN' },
+  { key: 'org', label: '归属组织 (org)', placeholder: '组织名称' },
+]
 
 function formatLegacyReqForDisplay(req: SearchRequest): string {
   if (req.provider_queries && Object.keys(req.provider_queries).length > 0) {
@@ -145,20 +151,6 @@ function parseProviderOverrideQuery(raw: string): Record<string, string> | null 
   return Object.keys(perEngine).length > 0 ? perEngine : null
 }
 
-function buildPageNumbers(current: number, totalPages: number): Array<number | 'dots'> {
-  if (totalPages <= 7) {
-    return Array.from({ length: totalPages }, (_, i) => i + 1)
-  }
-  const pages: Array<number | 'dots'> = [1]
-  const start = Math.max(2, current - 1)
-  const end = Math.min(totalPages - 1, current + 1)
-  if (start > 2) pages.push('dots')
-  for (let p = start; p <= end; p++) pages.push(p)
-  if (end < totalPages - 1) pages.push('dots')
-  pages.push(totalPages)
-  return pages
-}
-
 export function SearchPage() {
   const location = useLocation()
   const navigate = useNavigate()
@@ -187,7 +179,6 @@ export function SearchPage() {
 
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
-  const [jumpPageInput, setJumpPageInput] = useState('')
   const [subType, setSubType] = useState('all')
 
   const [result, setResult] = useState<SearchResponse | null>(null)
@@ -627,6 +618,29 @@ export function SearchPage() {
     })
   }
 
+  const changePageSize = (nextSize: number) => {
+    setPageSize(nextSize)
+    if (result) {
+      runSearch({ targetPage: 1, targetSize: nextSize, reuseLastReq: true })
+    }
+  }
+
+  const openAddToProject = () => {
+    const writable = projects?.filter((p) => !p.archived) ?? []
+    if (writable.length === 0) {
+      toast.error('请先在左侧「资产台账」创建一个未归档项目')
+      return
+    }
+    setTargetProjectId(writable[0].id)
+    setProjectOpen(true)
+  }
+
+  const copyAddress = (asset: Asset) => {
+    navigator.clipboard.writeText(`${asset.ip}:${asset.port}`)
+    toast.success('已复制 ' + asset.ip + ':' + asset.port)
+  }
+
+  const pageSizes = isViewer ? [10, 20] : [10, 20, 50, 100]
   const activeFieldCount = countStructuredFields(structuredForm)
   const effectiveTotal = result
     ? result.mode === 'aggregate'
@@ -637,409 +651,274 @@ export function SearchPage() {
     result?.browsable_limit && result.browsable_limit > 0
       ? Math.min(effectiveTotal, result.browsable_limit)
       : effectiveTotal
-  const totalPages = result ? Math.max(1, Math.ceil(browsableTotal / result.page_size)) : 1
-  const pageNumbers = buildPageNumbers(page, totalPages)
 
   return (
-    <div className="space-y-4">
+    <div className="vl-page">
+      <PageHeader title="资产测绘" />
+
+      {/* The button sits beside the notification: Carbon throws if InlineNotification has interactive children. */}
       {providers && !anyEnabled && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/12 px-4 py-3 text-sm text-amber-700 dark:text-amber-300">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span>
-              当前没有已启用的测绘引擎，请前往 <strong>测绘引擎</strong> 开启至少一个引擎并配置 API Key。
-            </span>
-          </div>
-          <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => navigate('/providers')}>
+        <div className="flex flex-wrap items-center gap-2">
+          <InlineNotification
+            kind="warning"
+            lowContrast
+            hideCloseButton
+            className="!m-0 !max-w-full flex-1"
+            title="当前没有已启用的测绘引擎"
+            subtitle="请前往「测绘引擎」开启至少一个引擎并配置 API Key。"
+          />
+          <Button kind="tertiary" size="sm" onClick={() => navigate('/providers')}>
             前往配置
           </Button>
         </div>
       )}
 
-      {/* Search-Engine-Style Asset Search Control Panel */}
-      <Card>
-        <CardContent className="space-y-3 p-4">
-          {/* Top Bar: Engine Selector + PageSize/Options */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <EngineSelector
-              selected={selectedProviders}
-              onToggle={toggleProvider}
-              onSelectAll={selectAllEnabled}
-              enabledMap={enabledMap}
-              providersLoaded={providersLoaded}
-              showSelectAll
-            />
+      <section className="vl-panel vl-panel-body flex flex-col gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <EngineSelector
+            selected={selectedProviders}
+            onToggle={toggleProvider}
+            onSelectAll={selectAllEnabled}
+            enabledMap={enabledMap}
+            providersLoaded={providersLoaded}
+            showSelectAll
+          />
 
-            <div className="flex flex-wrap items-center gap-3 text-xs">
-              {selectedProviders.includes('zoomeye') && (!providersLoaded || enabledMap.zoomeye) && (
-                <div className="flex items-center gap-1.5">
-                  <span className="text-muted-foreground">ZoomEye 范围:</span>
-                  <select
-                    value={subType}
-                    onChange={(e) => setSubType(e.target.value)}
-                    className="h-7 rounded-md border bg-background px-2 text-xs"
-                  >
-                    <option value="all">全部 (all)</option>
-                    <option value="v4">IPv4 (v4)</option>
-                    <option value="v6">IPv6 (v6)</option>
-                    <option value="web">Web 资产 (web)</option>
-                  </select>
-                </div>
-              )}
+          <div className="flex flex-wrap items-center gap-4">
+            {selectedProviders.includes('zoomeye') && (!providersLoaded || enabledMap.zoomeye) && (
+              <Select
+                id="search-subtype"
+                inline
+                size="sm"
+                labelText="ZoomEye 范围"
+                value={subType}
+                onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setSubType(e.target.value)}
+              >
+                <SelectItem value="all" text="全部 (all)" />
+                <SelectItem value="v4" text="IPv4 (v4)" />
+                <SelectItem value="v6" text="IPv6 (v6)" />
+                <SelectItem value="web" text="Web 资产 (web)" />
+              </Select>
+            )}
+            <Select
+              id="search-pagesize"
+              inline
+              size="sm"
+              labelText="每页条数"
+              value={pageSize}
+              onChange={(e: React.ChangeEvent<HTMLSelectElement>) => changePageSize(Number(e.target.value))}
+            >
+              {pageSizes.map((n) => (
+                <SelectItem key={n} value={n} text={String(n)} />
+              ))}
+            </Select>
+          </div>
+        </div>
 
-              <div className="flex items-center gap-1.5">
-                <span className="text-muted-foreground">每页条数:</span>
-                <select
-                  value={pageSize}
-                  onChange={(e) => {
-                    const nextSize = Number(e.target.value)
-                    setPageSize(nextSize)
-                    if (result) {
-                      runSearch({ targetPage: 1, targetSize: nextSize, reuseLastReq: true })
-                    }
-                  }}
-                  className="h-7 rounded-md border bg-background px-2 text-xs font-mono"
-                >
-                  <option value={10}>10</option>
-                  <option value={20}>20</option>
-                  {!isViewer && <option value={50}>50</option>}
-                  {!isViewer && <option value={100}>100</option>}
-                </select>
-              </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            runSearch({ targetPage: 1, resetSelection: true })
+          }}
+          className="flex flex-col gap-4"
+        >
+          <div className="flex flex-col gap-2 md:flex-row">
+            <div className="min-w-0 flex-1">
+              <Search
+                id="search-input"
+                size="lg"
+                labelText="检索条件"
+                closeButtonLabelText="清空输入"
+                value={searchText}
+                onChange={(e) => {
+                  const val = e.target.value
+                  setSearchText(val)
+                  setLegacyMode(false)
+                  setStructuredForm(parseUnifiedSearchInput(val))
+                }}
+                placeholder='输入域名、IP/网段、标题关键词，或组合条件（如 domain=example.com port=443 title="后台"）'
+              />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                kind={advancedOpen ? 'tertiary' : 'ghost'}
+                size="lg"
+                renderIcon={Filter}
+                aria-expanded={advancedOpen}
+                onClick={() => setAdvancedOpen((v) => !v)}
+              >
+                高级筛选{activeFieldCount > 0 ? ` (${activeFieldCount})` : ''}
+              </Button>
+              <Button
+                kind="ghost"
+                size="lg"
+                renderIcon={Watson}
+                onClick={() =>
+                  navigate('/ai', {
+                    state: searchText.trim() ? { prompt: searchText.trim() } : undefined,
+                  })
+                }
+                title="打开 AI 助手帮我查或生成语法"
+              >
+                AI 帮我查
+              </Button>
+              <Button
+                type="submit"
+                size="lg"
+                renderIcon={SearchIcon}
+                disabled={searchMutation.isPending || enabledIds.length === 0}
+              >
+                {searchMutation.isPending ? '查询中...' : selectedProviders.length > 1 ? '聚合查询' : '查询'}
+              </Button>
             </div>
           </div>
 
-          {/* Search-Engine-Style Primary Input Bar + Collapsible Advanced Filters */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              runSearch({ targetPage: 1, resetSelection: true })
-            }}
-            className="space-y-3"
-          >
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <div className="relative flex-1">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={searchText}
-                  onChange={(e) => {
-                    const val = e.target.value
-                    setSearchText(val)
-                    setLegacyMode(false)
-                    setStructuredForm(parseUnifiedSearchInput(val))
-                  }}
-                  placeholder='输入域名、IP/网段、标题关键词，或组合条件（如 domain=example.com port=443 title="后台"）'
-                  className="h-10 pl-9 pr-8 font-mono text-xs sm:text-sm"
+          {advancedOpen && (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              {ADVANCED_FIELDS.map((f) => (
+                <TextInput
+                  key={f.key}
+                  id={`adv-${f.key}`}
+                  labelText={f.label}
+                  placeholder={f.placeholder}
+                  value={structuredForm[f.key] || ''}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => updateStructuredField(f.key, e.target.value)}
+                  className="font-mono"
                 />
-                {searchText && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchText('')
-                      setLegacyMode(false)
-                      setStructuredForm(EMPTY_STRUCTURED)
-                    }}
-                    title="清空输入"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
+              ))}
+            </div>
+          )}
 
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant={advancedOpen ? 'secondary' : 'outline'}
-                  className="h-10 shrink-0 gap-1.5 px-3 text-xs"
-                  onClick={() => setAdvancedOpen((v) => !v)}
-                >
-                  <SlidersHorizontal className="h-3.5 w-3.5" />
-                  高级筛选
-                  {activeFieldCount > 0 && (
-                    <Badge variant="default" className="h-4 px-1.5 text-[10px]">
-                      {activeFieldCount}
-                    </Badge>
-                  )}
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="h-10 shrink-0 gap-1.5 px-3 text-xs"
-                  onClick={() =>
-                    navigate('/ai', {
-                      state: searchText.trim() ? { prompt: searchText.trim() } : undefined,
-                    })
-                  }
-                  title="打开 AI 助手帮我查或生成语法"
-                >
-                  <Sparkles className="h-3.5 w-3.5 text-primary" />
-                  <span className="hidden sm:inline">AI 帮我查</span>
-                </Button>
-
-                <Button
-                  type="submit"
-                  disabled={searchMutation.isPending || enabledIds.length === 0}
-                  className="h-10 min-w-[112px] shrink-0 px-4 text-xs sm:text-sm"
-                >
-                  <Search className="h-4 w-4" />
-                  {searchMutation.isPending
-                    ? '查询中...'
-                    : selectedProviders.length > 1
-                    ? '聚合查询'
-                    : '查询'}
-                </Button>
-              </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1">
+              {presets && presets.length > 0 && (
+                <>
+                  <span className="mr-2 text-xs text-secondary">常用条件</span>
+                  {presets.map((p) => (
+                    <Button
+                      key={p.name}
+                      kind="ghost"
+                      size="sm"
+                      title={p.description}
+                      onClick={() => {
+                        const nextSq = { ...EMPTY_STRUCTURED, ...(p.structured || {}) }
+                        setLegacyMode(false)
+                        setStructuredForm(nextSq)
+                        setSearchText(formatStructuredToSearchText(nextSq))
+                      }}
+                    >
+                      {p.name}
+                    </Button>
+                  ))}
+                </>
+              )}
             </div>
 
-            {advancedOpen && (
-              <div className="grid grid-cols-2 gap-2 rounded-lg border bg-muted/25 p-3 sm:grid-cols-4">
-                <Input
-                  placeholder="域名 (domain)，如 example.com"
-                  value={structuredForm.domain || ''}
-                  onChange={(e) => updateStructuredField('domain', e.target.value)}
-                  className="h-8.5 font-mono text-xs"
-                />
-                <Input
-                  placeholder="IP / 网段，如 1.1.1.0/24"
-                  value={structuredForm.ip || ''}
-                  onChange={(e) => updateStructuredField('ip', e.target.value)}
-                  className="h-8.5 font-mono text-xs"
-                />
-                <Input
-                  placeholder="端口 (port)，如 443"
-                  value={structuredForm.port || ''}
-                  onChange={(e) => updateStructuredField('port', e.target.value)}
-                  className="h-8.5 font-mono text-xs"
-                />
-                <Input
-                  placeholder="网站标题 (title)"
-                  value={structuredForm.title || ''}
-                  onChange={(e) => updateStructuredField('title', e.target.value)}
-                  className="h-8.5 font-mono text-xs"
-                />
-                <Input
-                  placeholder="服务协议，如 https / ssh"
-                  value={structuredForm.service || ''}
-                  onChange={(e) => updateStructuredField('service', e.target.value)}
-                  className="h-8.5 font-mono text-xs"
-                />
-                <Input
-                  placeholder="组件指纹，如 Nginx"
-                  value={structuredForm.component || ''}
-                  onChange={(e) => updateStructuredField('component', e.target.value)}
-                  className="h-8.5 font-mono text-xs"
-                />
-                <Input
-                  placeholder="国家代码，如 CN"
-                  value={structuredForm.country || ''}
-                  onChange={(e) => updateStructuredField('country', e.target.value)}
-                  className="h-8.5 font-mono text-xs"
-                />
-                <Input
-                  placeholder="归属组织 (org)"
-                  value={structuredForm.org || ''}
-                  onChange={(e) => updateStructuredField('org', e.target.value)}
-                  className="h-8.5 font-mono text-xs"
-                />
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {presets && presets.length > 0 && (
-                  <>
-                    <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                      <Sparkles className="h-3.5 w-3.5 text-primary" /> 常用条件:
-                    </span>
-                    {presets.map((p) => (
-                      <button
-                        key={p.name}
-                        type="button"
-                        title={p.description}
-                        onClick={() => {
-                          const nextSq = {
-                            ...EMPTY_STRUCTURED,
-                            ...(p.structured || {}),
-                          }
-                          setLegacyMode(false)
-                          setStructuredForm(nextSq)
-                          setSearchText(formatStructuredToSearchText(nextSq))
-                        }}
-                        className="rounded-md bg-muted/50 px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
-                      >
-                        {p.name}
-                      </button>
-                    ))}
-                  </>
-                )}
-              </div>
-
-              <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
+              <Button
+                kind="ghost"
+                size="sm"
+                renderIcon={BookmarkAdd}
+                disabled={!canSubmitOrExport()}
+                onClick={() => setSaveOpen(true)}
+              >
+                收藏
+              </Button>
+              {canExport && (
                 <Button
-                  type="button"
-                  variant="outline"
+                  kind="ghost"
                   size="sm"
-                  className="h-7 text-xs"
+                  renderIcon={DocumentExport}
                   disabled={!canSubmitOrExport()}
-                  onClick={() => setSaveOpen(true)}
+                  onClick={() => openFullExportModal(false)}
                 >
-                  <BookmarkPlus className="h-3.5 w-3.5" />
-                  收藏
+                  全量导出
                 </Button>
-                {canExport && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-7 text-xs"
-                    disabled={!canSubmitOrExport()}
-                    onClick={() => openFullExportModal(false)}
-                  >
-                    <FileSpreadsheet className="h-3.5 w-3.5" />
-                    全量导出
-                  </Button>
-                )}
-              </div>
+              )}
             </div>
-          </form>
-        </CardContent>
-      </Card>
+          </div>
+        </form>
+      </section>
 
       {result ? (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-2.5 text-xs">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div className="flex items-center gap-1.5">
-                <Layers className="h-4 w-4 text-primary" />
-                {result.mode === 'aggregate' ? (
-                  <span>
-                    共命中 <strong className="text-sm font-semibold tabular-nums text-foreground">{result.total.toLocaleString()}</strong> 条 · 本页{' '}
-                    <strong className="font-semibold tabular-nums text-foreground">{result.assets.length}</strong> 条
-                  </span>
-                ) : (
-                  <span>
-                    共命中 <strong className="text-sm font-semibold tabular-nums text-foreground">{result.total.toLocaleString()}</strong> 条 · 本页{' '}
-                    <strong className="font-semibold tabular-nums text-foreground">{result.assets.length}</strong> 条
-                  </span>
-                )}
-              </div>
-
-              <Badge variant={result.from_cache ? 'success' : 'warning'} className="gap-1">
-                {result.from_cache ? <Database className="h-3 w-3" /> : <Zap className="h-3 w-3" />}
+        <div className="flex flex-col gap-4">
+          <div className="vl-panel flex flex-wrap items-center justify-between gap-3 px-4 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span>
+                共命中 <strong className="tabular-nums">{result.total.toLocaleString()}</strong> 条 · 本页{' '}
+                <strong className="tabular-nums">{result.assets.length}</strong> 条
+              </span>
+              <Tag type={result.from_cache ? 'green' : 'blue'} size="sm">
                 {result.from_cache ? `缓存 · ${formatRelativeTime(result.cached_at)}同步` : `${result.duration_ms} ms`}
-              </Badge>
-
+              </Tag>
               {(result.cached_count ?? 0) > 0 && (
-                <Badge variant="outline" className="font-mono text-[11px]">
-                  本地已缓存 {(result.cached_count ?? 0).toLocaleString()} 条
-                </Badge>
+                <Tag type="outline" size="sm">本地已缓存 {(result.cached_count ?? 0).toLocaleString()} 条</Tag>
               )}
-
-              {!isViewer && lastSearchReq && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-6 px-2 text-xs text-primary hover:bg-primary/10"
-                  disabled={searchMutation.isPending}
-                  onClick={() => runSearch({ reuseLastReq: true, forceRefreshOnce: true, targetPage: page })}
-                  title="仅本次跳过本地缓存并更新最新资产数据"
-                >
-                  <RefreshCw className={cn('h-3 w-3', searchMutation.isPending && 'animate-spin')} />
-                  刷新最新
-                </Button>
-              )}
-
               {result.provider_summary.map((ps) => (
                 <span
                   key={ps.provider}
                   title={ps.error ? ps.error : `命中 ${ps.total.toLocaleString()} 条`}
-                  className={cn(
-                    'font-mono',
-                    ps.error ? 'text-destructive' : 'text-muted-foreground'
-                  )}
+                  className={cn('font-mono', ps.error ? 'text-error' : 'text-secondary')}
                 >
-                  [{ps.provider}: {ps.error ? '失败' : `${ps.total.toLocaleString()} 条`}]
+                  {ps.provider}: {ps.error ? '失败' : `${ps.total.toLocaleString()} 条`}
                 </span>
               ))}
-
               {selectedMap.size > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-primary/15 px-2 py-0.5 font-medium text-primary">
-                  已跨页选中 {selectedMap.size} 条
-                  <button
-                    type="button"
-                    onClick={() => setSelectedMap(new Map())}
-                    className="hover:text-foreground cursor-pointer"
-                    title="清空已选"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                </span>
+                <DismissibleTag
+                  type="blue"
+                  size="sm"
+                  text={`已跨页选中 ${selectedMap.size} 条`}
+                  dismissTooltipLabel="清空已选"
+                  onClose={() => setSelectedMap(new Map())}
+                />
+              )}
+              {!isViewer && lastSearchReq && (
+                <Button
+                  kind="ghost"
+                  size="sm"
+                  renderIcon={Renew}
+                  disabled={searchMutation.isPending}
+                  onClick={() => runSearch({ reuseLastReq: true, forceRefreshOnce: true, targetPage: page })}
+                  title="仅本次跳过本地缓存并更新最新资产数据"
+                >
+                  刷新最新
+                </Button>
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
-                variant={showMobileFacets ? 'default' : 'outline'}
+                kind={showMobileFacets ? 'tertiary' : 'ghost'}
                 size="sm"
-                className="h-7 text-xs xl:hidden"
+                renderIcon={Filter}
+                className="xl:hidden"
+                aria-expanded={showMobileFacets}
                 onClick={() => setShowMobileFacets((v) => !v)}
               >
-                <SlidersHorizontal className="h-3.5 w-3.5" />
                 维度统计
               </Button>
               {canExport ? (
                 <>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    className="h-7 text-xs"
-                    onClick={() => {
-                      const writable = projects?.filter((p) => !p.archived) ?? []
-                      if (writable.length === 0) {
-                        toast.error('请先在左侧「资产台账」创建一个未归档项目')
-                        return
-                      }
-                      setTargetProjectId(writable[0].id)
-                      setProjectOpen(true)
-                    }}
-                  >
-                    <FolderPlus className="h-3.5 w-3.5" />
+                  <Button kind="ghost" size="sm" renderIcon={FolderAdd} onClick={openAddToProject}>
                     {selectedMap.size > 0 ? `入库已选 (${selectedMap.size})` : '入库本页'}
                   </Button>
-
-                  <span className="mx-0.5 text-[11px] text-muted-foreground">
-                    {selectedMap.size > 0 ? `导出已选(${selectedMap.size}):` : '导出本页:'}
-                  </span>
-                  <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => handleExport('xlsx')}>
-                    <Download className="h-3 w-3" /> Excel
-                  </Button>
-                  <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => handleExport('csv')}>
-                    CSV
-                  </Button>
-                  <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => handleExport('json')}>
-                    JSON
-                  </Button>
-                  <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => handleExport('ip_port')}>
-                    IP:Port
-                  </Button>
-                  <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => handleExport('urls')}>
-                    URLs
-                  </Button>
-
-                  <Button
-                    variant="default"
+                  <MenuButton
+                    kind="tertiary"
                     size="sm"
-                    className="h-7 text-xs"
-                    onClick={() => openFullExportModal(true)}
+                    label={selectedMap.size > 0 ? `导出已选 (${selectedMap.size})` : '导出本页'}
                   >
-                    <FileSpreadsheet className="h-3 w-3" /> 导出全部
+                    <MenuItem label="Excel (.xlsx)" onClick={() => handleExport('xlsx')} />
+                    <MenuItem label="CSV" onClick={() => handleExport('csv')} />
+                    <MenuItem label="JSON" onClick={() => handleExport('json')} />
+                    <MenuItem label="IP:Port" onClick={() => handleExport('ip_port')} />
+                    <MenuItem label="URLs" onClick={() => handleExport('urls')} />
+                  </MenuButton>
+                  <Button size="sm" renderIcon={DocumentExport} onClick={() => openFullExportModal(true)}>
+                    导出全部
                   </Button>
                 </>
               ) : (
-                <span className="text-muted-foreground">只读角色已限制批量导出</span>
+                <span className="text-secondary">只读角色已限制批量导出</span>
               )}
             </div>
           </div>
@@ -1048,7 +927,7 @@ export function SearchPage() {
             <div className="xl:hidden">
               <FacetSidebar
                 facets={result.facets}
-                className="grid w-full grid-cols-1 gap-3 space-y-0 sm:grid-cols-2"
+                className="!grid !w-full grid-cols-1 sm:grid-cols-2"
                 onSelectFacet={(field, val) => {
                   setShowMobileFacets(false)
                   handleSelectFacet(field, val)
@@ -1062,242 +941,138 @@ export function SearchPage() {
               <FacetSidebar facets={result.facets} onSelectFacet={handleSelectFacet} />
             </div>
 
-            <Card className="min-w-0 flex-1 overflow-hidden">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-10">
-                      <input
-                        type="checkbox"
-                        checked={currentPageAllSelected}
-                        onChange={toggleAllCurrentPage}
-                        title="全选/取消本页（保留跨页已选）"
-                        className="accent-primary"
-                      />
-                    </TableHead>
-                    <TableHead>资产地址 (IP:Port / URL)</TableHead>
-                    <TableHead>网站标题 / 域名</TableHead>
-                    <TableHead>服务与组件指纹</TableHead>
-                    <TableHead>地理与归属</TableHead>
-                    <TableHead className="w-28">来源引擎</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {result.assets.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={6} className="py-12 text-center text-muted-foreground">
-                        本次查询未命中任何资产数据
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    result.assets.map((asset) => (
-                      <TableRow
-                        key={asset.id}
-                        className="cursor-pointer"
-                        onClick={() => setSelectedAsset(asset)}
-                      >
-                        <TableCell onClick={(e) => e.stopPropagation()}>
-                          <input
-                            type="checkbox"
-                            checked={selectedMap.has(asset.id)}
-                            onChange={() => toggleRow(asset)}
-                            className="accent-primary"
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-mono text-xs font-semibold text-foreground">
-                              {asset.ip}:{asset.port}
-                            </span>
-                            <button
-                              type="button"
-                              className="text-muted-foreground hover:text-primary cursor-pointer"
-                              title="复制 IP:Port"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                navigator.clipboard.writeText(`${asset.ip}:${asset.port}`)
-                                toast.success('已复制 ' + asset.ip + ':' + asset.port)
-                              }}
-                            >
-                              <Copy className="h-3 w-3" />
-                            </button>
-                            {asset.url && (
-                              <a
-                                href={asset.url}
-                                target="_blank"
-                                rel="noreferrer"
-                                onClick={(e) => e.stopPropagation()}
-                                className="text-muted-foreground hover:text-primary"
-                                title={asset.url}
-                              >
-                                <ExternalLink className="h-3 w-3" />
-                              </a>
-                            )}
-                          </div>
-                          {asset.status_code > 0 && (
-                            <Badge
-                              variant={asset.status_code < 400 ? 'success' : 'warning'}
-                              className="mt-1 text-[10px]"
-                            >
-                              HTTP {asset.status_code}
-                            </Badge>
-                          )}
-                        </TableCell>
-                        <TableCell className="max-w-[260px]">
-                          <div className="truncate text-xs font-medium" title={asset.title}>
-                            {asset.title || <span className="text-muted-foreground">-</span>}
-                          </div>
-                          {asset.domain && (
-                            <div className="truncate font-mono text-[11px] text-muted-foreground">
-                              {asset.domain}
-                            </div>
-                          )}
-                        </TableCell>
-                        <TableCell className="max-w-[240px]">
-                          <div className="flex flex-wrap gap-1">
-                            {asset.service && (
-                              <Badge variant="outline" className="font-mono text-[10px]">
-                                {asset.service}
-                              </Badge>
-                            )}
-                            {asset.product && (
-                              <Badge variant="secondary" className="text-[10px]">
-                                {asset.product}
-                              </Badge>
-                            )}
-                            {asset.components?.slice(0, 2).map((c) => (
-                              <Badge key={c} variant="secondary" className="text-[10px]">
-                                {c}
-                              </Badge>
-                            ))}
-                          </div>
-                        </TableCell>
-                        <TableCell className="max-w-[200px]">
-                          <div className="truncate text-xs">
-                            {[asset.country, asset.province, asset.city].filter(Boolean).join(' · ') || '-'}
-                          </div>
-                          {(asset.org || asset.isp) && (
-                            <div className="truncate text-[11px] text-muted-foreground">
-                              {asset.org || asset.isp}
-                            </div>
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-wrap gap-1">
-                            {asset.sources.map((src) => (
-                              <Badge
-                                key={src}
-                                variant={src === 'quake' ? 'quake' : src === 'fofa' ? 'fofa' : 'zoomeye'}
-                              >
-                                {src === 'quake' ? 'Quake' : src === 'fofa' ? 'FOFA' : 'ZoomEye'}
-                              </Badge>
-                            ))}
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-
-              {/* Full Pagination Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-2.5 text-xs tabular-nums text-muted-foreground">
-                <div>
-                  第 <strong className="text-foreground">{page}</strong> / {totalPages.toLocaleString()} 页 · 共{' '}
-                  {effectiveTotal.toLocaleString()} 条 · 每页 {result.page_size} 条
-                  {result.browsable_limit && effectiveTotal > result.browsable_limit ? (
-                    <span className="ml-1 text-amber-600 dark:text-amber-300">
-                      （在线浏览前 {result.browsable_limit.toLocaleString()} 条，更多请用全量导出）
-                    </span>
-                  ) : null}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-7 px-2 text-xs"
-                    disabled={page <= 1 || searchMutation.isPending}
-                    onClick={() => runSearch({ targetPage: page - 1, reuseLastReq: true })}
-                  >
-                    <ChevronLeft className="h-3.5 w-3.5" /> 上一页
-                  </Button>
-
-                  <div className="hidden sm:flex items-center gap-1">
-                    {pageNumbers.map((item, idx) =>
-                      item === 'dots' ? (
-                        <span key={`dots-${idx}`} className="px-1.5 text-muted-foreground">
-                          ...
-                        </span>
-                      ) : (
-                        <Button
-                          key={item}
-                          variant={item === page ? 'default' : 'outline'}
-                          size="sm"
-                          className="h-7 min-w-7 px-2 font-mono text-xs"
-                          disabled={searchMutation.isPending || item === page}
-                          onClick={() => runSearch({ targetPage: item, reuseLastReq: true })}
-                        >
-                          {item}
-                        </Button>
-                      )
-                    )}
-                  </div>
-
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-7 px-2 text-xs"
-                    disabled={page >= totalPages || searchMutation.isPending}
-                    onClick={() => runSearch({ targetPage: page + 1, reuseLastReq: true })}
-                  >
-                    下一页 <ChevronRight className="h-3.5 w-3.5" />
-                  </Button>
-
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault()
-                      const n = parseInt(jumpPageInput, 10)
-                      if (!Number.isFinite(n) || n < 1 || n > totalPages) {
-                        toast.error(`请输入 1 到 ${totalPages} 之间的页码`)
-                        return
-                      }
-                      setJumpPageInput('')
-                      runSearch({ targetPage: n, reuseLastReq: true })
+            <section className="vl-panel min-w-0 flex-1">
+              <SimpleTable
+                label="资产查询结果"
+                headers={[
+                  <Checkbox
+                    key="all"
+                    id="select-page"
+                    labelText="全选/取消本页（保留跨页已选）"
+                    hideLabel
+                    checked={currentPageAllSelected}
+                    indeterminate={!currentPageAllSelected && result.assets.some((a) => selectedMap.has(a.id))}
+                    onChange={toggleAllCurrentPage}
+                  />,
+                  '资产地址 (IP:Port / URL)',
+                  '网站标题 / 域名',
+                  '服务与组件指纹',
+                  '地理与归属',
+                  '来源引擎',
+                ]}
+                isEmpty={result.assets.length === 0}
+                empty="本次查询未命中任何资产数据"
+              >
+                {result.assets.map((asset) => (
+                  <TableRow
+                    key={asset.id}
+                    className="vl-clickable"
+                    tabIndex={0}
+                    onClick={() => setSelectedAsset(asset)}
+                    onKeyDown={(e: React.KeyboardEvent) => {
+                      if (e.key === 'Enter' && e.target === e.currentTarget) setSelectedAsset(asset)
                     }}
-                    className="ml-1 flex items-center gap-1"
                   >
-                    <span>跳至</span>
-                    <Input
-                      type="number"
-                      min={1}
-                      max={totalPages}
-                      value={jumpPageInput}
-                      onChange={(e) => setJumpPageInput(e.target.value)}
-                      placeholder={String(page)}
-                      className="h-7 w-14 px-1.5 text-center font-mono text-xs"
-                    />
-                    <span>页</span>
-                    <Button type="submit" variant="ghost" size="sm" className="h-7 px-2 text-xs" disabled={searchMutation.isPending}>
-                      跳转
-                    </Button>
-                  </form>
+                    <TableCell onClick={(e: React.MouseEvent) => e.stopPropagation()}>
+                      <Checkbox
+                        id={`select-${asset.id}`}
+                        labelText={`选择 ${asset.ip}:${asset.port}`}
+                        hideLabel
+                        checked={selectedMap.has(asset.id)}
+                        onChange={() => toggleRow(asset)}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-1 whitespace-nowrap">
+                        <span className="font-mono">
+                          {asset.ip}:{asset.port}
+                        </span>
+                        <Button
+                          kind="ghost"
+                          size="sm"
+                          hasIconOnly
+                          renderIcon={Copy}
+                          iconDescription="复制 IP:Port"
+                          onClick={(e: React.MouseEvent) => {
+                            e.stopPropagation()
+                            copyAddress(asset)
+                          }}
+                        />
+                        {asset.url && (
+                          <Button
+                            kind="ghost"
+                            size="sm"
+                            hasIconOnly
+                            renderIcon={Launch}
+                            iconDescription={asset.url}
+                            href={asset.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            onClick={(e: React.MouseEvent) => e.stopPropagation()}
+                          />
+                        )}
+                      </div>
+                      {asset.status_code > 0 && (
+                        <Tag type={asset.status_code < 400 ? 'green' : 'warm-gray'} size="sm">
+                          HTTP {asset.status_code}
+                        </Tag>
+                      )}
+                    </TableCell>
+                    <TableCell className="max-w-[260px]">
+                      <div className="truncate" title={asset.title}>
+                        {asset.title || <span className="text-helper">-</span>}
+                      </div>
+                      {asset.domain && <div className="truncate font-mono text-xs text-secondary">{asset.domain}</div>}
+                    </TableCell>
+                    <TableCell className="max-w-[240px]">
+                      <div className="flex flex-wrap gap-1">
+                        {asset.service && <Tag type="outline" size="sm">{asset.service}</Tag>}
+                        {asset.product && <Tag type="gray" size="sm">{asset.product}</Tag>}
+                        {asset.components?.slice(0, 2).map((c) => (
+                          <Tag key={c} type="gray" size="sm">{c}</Tag>
+                        ))}
+                      </div>
+                    </TableCell>
+                    <TableCell className="max-w-[200px]">
+                      <div className="truncate">
+                        {[asset.country, asset.province, asset.city].filter(Boolean).join(' · ') || '-'}
+                      </div>
+                      {(asset.org || asset.isp) && (
+                        <div className="truncate text-xs text-secondary">{asset.org || asset.isp}</div>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap gap-1">
+                        {asset.sources.map((src) => (
+                          <ProviderTag key={src} provider={src} label={ENGINE_NAMES[src] ?? src} />
+                        ))}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </SimpleTable>
+
+              {result.browsable_limit && effectiveTotal > result.browsable_limit ? (
+                <div className="px-4 py-2 text-xs text-secondary">
+                  在线浏览前 {result.browsable_limit.toLocaleString()} 条（共 {effectiveTotal.toLocaleString()} 条），更多请用全量导出
                 </div>
-              </div>
-            </Card>
+              ) : null}
+              <PaginationBar
+                page={page}
+                pageSize={result.page_size}
+                total={browsableTotal}
+                pageSizeOptions={pageSizes}
+                disabled={searchMutation.isPending}
+                onPageChange={(next) => runSearch({ targetPage: next, reuseLastReq: true })}
+                onPageSizeChange={changePageSize}
+              />
+            </section>
           </div>
         </div>
       ) : (
-        <Card className="border-dashed">
-          <CardContent className="flex flex-col items-center justify-center py-14 text-center">
-            <div className="flex h-11 w-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
-              <Search className="h-5 w-5" />
-            </div>
-            <p className="mt-3 text-sm text-muted-foreground">
-              输入域名、IP/网段或关键词即可直接检索，也可展开「高级筛选」组合多维条件
-            </p>
-          </CardContent>
-        </Card>
+        <div className="vl-panel vl-empty">
+          输入域名、IP/网段或关键词即可直接检索，也可展开「高级筛选」组合多维条件
+        </div>
       )}
 
       <AssetDetailSheet
@@ -1306,249 +1081,189 @@ export function SearchPage() {
         onOpenChange={(open) => !open && setSelectedAsset(null)}
       />
 
-      {/* Bookmark Dialog */}
-      <Dialog open={saveOpen} onOpenChange={setSaveOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>收藏测绘语法</DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleSaveBookmark} className="space-y-3">
-            <div className="space-y-1">
-              <Label>语法名称</Label>
-              <Input
-                required
-                placeholder="如：公司核心 Web 资产排查"
-                value={saveName}
-                onChange={(e) => setSaveName(e.target.value)}
+      <FormModal
+        open={saveOpen}
+        onClose={() => setSaveOpen(false)}
+        title="收藏测绘语法"
+        onSubmit={handleSaveBookmark}
+        submitText="保存收藏"
+      >
+        <TextInput
+          id="bm-name"
+          labelText="语法名称"
+          required
+          placeholder="如：公司核心 Web 资产排查"
+          value={saveName}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSaveName(e.target.value)}
+        />
+        <TextInput id="bm-query" labelText="查询语句" readOnly value={getBookmarkQueryValue()} className="font-mono" />
+        <TextInput
+          id="bm-tags"
+          labelText="分类标签（逗号分隔）"
+          placeholder="如：Web, 高危组件, 巡检"
+          value={saveTags}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSaveTags(e.target.value)}
+        />
+        {!isViewer && (
+          <Toggle
+            id="share-bookmark"
+            size="sm"
+            labelText="共享给平台内所有团队成员可见"
+            labelA="不共享"
+            labelB="共享"
+            toggled={saveShared}
+            onToggle={setSaveShared}
+          />
+        )}
+      </FormModal>
+
+      <FormModal
+        open={asyncExportOpen}
+        onClose={() => setAsyncExportOpen(false)}
+        title="全量 / 多页后台导出"
+        description="自动分页拉取（选多引擎时按 IP:Port:Domain 去重合并），完成后在「导出与历史」下载。"
+        size="md"
+        onSubmit={() => createAsyncExport.mutate()}
+        submitText={createAsyncExport.isPending ? '提交中...' : '开始后台导出'}
+        submitDisabled={createAsyncExport.isPending}
+      >
+        <div>
+          <div className="vl-stat-label mb-2">导出引擎（可多选去重）</div>
+          <EngineSelector
+            compact
+            selected={exportProviders}
+            onToggle={(id) => {
+              if (providersLoaded && !enabledMap[id]) return
+              setExportProviders((prev) =>
+                prev.includes(id)
+                  ? prev.length > 1
+                    ? prev.filter((x) => x !== id)
+                    : prev
+                  : [...prev, id]
+              )
+            }}
+            enabledMap={enabledMap}
+            providersLoaded={providersLoaded}
+          />
+        </div>
+
+        <Select
+          id="export-format"
+          labelText="导出格式"
+          value={exportFormat}
+          onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
+            setExportFormat(e.target.value as 'xlsx' | 'csv' | 'json' | 'ip_port' | 'urls')
+          }
+        >
+          <SelectItem value="xlsx" text="Excel 报表 (.xlsx)" />
+          <SelectItem value="csv" text="CSV 表格 (.csv)" />
+          <SelectItem value="json" text="原始 JSON (.json)" />
+          <SelectItem value="ip_port" text="目标列表 (IP:Port .txt)" />
+          <SelectItem value="urls" text="URL 清单 (.txt)" />
+        </Select>
+
+        <div>
+          <div className="vl-stat-label mb-2">拉取模式与范围</div>
+          <ContentSwitcher
+            size="md"
+            selectedIndex={exportCacheOnly ? 0 : exportAllMode ? 1 : 2}
+            onChange={({ name }: { name?: string | number }) => {
+              setExportCacheOnly(name === 'cache')
+              if (name === 'cache') setExportForceLive(false)
+              else setExportAllMode(name === 'all')
+            }}
+          >
+            <Switch name="cache" text="仅已缓存 (0 积分)" disabled={Boolean(result && (result.cached_count ?? 0) === 0)} />
+            <Switch name="all" text="全部命中" />
+            <Switch name="count" text="指定条数" />
+          </ContentSwitcher>
+        </div>
+
+        {!exportCacheOnly && !exportAllMode && (
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="w-40">
+              <TextInput
+                id="export-count"
+                labelText="每引擎条数"
+                type="number"
+                min={10}
+                max={10000}
+                value={exportCount}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setExportCount(Number(e.target.value))}
               />
             </div>
-            <div className="space-y-1">
-              <Label>查询语句</Label>
-              <Input value={getBookmarkQueryValue()} readOnly className="font-mono text-xs bg-muted/40" />
-            </div>
-            <div className="space-y-1">
-              <Label>分类标签（逗号分隔）</Label>
-              <Input
-                placeholder="如：Web, 高危组件, 巡检"
-                value={saveTags}
-                onChange={(e) => setSaveTags(e.target.value)}
-              />
-            </div>
-            {!isViewer && (
-              <div className="flex items-center gap-2 pt-1">
-                <Switch id="share-bookmark" checked={saveShared} onCheckedChange={setSaveShared} />
-                <Label htmlFor="share-bookmark" className="text-xs cursor-pointer">
-                  共享给平台内所有团队成员可见
-                </Label>
-              </div>
-            )}
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setSaveOpen(false)}>取消</Button>
-              <Button type="submit">保存收藏</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* Async Full / Multi-Page Export Dialog */}
-      <Dialog open={asyncExportOpen} onOpenChange={setAsyncExportOpen}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>全量 / 多页后台导出</DialogTitle>
-            <DialogDescription>
-              自动分页拉取（选多引擎时按 IP:Port:Domain 去重合并），完成后在「导出与历史」下载。
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3 text-xs">
-            <div className="space-y-1.5">
-              <Label className="text-xs">导出引擎（可多选去重）</Label>
-              <EngineSelector
-                compact
-                selected={exportProviders}
-                onToggle={(id) => {
-                  if (providersLoaded && !enabledMap[id]) return
-                  setExportProviders((prev) =>
-                    prev.includes(id)
-                      ? prev.length > 1
-                        ? prev.filter((x) => x !== id)
-                        : prev
-                      : [...prev, id]
-                  )
-                }}
-                enabledMap={enabledMap}
-                providersLoaded={providersLoaded}
-              />
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="space-y-1">
-                <Label className="text-xs">导出格式</Label>
-                <select
-                  value={exportFormat}
-                  onChange={(e) =>
-                    setExportFormat(e.target.value as 'xlsx' | 'csv' | 'json' | 'ip_port' | 'urls')
-                  }
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
-                >
-                  <option value="xlsx">Excel 报表 (.xlsx)</option>
-                  <option value="csv">CSV 表格 (.csv)</option>
-                  <option value="json">原始 JSON (.json)</option>
-                  <option value="ip_port">目标列表 (IP:Port .txt)</option>
-                  <option value="urls">URL 清单 (.txt)</option>
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <Label className="text-xs">拉取模式与范围</Label>
-                <div className="flex gap-1.5">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={exportCacheOnly ? 'default' : 'outline'}
-                    className="h-9 flex-1 text-xs"
-                    disabled={Boolean(result && (result.cached_count ?? 0) === 0)}
-                    onClick={() => {
-                      setExportCacheOnly(true)
-                      setExportForceLive(false)
-                    }}
-                  >
-                    仅导出已缓存 (0 积分)
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={!exportCacheOnly && exportAllMode ? 'default' : 'outline'}
-                    className="h-9 flex-1 text-xs"
-                    onClick={() => {
-                      setExportCacheOnly(false)
-                      setExportAllMode(true)
-                    }}
-                  >
-                    全部命中
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={!exportCacheOnly && !exportAllMode ? 'default' : 'outline'}
-                    className="h-9 flex-1 text-xs"
-                    onClick={() => {
-                      setExportCacheOnly(false)
-                      setExportAllMode(false)
-                    }}
-                  >
-                    指定条数
-                  </Button>
-                </div>
-              </div>
-            </div>
-
-            {!exportCacheOnly && !exportAllMode && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {[200, 500, 1000, 2000].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    onClick={() => setExportCount(n)}
-                    className={cn(
-                      'rounded border px-2 py-0.5 font-mono text-xs cursor-pointer',
-                      exportCount === n ? 'border-primary bg-primary/10 text-foreground' : 'text-muted-foreground'
-                    )}
-                  >
-                    {n} 条
-                  </button>
-                ))}
-                <Input
-                  type="number"
-                  min={10}
-                  max={10000}
-                  step={50}
-                  value={exportCount}
-                  onChange={(e) => setExportCount(Number(e.target.value))}
-                  className="h-7 w-24 font-mono text-xs"
-                />
-              </div>
-            )}
-
-            {!exportCacheOnly && (
-              <div className="flex items-center gap-2 rounded-md border px-3 py-2">
-                <Switch
-                  id="export-force-live"
-                  checked={exportForceLive}
-                  onCheckedChange={setExportForceLive}
-                />
-                <Label htmlFor="export-force-live" className="text-xs cursor-pointer">
-                  忽略本地缓存，重新拉取全量最新数据（将重新消耗对应积分）
-                </Label>
-              </div>
-            )}
-
-            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
-              {result && (
-                <div>
-                  当前查询总命中约 <strong>{result.total.toLocaleString()}</strong> 条，本地已缓存{' '}
-                  <strong>{(result.cached_count ?? 0).toLocaleString()}</strong> 条；
-                </div>
-              )}
-              {exportCacheOnly ? (
-                <span>仅打包本地已缓存结果，不调用第三方平台 API，0 积分消耗。</span>
-              ) : exportForceLive ? (
-                <span>已开启「忽略缓存」，将按目标条数向所选平台重新拉取并覆盖更新本地缓存。</span>
-              ) : exportAllMode ? (
-                <span>优先复用本地已缓存数据，仅对未缓存的新页按系统设置上限（默认 2000 条/引擎）增量拉取。</span>
-              ) : (
-                <span>
-                  每个选中引擎最多导出 <strong>{exportCount}</strong> 条：优先复用本地缓存，仅对超出部分增量调 API 扣积分。
-                </span>
-              )}
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setAsyncExportOpen(false)}>取消</Button>
-            <Button onClick={() => createAsyncExport.mutate()} disabled={createAsyncExport.isPending}>
-              {createAsyncExport.isPending ? '提交中...' : '开始后台导出'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Add to Project Dialog */}
-      <Dialog open={projectOpen} onOpenChange={setProjectOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>收藏资产到项目台账</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3">
-            <div className="space-y-1">
-              <Label className="text-xs">目标项目</Label>
-              <select
-                value={targetProjectId}
-                onChange={(e) => setTargetProjectId(Number(e.target.value))}
-                className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+            {[200, 500, 1000, 2000].map((n) => (
+              <Button
+                key={n}
+                kind={exportCount === n ? 'tertiary' : 'ghost'}
+                size="md"
+                aria-pressed={exportCount === n}
+                onClick={() => setExportCount(n)}
               >
-                {projects?.filter((p) => !p.archived).map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.asset_count} 条)
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">标签（可选，逗号分隔）</Label>
-              <Input
-                value={projectTags}
-                onChange={(e) => setProjectTags(e.target.value)}
-                placeholder="如：Web暴露面, 需复核"
-              />
-            </div>
+                {n} 条
+              </Button>
+            ))}
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setProjectOpen(false)}>取消</Button>
-            <Button onClick={handleSaveToProject}>
-              确认入库 ({getActiveSelection().length} 条)
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        )}
+
+        {!exportCacheOnly && (
+          <Toggle
+            id="export-force-live"
+            size="sm"
+            labelText="忽略本地缓存，重新拉取全量最新数据（将重新消耗对应积分）"
+            labelA="否"
+            labelB="是"
+            toggled={exportForceLive}
+            onToggle={setExportForceLive}
+          />
+        )}
+
+        <div className="text-xs text-secondary">
+          {result && (
+            <div>
+              当前查询总命中约 <strong>{result.total.toLocaleString()}</strong> 条，本地已缓存{' '}
+              <strong>{(result.cached_count ?? 0).toLocaleString()}</strong> 条；
+            </div>
+          )}
+          {exportCacheOnly ? (
+            <span>仅打包本地已缓存结果，不调用第三方平台 API，0 积分消耗。</span>
+          ) : exportForceLive ? (
+            <span>已开启「忽略缓存」，将按目标条数向所选平台重新拉取并覆盖更新本地缓存。</span>
+          ) : exportAllMode ? (
+            <span>优先复用本地已缓存数据，仅对未缓存的新页按系统设置上限（默认 2000 条/引擎）增量拉取。</span>
+          ) : (
+            <span>
+              每个选中引擎最多导出 <strong>{exportCount}</strong> 条：优先复用本地缓存，仅对超出部分增量调 API 扣积分。
+            </span>
+          )}
+        </div>
+      </FormModal>
+
+      <FormModal
+        open={projectOpen}
+        onClose={() => setProjectOpen(false)}
+        title="收藏资产到项目台账"
+        onSubmit={handleSaveToProject}
+        submitText={`确认入库 (${getActiveSelection().length} 条)`}
+      >
+        <Select
+          id="search-project"
+          labelText="目标项目"
+          value={targetProjectId}
+          onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setTargetProjectId(Number(e.target.value))}
+        >
+          {projects?.filter((p) => !p.archived).map((p) => (
+            <SelectItem key={p.id} value={p.id} text={`${p.name} (${p.asset_count} 条)`} />
+          ))}
+        </Select>
+        <TextInput
+          id="search-project-tags"
+          labelText="标签（可选，逗号分隔）"
+          value={projectTags}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setProjectTags(e.target.value)}
+          placeholder="如：Web暴露面, 需复核"
+        />
+      </FormModal>
     </div>
   )
 }

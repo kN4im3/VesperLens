@@ -1,35 +1,31 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Network, Play, Download, FolderPlus, Copy, ExternalLink, Database } from 'lucide-react'
-import { toast } from 'sonner'
+import {
+  Button,
+  MenuButton,
+  MenuItem,
+  Search,
+  Select,
+  SelectItem,
+  TableCell,
+  TableRow,
+  Tag,
+  TextInput,
+  Toggle,
+} from '@carbon/react'
+import { Copy, FolderAdd, Launch, PlayFilledAlt } from '@carbon/icons-react'
+import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
 import { EngineSelector, useSyncedEngineSelection } from '@/components/common/EngineSelector'
 import { PaginationBar } from '@/components/common/PaginationBar'
 import type { Asset, EnterpriseAsset } from '@/types'
 import { useAuthStore } from '@/store/authStore'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Badge } from '@/components/ui/badge'
-import { Switch } from '@/components/ui/switch'
-import { Label } from '@/components/ui/label'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import { AssetDetailSheet } from '@/components/search/AssetDetailSheet'
+import { FormModal } from '@/components/common/FormModal'
+import { PageHeader } from '@/components/common/PageHeader'
+import { ProviderTag } from '@/components/common/ProviderTag'
+import { SimpleTable } from '@/components/common/SimpleTable'
 
 function toAsset(ea: EnterpriseAsset): Asset {
   return {
@@ -195,336 +191,261 @@ export function EnterpriseAggregatePage() {
     }
   }
 
-  return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="text-xl font-bold">企业数据聚合</h1>
-        <p className="text-xs text-muted-foreground">
-          自动串联「母公司 → 控股子公司 → ICP 备案域名/备案号 → 多引擎测绘去重」，形成完整企业暴露面台账
-        </p>
-      </div>
+  const exportAggregated = (format: 'xlsx' | 'csv' | 'ip_port' | 'urls') =>
+    api
+      .exportEnterpriseAssets(enterpriseId, format, assetFilter)
+      .catch((e) => toast.error(e instanceof Error ? e.message : '导出失败'))
 
-      {/* Control Panel */}
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="flex items-center gap-2 text-sm">
-            <Network className="h-4 w-4 text-primary" /> 聚合参数配置
-          </CardTitle>
-          <CardDescription className="text-xs">
-            优先复用本地缓存池减少积分消耗；支持按股权层级与最低持股比例收窄聚合边界。
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3 text-xs">
-          <div className="grid gap-3 md:grid-cols-4">
-            <div className="space-y-1 md:col-span-2">
-              <Label className="text-xs">目标主企业</Label>
-              <select
+  return (
+    <div className="vl-page">
+      <PageHeader
+        title="企业数据聚合"
+        description="自动串联「母公司 → 控股子公司 → ICP 备案域名/备案号 → 多引擎测绘去重」，形成完整企业暴露面台账"
+      />
+
+      <section className="vl-panel">
+        <div className="vl-panel-header">
+          <div>
+            <h2 className="vl-heading">聚合参数配置</h2>
+            <p className="m-0 mt-1 text-xs text-secondary">优先复用本地缓存池减少积分消耗；支持按股权层级与最低持股比例收窄聚合边界。</p>
+          </div>
+        </div>
+        <div className="vl-panel-body flex flex-col gap-4">
+          <div className="grid gap-4 md:grid-cols-4">
+            <div className="md:col-span-2">
+              <Select
+                id="agg-enterprise"
+                labelText="目标主企业"
                 value={enterpriseId}
-                onChange={(e) => {
+                onChange={(e: React.ChangeEvent<HTMLSelectElement>) => {
                   const id = Number(e.target.value)
                   setEnterpriseId(id)
                   setPage(1)
                   setSearchParams(id ? { enterpriseId: String(id) } : {})
                   setLastSummary(null)
                 }}
-                className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
               >
-                <option value={0}>请选择目标企业...</option>
+                <SelectItem value={0} text="请选择目标企业..." />
                 {enterprises?.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.name} (子公司 {e.subsidiary_count} · ICP {e.icp_count} · 资产 {e.asset_count})
-                  </option>
+                  <SelectItem
+                    key={e.id}
+                    value={e.id}
+                    text={`${e.name} (子公司 ${e.subsidiary_count} · ICP ${e.icp_count} · 资产 ${e.asset_count})`}
+                  />
                 ))}
-              </select>
+              </Select>
             </div>
-
-            <div className="space-y-1">
-              <Label className="text-xs">股权穿透层级</Label>
-              <select
-                value={maxDepth}
-                onChange={(e) => setMaxDepth(Number(e.target.value))}
-                className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
-              >
-                <option value={1}>仅本企业 (0~1 级)</option>
-                <option value={2}>穿透 2 级子公司</option>
-                <option value={3}>穿透 3 级子公司</option>
-              </select>
-            </div>
-
-            <div className="space-y-1">
-              <Label className="text-xs">子公司最低持股比例</Label>
-              <select
-                value={minRatio}
-                onChange={(e) => setMinRatio(Number(e.target.value))}
-                className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
-              >
-                <option value={0}>不限制比例</option>
-                <option value={20}>≥ 20%</option>
-                <option value={50}>≥ 50% (绝对控股)</option>
-                <option value={100}>100% (全资子公司)</option>
-              </select>
-            </div>
+            <Select
+              id="agg-depth"
+              labelText="股权穿透层级"
+              value={maxDepth}
+              onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setMaxDepth(Number(e.target.value))}
+            >
+              <SelectItem value={1} text="仅本企业 (0~1 级)" />
+              <SelectItem value={2} text="穿透 2 级子公司" />
+              <SelectItem value={3} text="穿透 3 级子公司" />
+            </Select>
+            <Select
+              id="agg-ratio"
+              labelText="子公司最低持股比例"
+              value={minRatio}
+              onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setMinRatio(Number(e.target.value))}
+            >
+              <SelectItem value={0} text="不限制比例" />
+              <SelectItem value={20} text="≥ 20%" />
+              <SelectItem value={50} text="≥ 50% (绝对控股)" />
+              <SelectItem value={100} text="100% (全资子公司)" />
+            </Select>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="flex flex-wrap items-center gap-4">
-              <div className="flex items-center gap-1.5">
-                <span className="text-muted-foreground">引擎:</span>
-                <EngineSelector
-                  compact
-                  selected={providers}
-                  onToggle={toggleProv}
-                  enabledMap={enabledMap}
-                  providersLoaded={providersLoaded}
-                />
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <Switch id="agg-icp" checked={includeICP} onCheckedChange={setIncludeICP} />
-                <Label htmlFor="agg-icp" className="text-xs cursor-pointer">
-                  包含 ICP 备案号
-                </Label>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <Switch id="agg-org" checked={includeOrg} onCheckedChange={setIncludeOrg} />
-                <Label htmlFor="agg-org" className="text-xs cursor-pointer">
-                  按企业名称检索 (org)
-                </Label>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <Switch id="agg-live" checked={forceLive} onCheckedChange={setForceLive} />
-                <Label htmlFor="agg-live" className="text-xs cursor-pointer">
-                  忽略缓存强制刷新
-                </Label>
-              </div>
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div className="flex flex-wrap items-end gap-6">
+              <EngineSelector
+                compact
+                selected={providers}
+                onToggle={toggleProv}
+                enabledMap={enabledMap}
+                providersLoaded={providersLoaded}
+              />
+              <Toggle
+                id="agg-icp"
+                size="sm"
+                labelText="包含 ICP 备案号"
+                labelA="否"
+                labelB="是"
+                toggled={includeICP}
+                onToggle={setIncludeICP}
+              />
+              <Toggle
+                id="agg-org"
+                size="sm"
+                labelText="按企业名称检索 (org)"
+                labelA="否"
+                labelB="是"
+                toggled={includeOrg}
+                onToggle={setIncludeOrg}
+              />
+              <Toggle
+                id="agg-live"
+                size="sm"
+                labelText="忽略缓存强制刷新"
+                labelA="否"
+                labelB="是"
+                toggled={forceLive}
+                onToggle={setForceLive}
+              />
             </div>
 
             {canWrite && (
               <Button
+                size="md"
+                renderIcon={PlayFilledAlt}
                 disabled={!enterpriseId || providers.length === 0 || aggregateMutation.isPending}
                 onClick={() => aggregateMutation.mutate()}
               >
-                <Play className="h-3.5 w-3.5" />
                 {aggregateMutation.isPending ? '聚合测绘中...' : '一键聚合测绘'}
               </Button>
             )}
           </div>
-        </CardContent>
-      </Card>
-
-      {/* Summary & Action Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-2.5 text-xs">
-        <div className="flex flex-wrap items-center gap-2.5">
-          {lastSummary ? (
-            <>
-              <span>
-                覆盖企业 <strong>{lastSummary.company_count}</strong> 家 · 域名{' '}
-                <strong>{lastSummary.domain_count}</strong> 个 · 去重资产{' '}
-                <strong className="text-primary">{lastSummary.total_assets}</strong> 条
-              </span>
-              {lastSummary.cached_hits > 0 && (
-                <Badge variant="success" className="gap-1 text-[10px]">
-                  <Database className="h-3 w-3" /> 命中本地缓存 {lastSummary.cached_hits} 批
-                </Badge>
-              )}
-            </>
-          ) : (
-            <span>
-              当前台账已沉淀 <strong>{totalAssets.toLocaleString()}</strong> 条聚合资产
-            </span>
-          )}
         </div>
+      </section>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Input
-            value={assetFilter}
-            onChange={(e) => {
-              setAssetFilter(e.target.value)
-              setPage(1)
-            }}
-            placeholder="筛 IP / 域名 / 标题 / 命中来源..."
-            className="h-7 w-48 text-xs"
-          />
-          {canWrite && totalAssets > 0 && (
-            <>
-              <Button
-                variant="secondary"
-                size="sm"
-                className="h-7 text-xs"
-                onClick={() => {
-                  const writable = projects?.filter((p) => !p.archived) ?? []
-                  if (writable.length === 0) {
-                    toast.error('请先在左侧「资产台账」创建一个未归档项目')
-                    return
-                  }
-                  setTargetProjectId(writable[0].id)
-                  setProjectTags(selectedEnterprise?.name || '企业聚合')
-                  setProjectOpen(true)
-                }}
-              >
-                <FolderPlus className="h-3.5 w-3.5" /> 入库台账
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-7 text-xs"
-                onClick={() =>
-                  api
-                    .exportEnterpriseAssets(enterpriseId, 'xlsx', assetFilter)
-                    .catch((e) => toast.error(e instanceof Error ? e.message : '导出失败'))
-                }
-              >
-                <Download className="h-3 w-3" /> Excel
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-7 text-xs"
-                onClick={() =>
-                  api
-                    .exportEnterpriseAssets(enterpriseId, 'csv', assetFilter)
-                    .catch((e) => toast.error(e instanceof Error ? e.message : '导出失败'))
-                }
-              >
-                CSV
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-7 text-xs"
-                onClick={() =>
-                  api
-                    .exportEnterpriseAssets(enterpriseId, 'ip_port', assetFilter)
-                    .catch((e) => toast.error(e instanceof Error ? e.message : '导出失败'))
-                }
-              >
-                IP:Port
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-7 text-xs"
-                onClick={() =>
-                  api
-                    .exportEnterpriseAssets(enterpriseId, 'urls', assetFilter)
-                    .catch((e) => toast.error(e instanceof Error ? e.message : '导出失败'))
-                }
-              >
-                URLs
-              </Button>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Aggregated Assets Table */}
-      <Card className="overflow-hidden">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>资产地址 (IP:Port)</TableHead>
-              <TableHead>网站标题 / 域名</TableHead>
-              <TableHead>服务与组件</TableHead>
-              <TableHead>命中来源 (关联路径)</TableHead>
-              <TableHead>来源引擎</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {assetsLoading ? (
-              <TableRow>
-                <TableCell colSpan={5} className="py-10 text-center text-muted-foreground">
-                  加载中...
-                </TableCell>
-              </TableRow>
-            ) : !savedAssets || savedAssets.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={5} className="py-12 text-center text-muted-foreground">
-                  当前企业暂无聚合资产，选择企业后点击右上角「一键聚合测绘」开始收集
-                </TableCell>
-              </TableRow>
+      <section className="vl-panel">
+        <div className="vl-panel-header">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            {lastSummary ? (
+              <>
+                <span>
+                  覆盖企业 <strong>{lastSummary.company_count}</strong> 家 · 域名 <strong>{lastSummary.domain_count}</strong>{' '}
+                  个 · 去重资产 <strong>{lastSummary.total_assets}</strong> 条
+                </span>
+                {lastSummary.cached_hits > 0 && (
+                  <Tag type="green" size="sm">命中本地缓存 {lastSummary.cached_hits} 批</Tag>
+                )}
+              </>
             ) : (
-              savedAssets.map((a) => (
-                <TableRow
-                  key={a.id}
-                  className="cursor-pointer"
-                  onClick={() => setSelectedAsset(toAsset(a))}
-                >
-                  <TableCell>
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-mono text-xs font-semibold">
-                        {a.ip}:{a.port}
-                      </span>
-                      <button
-                        type="button"
-                        className="text-muted-foreground hover:text-primary cursor-pointer"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          navigator.clipboard.writeText(`${a.ip}:${a.port}`)
-                          toast.success(`已复制 ${a.ip}:${a.port}`)
-                        }}
-                      >
-                        <Copy className="h-3 w-3" />
-                      </button>
-                      {a.url && (
-                        <a
-                          href={a.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          onClick={(e) => e.stopPropagation()}
-                          className="text-muted-foreground hover:text-primary"
-                        >
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell className="max-w-[260px]">
-                    <div className="truncate text-xs font-medium">{a.title || '-'}</div>
-                    {a.domain && (
-                      <div className="truncate font-mono text-[11px] text-muted-foreground">
-                        {a.domain}
-                      </div>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-xs">
-                    <div className="flex flex-wrap gap-1">
-                      {a.service && (
-                        <Badge variant="outline" className="font-mono text-[10px]">
-                          {a.service}
-                        </Badge>
-                      )}
-                      {a.product && (
-                        <Badge variant="secondary" className="text-[10px]">
-                          {a.product}
-                        </Badge>
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell className="max-w-[260px] truncate text-xs text-muted-foreground" title={a.matched_via}>
-                    {a.matched_via || '-'}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-wrap gap-1">
-                      {a.sources
-                        .split(',')
-                        .filter(Boolean)
-                        .map((src) => (
-                          <Badge
-                            key={src}
-                            variant={src === 'quake' ? 'quake' : src === 'fofa' ? 'fofa' : 'zoomeye'}
-                          >
-                            {src}
-                          </Badge>
-                        ))}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))
+              <span>
+                当前台账已沉淀 <strong>{totalAssets.toLocaleString()}</strong> 条聚合资产
+              </span>
             )}
-          </TableBody>
-        </Table>
+          </div>
+
+          <div className="vl-actions">
+            <div className="w-64">
+              <Search
+                id="agg-filter"
+                size="sm"
+                labelText="筛选聚合资产"
+                closeButtonLabelText="清空筛选"
+                value={assetFilter}
+                onChange={(e) => {
+                  setAssetFilter(e.target.value)
+                  setPage(1)
+                }}
+                placeholder="筛 IP / 域名 / 标题 / 命中来源..."
+              />
+            </div>
+            {canWrite && totalAssets > 0 && (
+              <>
+                <Button
+                  kind="ghost"
+                  size="sm"
+                  renderIcon={FolderAdd}
+                  onClick={() => {
+                    const writable = projects?.filter((p) => !p.archived) ?? []
+                    if (writable.length === 0) {
+                      toast.error('请先在左侧「资产台账」创建一个未归档项目')
+                      return
+                    }
+                    setTargetProjectId(writable[0].id)
+                    setProjectTags(selectedEnterprise?.name || '企业聚合')
+                    setProjectOpen(true)
+                  }}
+                >
+                  入库台账
+                </Button>
+                <MenuButton kind="tertiary" size="sm" label="导出">
+                  <MenuItem label="Excel (.xlsx)" onClick={() => exportAggregated('xlsx')} />
+                  <MenuItem label="CSV" onClick={() => exportAggregated('csv')} />
+                  <MenuItem label="IP:Port" onClick={() => exportAggregated('ip_port')} />
+                  <MenuItem label="URLs" onClick={() => exportAggregated('urls')} />
+                </MenuButton>
+              </>
+            )}
+          </div>
+        </div>
+
+        <SimpleTable
+          label="聚合资产"
+          headers={['资产地址 (IP:Port)', '网站标题 / 域名', '服务与组件', '命中来源 (关联路径)', '来源引擎']}
+          isEmpty={assetsLoading || savedAssets.length === 0}
+          empty={assetsLoading ? '加载中...' : '当前企业暂无聚合资产，选择企业后点击「一键聚合测绘」开始收集'}
+        >
+          {savedAssets.map((a) => (
+            <TableRow
+              key={a.id}
+              className="vl-clickable"
+              tabIndex={0}
+              onClick={() => setSelectedAsset(toAsset(a))}
+              onKeyDown={(e: React.KeyboardEvent) => {
+                if (e.key === 'Enter' && e.target === e.currentTarget) setSelectedAsset(toAsset(a))
+              }}
+            >
+              <TableCell>
+                <div className="flex items-center gap-1 whitespace-nowrap">
+                  <span className="font-mono">
+                    {a.ip}:{a.port}
+                  </span>
+                  <Button
+                    kind="ghost"
+                    size="sm"
+                    hasIconOnly
+                    renderIcon={Copy}
+                    iconDescription="复制 IP:Port"
+                    onClick={(e: React.MouseEvent) => {
+                      e.stopPropagation()
+                      navigator.clipboard.writeText(`${a.ip}:${a.port}`)
+                      toast.success(`已复制 ${a.ip}:${a.port}`)
+                    }}
+                  />
+                  {a.url && (
+                    <Button
+                      kind="ghost"
+                      size="sm"
+                      hasIconOnly
+                      renderIcon={Launch}
+                      iconDescription="在新标签页打开"
+                      href={a.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={(e: React.MouseEvent) => e.stopPropagation()}
+                    />
+                  )}
+                </div>
+              </TableCell>
+              <TableCell className="max-w-[260px]">
+                <div className="truncate">{a.title || '-'}</div>
+                {a.domain && <div className="truncate font-mono text-xs text-secondary">{a.domain}</div>}
+              </TableCell>
+              <TableCell>
+                <div className="flex flex-wrap gap-1">
+                  {a.service && <Tag type="outline" size="sm">{a.service}</Tag>}
+                  {a.product && <Tag type="gray" size="sm">{a.product}</Tag>}
+                </div>
+              </TableCell>
+              <TableCell className="max-w-[260px] truncate" title={a.matched_via}>
+                {a.matched_via || '-'}
+              </TableCell>
+              <TableCell>
+                <div className="flex flex-wrap gap-1">
+                  {a.sources.split(',').filter(Boolean).map((src) => (
+                    <ProviderTag key={src} provider={src} />
+                  ))}
+                </div>
+              </TableCell>
+            </TableRow>
+          ))}
+        </SimpleTable>
         <PaginationBar
           page={page}
           pageSize={assetsPage?.page_size || pageSize}
@@ -536,7 +457,7 @@ export function EnterpriseAggregatePage() {
           }}
           disabled={assetsLoading}
         />
-      </Card>
+      </section>
 
       <AssetDetailSheet
         asset={selectedAsset}
@@ -544,41 +465,31 @@ export function EnterpriseAggregatePage() {
         onOpenChange={(open) => !open && setSelectedAsset(null)}
       />
 
-      <Dialog open={projectOpen} onOpenChange={setProjectOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>将企业聚合资产收藏到项目台账</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3 text-xs">
-            <div className="space-y-1">
-              <Label className="text-xs">目标项目</Label>
-              <select
-                value={targetProjectId}
-                onChange={(e) => setTargetProjectId(Number(e.target.value))}
-                className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-              >
-                {projects?.filter((p) => !p.archived).map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.asset_count} 条)
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">资产标签</Label>
-              <Input value={projectTags} onChange={(e) => setProjectTags(e.target.value)} />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setProjectOpen(false)}>
-              取消
-            </Button>
-            <Button disabled={savingToProject} onClick={handleSaveToProject}>
-              {savingToProject ? '入库中...' : `确认入库 (${totalAssets.toLocaleString()} 条)`}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <FormModal
+        open={projectOpen}
+        onClose={() => setProjectOpen(false)}
+        title="将企业聚合资产收藏到项目台账"
+        onSubmit={handleSaveToProject}
+        submitText={savingToProject ? '入库中...' : `确认入库 (${totalAssets.toLocaleString()} 条)`}
+        submitDisabled={savingToProject}
+      >
+        <Select
+          id="agg-project"
+          labelText="目标项目"
+          value={targetProjectId}
+          onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setTargetProjectId(Number(e.target.value))}
+        >
+          {projects?.filter((p) => !p.archived).map((p) => (
+            <SelectItem key={p.id} value={p.id} text={`${p.name} (${p.asset_count} 条)`} />
+          ))}
+        </Select>
+        <TextInput
+          id="agg-tags"
+          labelText="资产标签"
+          value={projectTags}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setProjectTags(e.target.value)}
+        />
+      </FormModal>
     </div>
   )
 }

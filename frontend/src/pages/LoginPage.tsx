@@ -1,14 +1,10 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Radar, Lock, User as UserIcon, Palette } from 'lucide-react'
-import { toast } from 'sonner'
+import { Button, PasswordInput, TextInput, Tile } from '@carbon/react'
+import { ArrowRight, Asleep, Light } from '@carbon/icons-react'
+import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/store/authStore'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { ThemeCustomizerSheet } from '@/components/layout/ThemeCustomizerSheet'
 
 export function LoginPage() {
   const navigate = useNavigate()
@@ -16,7 +12,7 @@ export function LoginPage() {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
-  const [themeOpen, setThemeOpen] = useState(false)
+  const { theme, toggleTheme } = useAuthStore()
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -34,75 +30,46 @@ export function LoginPage() {
   }
 
   return (
-    <div className="relative flex min-h-[100dvh] items-center justify-center overflow-hidden bg-background p-4">
-      {/* Architectural coordinate grid & subtle radial focus */}
-      <div className="bg-coord-grid pointer-events-none absolute inset-0 [mask-image:radial-gradient(ellipse_at_center,black_25%,transparent_78%)]" />
-      <div
-        className="pointer-events-none absolute inset-0 opacity-15"
-        style={{
-          background: 'radial-gradient(ellipse 60% 45% at 50% 0%, var(--primary), transparent 70%)',
-        }}
-      />
-
-      <div className="absolute right-5 top-5 z-20">
-        <Button variant="outline" size="sm" className="gap-1.5 text-xs" onClick={() => setThemeOpen(true)}>
-          <Palette className="h-3.5 w-3.5 text-primary" />
-          主题
-        </Button>
+    <div className="relative flex min-h-[100dvh] items-center justify-center p-4">
+      <div className="absolute right-4 top-4">
+        <Button
+          kind="ghost"
+          hasIconOnly
+          renderIcon={theme === 'dark' ? Light : Asleep}
+          iconDescription={theme === 'dark' ? '切换浅色模式' : '切换深色模式'}
+          tooltipPosition="left"
+          onClick={toggleTheme}
+        />
       </div>
 
-      <Card className="relative z-10 w-full max-w-[400px] border-border/80 bg-card/95 shadow-2xl backdrop-blur-sm">
-        <CardHeader className="space-y-3 pb-4 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-primary/15 text-primary ring-1 ring-primary/25">
-            <Radar className="h-6 w-6" />
-          </div>
-          <div className="space-y-1">
-            <CardTitle className="text-2xl font-semibold tracking-tight">VesperLens</CardTitle>
-            <CardDescription className="text-xs">账号登录</CardDescription>
-          </div>
-        </CardHeader>
-
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="username">账号</Label>
-              <div className="relative">
-                <UserIcon className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                <Input
-                  id="username"
-                  className="pl-9"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="请输入用户名"
-                  required
-                  autoFocus
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="password">密码</Label>
-              <div className="relative">
-                <Lock className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                <Input
-                  id="password"
-                  type="password"
-                  className="pl-9"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="请输入密码"
-                  required
-                />
-              </div>
-            </div>
-
-            <Button type="submit" className="w-full" disabled={loading}>
-              {loading ? '登录中...' : '登录'}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
-      <ThemeCustomizerSheet open={themeOpen} onOpenChange={setThemeOpen} />
+      <Tile className="w-full max-w-[24rem]">
+        <h1 className="vl-title">VesperLens</h1>
+        <p className="vl-description mb-6">网络空间资产测绘平台 · 账号登录</p>
+        <form onSubmit={handleSubmit} className="vl-panel flex flex-col gap-4">
+          <TextInput
+            id="username"
+            labelText="账号"
+            placeholder="请输入用户名"
+            autoComplete="username"
+            required
+            autoFocus
+            value={username}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setUsername(e.target.value)}
+          />
+          <PasswordInput
+            id="password"
+            labelText="密码"
+            placeholder="请输入密码"
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setPassword(e.target.value)}
+          />
+          <Button type="submit" className="mt-2 w-full max-w-none" renderIcon={ArrowRight} disabled={loading}>
+            {loading ? '登录中...' : '登录'}
+          </Button>
+        </form>
+      </Tile>
     </div>
   )
 }

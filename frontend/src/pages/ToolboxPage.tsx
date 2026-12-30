@@ -1,16 +1,13 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation } from '@tanstack/react-query'
-import { Copy, Image as ImageIcon, Play, Upload, Wrench } from 'lucide-react'
-import { toast } from 'sonner'
+import { Button, FileUploaderButton, Tag, TextInput } from '@carbon/react'
+import { Copy, PlayFilledAlt } from '@carbon/icons-react'
+import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
 import { useEnabledProviders, type ProviderId } from '@/components/common/EngineSelector'
+import { PageHeader } from '@/components/common/PageHeader'
 import type { FaviconHashResult } from '@/types'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
 export function ToolboxPage() {
   const navigate = useNavigate()
@@ -61,252 +58,160 @@ export function ToolboxPage() {
 
   const cleanCidr = cidrInput.trim()
 
-  return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-bold">测绘工具箱</h1>
-      </div>
+  const off = (id: ProviderId) => providersLoaded && !enabledMap[id]
 
-      {/* Favicon Hash Calculator */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <ImageIcon className="h-4 w-4 text-primary" />
-            Favicon Hash 计算
-          </CardTitle>
-          <CardDescription>
-            输入目标 URL 或上传图标文件，生成 MMH3 与 MD5 指纹及各引擎检索语句。
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex flex-wrap gap-2">
-            <Input
-              value={targetURL}
-              onChange={(e) => setTargetURL(e.target.value)}
-              placeholder="如 https://example.com 或 https://example.com/static/logo.ico"
-              className="min-w-[260px] flex-1 font-mono text-xs"
-            />
-            <Button onClick={() => urlMutation.mutate()} disabled={urlMutation.isPending || !targetURL.trim()}>
+  // A generated query with its "run it" button.
+  const queryRow = (provider: ProviderId, label: string, query: string, withCopy = false) => (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="shrink-0 text-secondary">{label}</span>
+        {off(provider) && <Tag type="warm-gray" size="sm">已关闭</Tag>}
+        <span className="break-all font-mono">{query}</span>
+      </div>
+      <div className="flex shrink-0">
+        {withCopy && (
+          <Button kind="ghost" size="sm" renderIcon={Copy} onClick={() => copy(query)}>
+            复制
+          </Button>
+        )}
+        <Button
+          kind="ghost"
+          size="sm"
+          renderIcon={PlayFilledAlt}
+          disabled={off(provider)}
+          onClick={() => jumpSearch(provider, query)}
+        >
+          一键测绘
+        </Button>
+      </div>
+    </div>
+  )
+
+  return (
+    <div className="vl-page">
+      <PageHeader title="测绘工具箱" />
+
+      <section className="vl-panel">
+        <div className="vl-panel-header">
+          <div>
+            <h2 className="vl-heading">Favicon Hash 计算</h2>
+            <p className="m-0 mt-1 text-xs text-secondary">
+              输入目标 URL 或上传图标文件，生成 MMH3 与 MD5 指纹及各引擎检索语句。
+            </p>
+          </div>
+        </div>
+        <div className="vl-panel-body flex flex-col gap-4">
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="min-w-[260px] flex-1">
+              <TextInput
+                id="favicon-url"
+                labelText="目标地址"
+                value={targetURL}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setTargetURL(e.target.value)}
+                placeholder="如 https://example.com 或 https://example.com/static/logo.ico"
+              />
+            </div>
+            <Button size="md" onClick={() => urlMutation.mutate()} disabled={urlMutation.isPending || !targetURL.trim()}>
               {urlMutation.isPending ? '抓取计算中...' : '抓取并计算'}
             </Button>
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border bg-background px-3 py-2 text-xs font-medium hover:bg-accent">
-              <Upload className="h-3.5 w-3.5" />
-              上传图标文件
-              <input
-                type="file"
-                accept="image/*,.ico"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0]
-                  if (f) fileMutation.mutate(f)
-                }}
-              />
-            </label>
+            <FileUploaderButton
+              labelText="上传图标文件"
+              buttonKind="tertiary"
+              size="md"
+              accept={['image/*', '.ico']}
+              disableLabelChanges
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                const f = e.target.files?.[0]
+                if (f) fileMutation.mutate(f)
+                e.target.value = ''
+              }}
+            />
           </div>
 
           {favResult && (
-            <div className="space-y-3 rounded-xl border bg-muted/25 p-4">
-              <div className="grid gap-3 md:grid-cols-3 text-xs">
-                <div className="rounded-lg border bg-background p-3">
-                  <div className="text-muted-foreground">MurmurHash3 (MMH3)</div>
-                  <div className="mt-1 font-mono text-base font-bold text-primary">{favResult.mmh3}</div>
+            <div className="flex flex-col gap-4">
+              <dl className="m-0 grid gap-4 md:grid-cols-3">
+                <div>
+                  <dt className="vl-stat-label">MurmurHash3 (MMH3)</dt>
+                  <dd className="vl-heading m-0 font-mono">{favResult.mmh3}</dd>
                 </div>
-                <div className="rounded-lg border bg-background p-3 md:col-span-2">
-                  <div className="text-muted-foreground">MD5 Hex</div>
-                  <div className="mt-1 font-mono text-sm font-semibold break-all">{favResult.md5}</div>
+                <div className="md:col-span-2">
+                  <dt className="vl-stat-label">MD5 Hex</dt>
+                  <dd className="vl-heading m-0 break-all font-mono">{favResult.md5}</dd>
                 </div>
-              </div>
-
-              <div className="space-y-2">
-                {[
-                  { label: 'FOFA v1', provider: 'fofa' as ProviderId, query: favResult.fofa_query },
-                  { label: '360 Quake v3', provider: 'quake' as ProviderId, query: favResult.quake_query },
-                  { label: 'ZoomEye v2', provider: 'zoomeye' as ProviderId, query: favResult.zoomeye_query },
-                ].map((row) => {
-                  const isDisabled = providersLoaded && !enabledMap[row.provider]
-                  return (
-                    <div
-                      key={row.provider}
-                      className="flex items-center justify-between gap-2 rounded-lg border bg-background/80 px-3 py-2 text-xs"
-                    >
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <span className="font-semibold text-muted-foreground shrink-0">{row.label}:</span>
-                        {isDisabled && (
-                          <Badge variant="warning" className="text-[10px] shrink-0">
-                            已关闭
-                          </Badge>
-                        )}
-                        <span className="truncate font-mono">{row.query}</span>
-                      </div>
-                      <div className="flex shrink-0 gap-1">
-                        <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => copy(row.query)}>
-                          <Copy className="h-3 w-3" /> 复制
-                        </Button>
-                        <Button
-                          size="sm"
-                          className="h-7 text-xs"
-                          disabled={isDisabled}
-                          onClick={() => jumpSearch(row.provider, row.query)}
-                        >
-                          <Play className="h-3 w-3" /> 一键测绘
-                        </Button>
-                      </div>
-                    </div>
-                  )
-                })}
+              </dl>
+              <div className="flex flex-col gap-2 text-xs">
+                {queryRow('fofa', 'FOFA v1', favResult.fofa_query, true)}
+                {queryRow('quake', '360 Quake v3', favResult.quake_query, true)}
+                {queryRow('zoomeye', 'ZoomEye v2', favResult.zoomeye_query, true)}
               </div>
             </div>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </section>
 
-      {/* Other Quick Converters */}
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Wrench className="h-4 w-4 text-primary" />
-              证书序列号转换
-            </CardTitle>
-            <CardDescription>十六进制转十进制</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="space-y-1">
-              <Label className="text-xs">十六进制序列号</Label>
-              <Input
-                value={certHex}
-                onChange={(e) => setCertHex(e.target.value)}
-                placeholder="如 04:a1:b2:c3:d4:e5:f6"
-                className="font-mono text-xs"
-              />
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <section className="vl-panel">
+          <div className="vl-panel-header">
+            <div>
+              <h2 className="vl-heading">证书序列号转换</h2>
+              <p className="m-0 mt-1 text-xs text-secondary">十六进制转十进制</p>
             </div>
+          </div>
+          <div className="vl-panel-body flex flex-col gap-4">
+            <TextInput
+              id="cert-hex"
+              labelText="十六进制序列号"
+              value={certHex}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCertHex(e.target.value)}
+              placeholder="如 04:a1:b2:c3:d4:e5:f6"
+              className="font-mono"
+            />
             {certDec && (
-              <div className="space-y-2 rounded-lg border bg-muted/25 p-3 text-xs font-mono">
-                <div className="flex items-center justify-between">
-                  <span>十进制: {certDec}</span>
-                  <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={() => copy(certDec)}>
-                    <Copy className="h-3 w-3" />
-                  </Button>
-                </div>
+              <div className="flex flex-col gap-2 text-xs">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <span>FOFA: cert="{certDec}"</span>
-                    {providersLoaded && !enabledMap.fofa && (
-                      <Badge variant="warning" className="text-[10px]">
-                        已关闭
-                      </Badge>
-                    )}
-                  </div>
+                  <span className="break-all font-mono">十进制: {certDec}</span>
                   <Button
+                    kind="ghost"
                     size="sm"
-                    className="h-6 text-xs"
-                    disabled={providersLoaded && !enabledMap.fofa}
-                    onClick={() => jumpSearch('fofa', `cert="${certDec}"`)}
-                  >
-                    查询
-                  </Button>
+                    hasIconOnly
+                    renderIcon={Copy}
+                    iconDescription="复制十进制序列号"
+                    onClick={() => copy(certDec)}
+                  />
                 </div>
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <span>Quake: cert:"{certDec}"</span>
-                    {providersLoaded && !enabledMap.quake && (
-                      <Badge variant="warning" className="text-[10px]">
-                        已关闭
-                      </Badge>
-                    )}
-                  </div>
-                  <Button
-                    size="sm"
-                    className="h-6 text-xs"
-                    disabled={providersLoaded && !enabledMap.quake}
-                    onClick={() => jumpSearch('quake', `cert:"${certDec}"`)}
-                  >
-                    查询
-                  </Button>
-                </div>
+                {queryRow('fofa', 'FOFA', `cert="${certDec}"`)}
+                {queryRow('quake', 'Quake', `cert:"${certDec}"`)}
               </div>
             )}
-          </CardContent>
-        </Card>
+          </div>
+        </section>
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Wrench className="h-4 w-4 text-primary" />
-              IP / CIDR 语法生成
-            </CardTitle>
-            <CardDescription>生成多引擎网段查询语句</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="space-y-1">
-              <Label className="text-xs">IP 或 CIDR 网段</Label>
-              <Input
-                value={cidrInput}
-                onChange={(e) => setCidrInput(e.target.value)}
-                placeholder="如 192.168.1.0/24"
-                className="font-mono text-xs"
-              />
+        <section className="vl-panel">
+          <div className="vl-panel-header">
+            <div>
+              <h2 className="vl-heading">IP / CIDR 语法生成</h2>
+              <p className="m-0 mt-1 text-xs text-secondary">生成多引擎网段查询语句</p>
             </div>
+          </div>
+          <div className="vl-panel-body flex flex-col gap-4">
+            <TextInput
+              id="cidr"
+              labelText="IP 或 CIDR 网段"
+              value={cidrInput}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCidrInput(e.target.value)}
+              placeholder="如 192.168.1.0/24"
+              className="font-mono"
+            />
             {cleanCidr && (
-              <div className="space-y-2 rounded-lg border bg-muted/25 p-3 text-xs font-mono">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <span>Quake: ip:"{cleanCidr}"</span>
-                    {providersLoaded && !enabledMap.quake && (
-                      <Badge variant="warning" className="text-[10px]">
-                        已关闭
-                      </Badge>
-                    )}
-                  </div>
-                  <Button
-                    size="sm"
-                    className="h-6 text-xs"
-                    disabled={providersLoaded && !enabledMap.quake}
-                    onClick={() => jumpSearch('quake', `ip:"${cleanCidr}"`)}
-                  >
-                    查询
-                  </Button>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <span>ZoomEye: cidr="{cleanCidr}"</span>
-                    {providersLoaded && !enabledMap.zoomeye && (
-                      <Badge variant="warning" className="text-[10px]">
-                        已关闭
-                      </Badge>
-                    )}
-                  </div>
-                  <Button
-                    size="sm"
-                    className="h-6 text-xs"
-                    disabled={providersLoaded && !enabledMap.zoomeye}
-                    onClick={() => jumpSearch('zoomeye', `cidr="${cleanCidr}"`)}
-                  >
-                    查询
-                  </Button>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <span>FOFA: ip="{cleanCidr}"</span>
-                    {providersLoaded && !enabledMap.fofa && (
-                      <Badge variant="warning" className="text-[10px]">
-                        已关闭
-                      </Badge>
-                    )}
-                  </div>
-                  <Button
-                    size="sm"
-                    className="h-6 text-xs"
-                    disabled={providersLoaded && !enabledMap.fofa}
-                    onClick={() => jumpSearch('fofa', `ip="${cleanCidr}"`)}
-                  >
-                    查询
-                  </Button>
-                </div>
+              <div className="flex flex-col gap-2 text-xs">
+                {queryRow('quake', 'Quake', `ip:"${cleanCidr}"`)}
+                {queryRow('zoomeye', 'ZoomEye', `cidr="${cleanCidr}"`)}
+                {queryRow('fofa', 'FOFA', `ip="${cleanCidr}"`)}
               </div>
             )}
-          </CardContent>
-        </Card>
+          </div>
+        </section>
       </div>
     </div>
   )

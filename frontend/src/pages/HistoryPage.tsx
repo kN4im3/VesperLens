@@ -1,21 +1,15 @@
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bookmark, Clock, Play, Trash2, Database, Share2, FileSpreadsheet, Download } from 'lucide-react'
-import { toast } from 'sonner'
+import { Button, Tab, TabList, TabPanel, TabPanels, Tabs, TableCell, TableRow, Tag } from '@carbon/react'
+import { Download, PlayFilledAlt, TrashCan } from '@carbon/icons-react'
+import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Card } from '@/components/ui/card'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import { PageHeader } from '@/components/common/PageHeader'
+import { SimpleTable } from '@/components/common/SimpleTable'
+import { ProviderTag } from '@/components/common/ProviderTag'
+
+const TAB_IDS = ['history', 'exports', 'saved']
 
 export function HistoryPage() {
   const navigate = useNavigate()
@@ -62,280 +56,179 @@ export function HistoryPage() {
   }
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="text-xl font-bold">导出与历史</h1>
-      </div>
+    <div className="vl-page">
+      <PageHeader title="导出与历史" />
 
-      <Tabs defaultValue={initialTab}>
-        <TabsList className="max-w-full overflow-x-auto">
-          <TabsTrigger value="history" className="gap-1.5">
-            <Clock className="h-3.5 w-3.5" /> 查询历史 ({history?.length ?? 0})
-          </TabsTrigger>
-          <TabsTrigger value="exports" className="gap-1.5">
-            <FileSpreadsheet className="h-3.5 w-3.5" /> 异步导出任务 ({exportTasks?.length ?? 0})
-          </TabsTrigger>
-          <TabsTrigger value="saved" className="gap-1.5">
-            <Bookmark className="h-3.5 w-3.5" /> 语法收藏夹 ({saved?.length ?? 0})
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="history">
-          <Card className="overflow-hidden">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>时间</TableHead>
-                  <TableHead>操作人</TableHead>
-                  <TableHead>引擎</TableHead>
-                  <TableHead>查询语法</TableHead>
-                  <TableHead>命中 / 返回</TableHead>
-                  <TableHead>状态</TableHead>
-                  <TableHead className="w-28 text-right">操作</TableHead>
+      <Tabs defaultSelectedIndex={Math.max(0, TAB_IDS.indexOf(initialTab))}>
+        <TabList aria-label="导出与历史" contained>
+          <Tab>查询历史 ({history?.length ?? 0})</Tab>
+          <Tab>异步导出任务 ({exportTasks?.length ?? 0})</Tab>
+          <Tab>语法收藏夹 ({saved?.length ?? 0})</Tab>
+        </TabList>
+        <TabPanels>
+          <TabPanel className="vl-panel !p-0">
+            <SimpleTable
+              label="查询历史"
+              headers={['时间', '操作人', '引擎', '查询语法', '命中 / 返回', '状态', '操作']}
+              isEmpty={!history || history.length === 0}
+              empty="暂无查询历史记录"
+            >
+              {history?.map((item) => (
+                <TableRow key={item.id}>
+                  <TableCell className="whitespace-nowrap">{formatDateTime(item.created_at)}</TableCell>
+                  <TableCell>{item.username}</TableCell>
+                  <TableCell>
+                    <Tag type="gray" size="sm">{item.providers}</Tag>
+                  </TableCell>
+                  <TableCell className="max-w-md truncate font-mono" title={item.query}>
+                    {item.query}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap tabular-nums">
+                    {item.total.toLocaleString()} / {item.result_count}
+                    {item.from_cache && <Tag type="green" size="sm">缓存</Tag>}
+                  </TableCell>
+                  <TableCell>
+                    <Tag type={item.status === 'success' ? 'green' : 'red'} size="sm">
+                      {item.status === 'success' ? `${item.duration_ms}ms` : '失败'}
+                    </Tag>
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex">
+                      <Button
+                        kind="ghost"
+                        size="sm"
+                        hasIconOnly
+                        renderIcon={PlayFilledAlt}
+                        iconDescription="重新执行查询"
+                        onClick={() => rerun(item.query, item.providers)}
+                      />
+                      <Button
+                        kind="danger--ghost"
+                        size="sm"
+                        hasIconOnly
+                        renderIcon={TrashCan}
+                        iconDescription="删除记录"
+                        onClick={() => delHistory.mutate(item.id)}
+                      />
+                    </div>
+                  </TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {!history || history.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
-                      暂无查询历史记录
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  history.map((item) => (
-                    <TableRow key={item.id}>
-                      <TableCell className="font-mono text-xs text-muted-foreground">
-                        {formatDateTime(item.created_at)}
-                      </TableCell>
-                      <TableCell className="text-xs font-medium">{item.username}</TableCell>
-                      <TableCell>
-                        <Badge variant="outline" className="font-mono text-[11px]">
-                          {item.providers}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="max-w-md truncate font-mono text-xs" title={item.query}>
-                        {item.query}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs">
-                        {item.total.toLocaleString()} / {item.result_count}
-                        {item.from_cache && (
-                          <Badge variant="success" className="ml-1.5 gap-0.5 text-[10px]">
-                            <Database className="h-2.5 w-2.5" /> 缓存
-                          </Badge>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={item.status === 'success' ? 'success' : 'destructive'}>
-                          {item.status === 'success' ? `${item.duration_ms}ms` : '失败'}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex justify-end gap-1">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7"
-                            title="重新执行查询"
-                            onClick={() => rerun(item.query, item.providers)}
-                          >
-                            <Play className="h-3.5 w-3.5 text-primary" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                            onClick={() => delHistory.mutate(item.id)}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </Card>
-        </TabsContent>
+              ))}
+            </SimpleTable>
+          </TabPanel>
 
-        <TabsContent value="exports">
-          <Card className="overflow-hidden">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>创建时间</TableHead>
-                  <TableHead>引擎与语法</TableHead>
-                  <TableHead>格式</TableHead>
-                  <TableHead>拉取进度</TableHead>
-                  <TableHead>任务状态</TableHead>
-                  <TableHead className="w-28 text-right">操作</TableHead>
+          <TabPanel className="vl-panel !p-0">
+            <SimpleTable
+              label="异步导出任务"
+              headers={['创建时间', '引擎与语法', '格式', '拉取进度', '任务状态', '操作']}
+              isEmpty={!exportTasks || exportTasks.length === 0}
+              empty="暂无异步导出任务，可在「资产测绘」点击「全量导出」创建"
+            >
+              {exportTasks?.map((t) => (
+                <TableRow key={t.id}>
+                  <TableCell className="whitespace-nowrap">{formatDateTime(t.created_at)}</TableCell>
+                  <TableCell className="max-w-md">
+                    <div className="flex flex-wrap items-center gap-1">
+                      {t.provider.split(',').filter(Boolean).map((p) => (
+                        <ProviderTag key={p} provider={p} />
+                      ))}
+                      <span className="truncate font-mono" title={t.query}>{t.query}</span>
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    <Tag type="gray" size="sm" className="uppercase">{t.format}</Tag>
+                  </TableCell>
+                  <TableCell className="tabular-nums">
+                    <div>{t.fetched_count} / {t.target_count}</div>
+                    {((t.cached_count ?? 0) > 0 || (t.actual_cost ?? 0) > 0) && (
+                      <div className="text-xs text-secondary">
+                        缓存复用 {t.cached_count ?? 0} · 新增计费 {t.actual_cost ?? 0}
+                      </div>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <Tag
+                      type={t.status === 'completed' ? 'green' : t.status === 'failed' ? 'red' : 'blue'}
+                      size="sm"
+                      title={t.error_msg || ''}
+                    >
+                      {t.status === 'completed'
+                        ? '已完成'
+                        : t.status === 'failed'
+                        ? '失败'
+                        : t.status === 'running'
+                        ? '拉取中...'
+                        : '排队中'}
+                    </Tag>
+                  </TableCell>
+                  <TableCell>
+                    {t.status === 'completed' && (
+                      <Button
+                        kind="ghost"
+                        size="sm"
+                        renderIcon={Download}
+                        onClick={() => api.downloadExportTask(t.id, t.file_name)}
+                      >
+                        下载
+                      </Button>
+                    )}
+                  </TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {!exportTasks || exportTasks.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
-                      暂无异步导出任务，可在「资产测绘」点击「全量导出」创建
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  exportTasks.map((t) => (
-                    <TableRow key={t.id}>
-                      <TableCell className="font-mono text-xs text-muted-foreground">
-                        {formatDateTime(t.created_at)}
-                      </TableCell>
-                      <TableCell className="max-w-md">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {t.provider.split(',').filter(Boolean).map((p) => (
-                            <Badge
-                              key={p}
-                              variant={p === 'quake' ? 'quake' : p === 'fofa' ? 'fofa' : 'zoomeye'}
-                            >
-                              {p}
-                            </Badge>
-                          ))}
-                          <span className="truncate font-mono text-xs" title={t.query}>{t.query}</span>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="secondary" className="uppercase font-mono text-[10px]">
-                          {t.format}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="font-mono text-xs">
-                        <div>{t.fetched_count} / {t.target_count}</div>
-                        {((t.cached_count ?? 0) > 0 || (t.actual_cost ?? 0) > 0) && (
-                          <div className="text-[11px] text-muted-foreground">
-                            缓存复用 {t.cached_count ?? 0} · 新增计费 {t.actual_cost ?? 0}
-                          </div>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <Badge
-                          variant={
-                            t.status === 'completed'
-                              ? 'success'
-                              : t.status === 'failed'
-                              ? 'destructive'
-                              : 'warning'
-                          }
-                          title={t.error_msg || ''}
-                        >
-                          {t.status === 'completed'
-                            ? '已完成'
-                            : t.status === 'failed'
-                            ? '失败'
-                            : t.status === 'running'
-                            ? '拉取中...'
-                            : '排队中'}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {t.status === 'completed' && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-7 text-xs"
-                            onClick={() => api.downloadExportTask(t.id, t.file_name)}
-                          >
-                            <Download className="h-3 w-3" /> 下载
-                          </Button>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </Card>
-        </TabsContent>
+              ))}
+            </SimpleTable>
+          </TabPanel>
 
-        <TabsContent value="saved">
-          <Card className="overflow-hidden">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>名称</TableHead>
-                  <TableHead>目标引擎</TableHead>
-                  <TableHead>测绘语法</TableHead>
-                  <TableHead>标签 / 共享</TableHead>
-                  <TableHead>创建人</TableHead>
-                  <TableHead className="w-28 text-right">操作</TableHead>
+          <TabPanel className="vl-panel !p-0">
+            <SimpleTable
+              label="语法收藏夹"
+              headers={['名称', '目标引擎', '测绘语法', '标签 / 共享', '创建人', '操作']}
+              isEmpty={!saved || saved.length === 0}
+              empty="暂无收藏语法，可在资产测绘一键收藏常用语句"
+            >
+              {saved?.map((item) => (
+                <TableRow key={item.id}>
+                  <TableCell>{item.name}</TableCell>
+                  <TableCell>
+                    <ProviderTag provider={item.provider} />
+                  </TableCell>
+                  <TableCell className="max-w-md truncate font-mono" title={item.query}>
+                    {item.query}
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex flex-wrap gap-1">
+                      {item.is_shared && <Tag type="green" size="sm">团队共享</Tag>}
+                      {item.tags &&
+                        item.tags.split(',').map((t) => (
+                          <Tag key={t} type="gray" size="sm">{t.trim()}</Tag>
+                        ))}
+                    </div>
+                  </TableCell>
+                  <TableCell>{item.username}</TableCell>
+                  <TableCell>
+                    <div className="flex">
+                      <Button
+                        kind="ghost"
+                        size="sm"
+                        hasIconOnly
+                        renderIcon={PlayFilledAlt}
+                        iconDescription="应用查询"
+                        onClick={() => rerun(item.query, item.provider)}
+                      />
+                      <Button
+                        kind="danger--ghost"
+                        size="sm"
+                        hasIconOnly
+                        renderIcon={TrashCan}
+                        iconDescription="移除收藏"
+                        onClick={() => delSaved.mutate(item.id)}
+                      />
+                    </div>
+                  </TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {!saved || saved.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
-                      暂无收藏语法，可在资产测绘一键收藏常用语句
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  saved.map((item) => (
-                    <TableRow key={item.id}>
-                      <TableCell className="font-medium text-xs">{item.name}</TableCell>
-                      <TableCell>
-                        <Badge
-                          variant={
-                            item.provider === 'quake'
-                              ? 'quake'
-                              : item.provider === 'fofa'
-                              ? 'fofa'
-                              : item.provider === 'zoomeye'
-                              ? 'zoomeye'
-                              : 'default'
-                          }
-                        >
-                          {item.provider}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="max-w-md truncate font-mono text-xs" title={item.query}>
-                        {item.query}
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex flex-wrap gap-1">
-                          {item.is_shared && (
-                            <Badge variant="success" className="gap-1 text-[10px]">
-                              <Share2 className="h-2.5 w-2.5" /> 团队共享
-                            </Badge>
-                          )}
-                          {item.tags &&
-                            item.tags.split(',').map((t) => (
-                              <Badge key={t} variant="secondary" className="text-[10px]">
-                                {t.trim()}
-                              </Badge>
-                            ))}
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">{item.username}</TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex justify-end gap-1">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7"
-                            title="应用查询"
-                            onClick={() => rerun(item.query, item.provider)}
-                          >
-                            <Play className="h-3.5 w-3.5 text-primary" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                            onClick={() => delSaved.mutate(item.id)}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </Card>
-        </TabsContent>
+              ))}
+            </SimpleTable>
+          </TabPanel>
+        </TabPanels>
       </Tabs>
     </div>
   )

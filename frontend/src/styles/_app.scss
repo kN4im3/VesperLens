@@ -1,0 +1,476 @@
+// Application-level layout on top of Carbon. Only tokens and type styles from Carbon are used here.
+@use '@carbon/react/scss/type' as type;
+@use '@carbon/react/scss/breakpoint' as *;
+
+@layer components {
+  html.cds--white {
+    color-scheme: light;
+  }
+
+  html.cds--g100 {
+    color-scheme: dark;
+  }
+
+  body {
+    margin: 0;
+    background: var(--cds-background);
+    color: var(--cds-text-primary);
+  }
+
+  // ---- shell -------------------------------------------------------------
+  .vl-content {
+    min-height: calc(100dvh - 3rem);
+    margin-block-start: 3rem;
+    padding: 1rem;
+
+    @include breakpoint(md) {
+      padding: 1.5rem 2rem 3rem;
+    }
+
+    @include breakpoint(lg) {
+      margin-inline-start: 16rem;
+    }
+  }
+
+  .vl-content--rail {
+    @include breakpoint(lg) {
+      margin-inline-start: 3rem;
+    }
+  }
+
+  .vl-nav-heading {
+    @include type.type-style('label-01');
+
+    padding: 1rem 1rem 0.25rem;
+    color: var(--cds-text-helper);
+    white-space: nowrap;
+    overflow: hidden;
+  }
+
+  .vl-nav-rail:not(:hover):not(:focus-within) .vl-nav-heading {
+    visibility: hidden;
+  }
+
+  // ---- page chrome -------------------------------------------------------
+  .vl-page {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+    min-width: 0;
+  }
+
+  .vl-page-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .vl-title {
+    @include type.type-style('productive-heading-04');
+
+    margin: 0;
+  }
+
+  .vl-heading {
+    @include type.type-style('productive-heading-02');
+
+    margin: 0;
+  }
+
+  .vl-description {
+    @include type.type-style('body-01');
+
+    margin: 0.25rem 0 0;
+    max-width: 48rem;
+    color: var(--cds-text-secondary);
+  }
+
+  .vl-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  // A plain container on the layer-01 surface, used where a Tile's padding/behaviour is not wanted.
+  .vl-panel {
+    background: var(--cds-layer-01);
+    min-width: 0;
+  }
+
+  .vl-panel-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 1rem;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .vl-panel-body {
+    padding: 1rem;
+  }
+
+  // Carbon fields default to the layer-01 field colour; inside a panel they need to step up a layer.
+  .vl-panel .cds--text-input,
+  .vl-panel .cds--text-area,
+  .vl-panel .cds--select-input,
+  .vl-panel .cds--search-input,
+  .vl-panel .cds--number input[type='number'],
+  .vl-panel .cds--list-box {
+    background-color: var(--cds-field-02);
+  }
+
+  .vl-stats {
+    display: grid;
+    gap: 1px;
+    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  }
+
+  .vl-stat-label {
+    @include type.type-style('label-01');
+
+    color: var(--cds-text-secondary);
+  }
+
+  .vl-stat-value {
+    @include type.type-style('productive-heading-05');
+
+    margin-block-start: 0.5rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .vl-table-wrap {
+    // positioned, so the visually hidden labels inside cells are clipped with the table instead of widening the page
+    position: relative;
+    overflow-x: auto;
+    width: 100%;
+  }
+
+  .vl-empty {
+    @include type.type-style('body-01');
+
+    padding: 3rem 1rem;
+    text-align: center;
+    color: var(--cds-text-secondary);
+  }
+
+  .vl-dot {
+    display: inline-block;
+    flex-shrink: 0;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: var(--cds-icon-disabled);
+  }
+
+  .vl-dot--success {
+    background: var(--cds-support-success);
+  }
+
+  .vl-dot--error {
+    background: var(--cds-support-error);
+  }
+
+  .vl-dot--warning {
+    background: var(--cds-support-warning);
+  }
+
+  .vl-dot--info {
+    background: var(--cds-support-info);
+  }
+
+  // Keyboard-reachable rows / cards that are clickable.
+  .vl-clickable {
+    cursor: pointer;
+  }
+
+  .vl-clickable:focus-visible {
+    outline: 2px solid var(--cds-focus);
+    outline-offset: -2px;
+  }
+
+  // ---- toasts ------------------------------------------------------------
+  .vl-toasts {
+    position: fixed;
+    inset-block-start: 3.5rem;
+    inset-inline-end: 0.5rem;
+    z-index: 10000;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  // ---- side panel (detail drawers) ---------------------------------------
+  .vl-side-panel.cds--modal {
+    justify-content: flex-end;
+    align-items: stretch;
+  }
+
+  .vl-side-panel .cds--modal-container {
+    position: static;
+    width: min(100%, 40rem);
+    max-width: 100%;
+    height: 100%;
+    max-height: 100%;
+    margin: 0;
+    inset: 0;
+  }
+
+  .vl-side-panel--wide .cds--modal-container {
+    width: min(100%, 56rem);
+  }
+}
+
+// The header panel is 16rem wide by default, too narrow for the engine account details.
+@layer components {
+  .cds--header-panel--expanded.vl-quota-panel {
+    width: min(22rem, 100vw);
+    overflow-y: auto;
+  }
+}
+
+// Chart series (query trend): Carbon interactive blue + teal 50, both readable on either theme.
+@layer components {
+  .vl-series-live {
+    background: var(--cds-interactive);
+  }
+
+  .vl-series-cached {
+    background: #009d9a;
+  }
+}
+
+// A filter value with its share of hits, used in the search result facets.
+@layer components {
+  .vl-facet {
+    display: block;
+    width: 100%;
+    padding: 0.25rem 0;
+    border: 0;
+    background: none;
+    color: var(--cds-text-primary);
+    font-size: 0.75rem;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .vl-facet:hover {
+    background: var(--cds-layer-hover-01);
+  }
+
+  .vl-facet:focus-visible {
+    outline: 2px solid var(--cds-focus);
+  }
+
+  .vl-facet-bar {
+    display: block;
+    height: 0.125rem;
+    margin-block-start: 0.25rem;
+    background: var(--cds-interactive);
+  }
+}
+
+// A selectable list (projects, conversations): a button per row with an optional trailing action.
+@layer components {
+  .vl-list-item {
+    display: flex;
+    align-items: center;
+    border-inline-start: 3px solid transparent;
+  }
+
+  .vl-list-item:hover {
+    background: var(--cds-layer-hover-01);
+  }
+
+  .vl-list-item--active,
+  .vl-list-item--active:hover {
+    border-inline-start-color: var(--cds-border-interactive);
+    background: var(--cds-layer-selected-01);
+  }
+
+  .vl-list-button {
+    flex: 1;
+    min-width: 0;
+    padding: 0.5rem 0.75rem;
+    border: 0;
+    background: none;
+    color: var(--cds-text-primary);
+    font-size: 0.875rem;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .vl-list-button:focus-visible {
+    outline: 2px solid var(--cds-focus);
+    outline-offset: -2px;
+  }
+}
+
+// A link-looking button (opens a panel rather than navigating).
+@layer components {
+  .vl-text-button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--cds-link-primary);
+    font-size: 0.875rem;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .vl-text-button:hover {
+    text-decoration: underline;
+  }
+
+  .vl-text-button:focus-visible {
+    outline: 2px solid var(--cds-focus);
+  }
+}
+
+// A plain row in a list inside a panel.
+@layer components {
+  .vl-row {
+    padding-block: 0.5rem;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .vl-graph-overlay {
+    position: absolute;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    background: var(--cds-layer-01);
+    border: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .vl-graph-viewport {
+    background-image: radial-gradient(circle, var(--cds-border-subtle-01) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+}
+
+// AI assistant.
+@layer components {
+  .vl-chat {
+    display: flex;
+    gap: 1rem;
+    height: calc(100dvh - 7rem);
+    min-height: 480px;
+
+    @include breakpoint(md) {
+      height: calc(100dvh - 9.625rem);
+    }
+  }
+
+  .vl-message {
+    min-width: 0;
+    max-width: 90%;
+    padding: 0.75rem 1rem;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+
+  .vl-message--user {
+    background: var(--cds-background-inverse);
+    color: var(--cds-text-inverse);
+  }
+
+  .vl-message--assistant {
+    background: var(--cds-background);
+    border: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .vl-inline-code {
+    padding: 0 0.25rem;
+    background: var(--cds-layer-accent-01);
+    font-family: var(--cds-code-01-font-family, monospace);
+    font-size: 0.75rem;
+  }
+
+  .vl-bullet {
+    width: 0.375rem;
+    height: 0.375rem;
+    margin-block-start: 0.5rem;
+    flex-shrink: 0;
+    background: currentColor;
+  }
+
+  .vl-trace {
+    background: var(--cds-layer-01);
+  }
+
+  .vl-prompt {
+    padding: 0.75rem 1rem;
+    border: 0;
+    background: var(--cds-background);
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+    color: var(--cds-text-primary);
+    font-size: 0.875rem;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .vl-prompt:hover:not(:disabled) {
+    background: var(--cds-layer-hover-01);
+  }
+
+  .vl-prompt:focus-visible {
+    outline: 2px solid var(--cds-focus);
+  }
+
+  .vl-prompt:disabled {
+    cursor: not-allowed;
+    color: var(--cds-text-disabled);
+  }
+
+  .vl-composer {
+    padding: 0.75rem;
+    border-block-start: 1px solid var(--cds-border-subtle-01);
+  }
+}
+
+@layer components {
+  // Carbon stretches form items inside a flex row; engine checkboxes should sit side by side.
+  .vl-engines .cds--form-item {
+    flex: 0 0 auto;
+    margin: 0;
+  }
+
+  // `font-mono` on a field is meant for what is typed into it, not for its label.
+  .font-mono .cds--label,
+  .font-mono .cds--form__helper-text {
+    font-family: 'IBM Plex Sans', system-ui, sans-serif;
+  }
+}
+
+@layer components {
+  // Carbon's switcher items are styled for links; as real buttons they need the browser chrome removed.
+  button.cds--switcher__item-link {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  // Don't let narrow screens break short Chinese labels one character per line: scroll the table instead.
+  .vl-table-wrap th,
+  .vl-table-wrap td {
+    word-break: keep-all;
+  }
+}
+
+@layer components {
+  // Keep the two-level breadcrumb on one line on narrow screens too.
+  .vl-content .cds--breadcrumb {
+    display: flex;
+    flex-wrap: nowrap;
+  }
+}

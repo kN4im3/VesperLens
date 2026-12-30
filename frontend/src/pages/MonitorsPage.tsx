@@ -1,33 +1,33 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { BellPlus, Play, Trash2, BellRing, Webhook, Send, Plus, Eye } from 'lucide-react'
-import { toast } from 'sonner'
+import {
+  Button,
+  Select,
+  SelectItem,
+  TableCell,
+  TableRow,
+  Tag,
+  TextInput,
+  Toggle,
+} from '@carbon/react'
+import { Add, NotificationNew, PlayFilledAlt, SendAlt, TrashCan, View } from '@carbon/icons-react'
+import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
 import { ENGINE_META, useEnabledProviders, type ProviderId } from '@/components/common/EngineSelector'
 import { useAuthStore } from '@/store/authStore'
 import type { AssetChangeRecord, MonitorAlert } from '@/types'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Badge } from '@/components/ui/badge'
-import { Switch } from '@/components/ui/switch'
-import { Card, CardHeader, CardTitle } from '@/components/ui/card'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { FormModal } from '@/components/common/FormModal'
+import { PageHeader } from '@/components/common/PageHeader'
+import { ProviderTag } from '@/components/common/ProviderTag'
+import { SimpleTable } from '@/components/common/SimpleTable'
+
+const CHANNEL_TYPES = [
+  ['feishu', '飞书机器人'],
+  ['dingtalk', '钉钉机器人'],
+  ['wecom', '企业微信'],
+  ['generic', '通用 Webhook'],
+]
 
 export function MonitorsPage() {
   const qc = useQueryClient()
@@ -154,463 +154,378 @@ export function MonitorsPage() {
     },
   })
 
+  let changeRecords: AssetChangeRecord[] = []
+  if (detailAlert?.changes_json) {
+    try {
+      changeRecords = JSON.parse(detailAlert.changes_json)
+    } catch {
+      changeRecords = []
+    }
+  }
+
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-bold">监控告警</h1>
+    <div className="vl-page">
+      <PageHeader title="监控告警">
         {canEdit && (
-          <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={() => setChannelOpen(true)}>
-              <Plus className="h-4 w-4" /> 通知渠道
+          <>
+            <Button kind="tertiary" size="md" renderIcon={Add} onClick={() => setChannelOpen(true)}>
+              通知渠道
             </Button>
-            <Button onClick={() => setCreateOpen(true)}>
-              <BellPlus className="h-4 w-4" /> 新建监控
+            <Button size="md" renderIcon={NotificationNew} onClick={() => setCreateOpen(true)}>
+              新建监控
             </Button>
-          </div>
+          </>
         )}
-      </div>
+      </PageHeader>
 
       {channels && channels.length > 0 && (
-        <Card className="overflow-hidden">
-          <CardHeader className="border-b py-3">
-            <CardTitle className="flex items-center gap-2 text-sm">
-              <Webhook className="h-4 w-4 text-primary" /> 通知渠道 ({channels.length})
-            </CardTitle>
-          </CardHeader>
-          <div className="grid gap-2 p-3 sm:grid-cols-2 lg:grid-cols-3">
-            {channels.map((ch) => (
-              <div key={ch.id} className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 font-medium">
-                    <span className="truncate">{ch.name}</span>
-                    <Badge variant="outline" className="text-[10px]">{ch.type}</Badge>
-                  </div>
-                  <div className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground" title={ch.webhook_url}>
-                    {ch.webhook_url}
-                  </div>
-                </div>
-                {canEdit && (
-                  <div className="flex shrink-0 items-center gap-1">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7"
-                      title="发送测试通知"
-                      disabled={testChannelMutation.isPending}
-                      onClick={() => testChannelMutation.mutate(ch.id)}
-                    >
-                      <Send className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                      title="删除渠道"
-                      onClick={() => delChannelMutation.mutate(ch.id)}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                )}
-              </div>
-            ))}
+        <section className="vl-panel">
+          <div className="vl-panel-header">
+            <h2 className="vl-heading">通知渠道 ({channels.length})</h2>
           </div>
-        </Card>
+          <SimpleTable label="通知渠道" size="sm" headers={['名称', '类型', 'Webhook', '操作']}>
+            {channels.map((ch) => (
+              <TableRow key={ch.id}>
+                <TableCell>{ch.name}</TableCell>
+                <TableCell>
+                  <Tag type="gray" size="sm">{ch.type}</Tag>
+                </TableCell>
+                <TableCell className="max-w-md truncate font-mono" title={ch.webhook_url}>
+                  {ch.webhook_url}
+                </TableCell>
+                <TableCell>
+                  {canEdit && (
+                    <div className="flex">
+                      <Button
+                        kind="ghost"
+                        size="sm"
+                        hasIconOnly
+                        renderIcon={SendAlt}
+                        iconDescription="发送测试通知"
+                        disabled={testChannelMutation.isPending}
+                        onClick={() => testChannelMutation.mutate(ch.id)}
+                      />
+                      <Button
+                        kind="danger--ghost"
+                        size="sm"
+                        hasIconOnly
+                        renderIcon={TrashCan}
+                        iconDescription="删除渠道"
+                        onClick={() => delChannelMutation.mutate(ch.id)}
+                      />
+                    </div>
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+          </SimpleTable>
+        </section>
       )}
 
-      <Card className="overflow-hidden">
-        <CardHeader className="border-b py-3.5">
-          <CardTitle className="text-base">巡检监控列表 ({tasks?.length ?? 0})</CardTitle>
-        </CardHeader>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>任务名称</TableHead>
-              <TableHead>引擎与语法</TableHead>
-              <TableHead>周期 / 通知</TableHead>
-              <TableHead>上次巡检</TableHead>
-              <TableHead>状态</TableHead>
-              <TableHead className="text-right">操作</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {!tasks || tasks.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={6} className="py-10 text-center text-xs text-muted-foreground">
-                  暂无定时监控任务
-                </TableCell>
-              </TableRow>
-            ) : (
-              tasks.map((t) => (
-                <TableRow key={t.id}>
-                  <TableCell className="font-medium text-xs">{t.name}</TableCell>
-                  <TableCell className="max-w-xs">
-                    <div className="flex items-center gap-1.5">
-                      <Badge variant={t.provider === 'quake' ? 'quake' : t.provider === 'fofa' ? 'fofa' : 'zoomeye'}>
-                        {t.provider}
-                      </Badge>
-                      {providersLoaded &&
-                        (t.provider === 'quake' || t.provider === 'zoomeye' || t.provider === 'fofa') &&
-                        !enabledMap[t.provider] && (
-                          <Badge variant="warning" className="text-[10px]">
-                            已关闭
-                          </Badge>
-                        )}
-                      <span className="truncate font-mono text-xs" title={t.query}>{t.query}</span>
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-xs">
-                    <div className="font-mono">每 {t.interval_minutes} 分钟</div>
-                    {t.channel_id ? (
-                      <div className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
-                        <Webhook className="h-3 w-3" />{' '}
-                        {channels?.find((c) => c.id === t.channel_id)?.name || `渠道 #${t.channel_id}`}
-                      </div>
-                    ) : t.webhook_url ? (
-                      <div className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
-                        <Webhook className="h-3 w-3" /> {t.webhook_type}
-                      </div>
-                    ) : null}
-                  </TableCell>
-                  <TableCell className="font-mono text-xs text-muted-foreground">
-                    <div>{formatDateTime(t.last_run_at)}</div>
-                    {t.last_status && (
-                      <Badge variant={t.last_status === 'ok' ? 'success' : 'destructive'} className="mt-0.5 text-[10px]">
-                        {t.last_status === 'ok' ? `命中 ${t.last_total}` : '执行异常'}
-                      </Badge>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <Switch
-                      checked={t.enabled}
-                      disabled={!canEdit}
-                      onCheckedChange={(v) => toggleMutation.mutate({ id: t.id, enabled: v })}
+      <section className="vl-panel">
+        <div className="vl-panel-header">
+          <h2 className="vl-heading">巡检监控列表 ({tasks?.length ?? 0})</h2>
+        </div>
+        <SimpleTable
+          label="巡检监控列表"
+          headers={['任务名称', '引擎与语法', '周期 / 通知', '上次巡检', '状态', '操作']}
+          isEmpty={!tasks || tasks.length === 0}
+          empty="暂无定时监控任务"
+        >
+          {tasks?.map((t) => (
+            <TableRow key={t.id}>
+              <TableCell>{t.name}</TableCell>
+              <TableCell className="max-w-xs">
+                <div className="flex items-center gap-1">
+                  <ProviderTag provider={t.provider} />
+                  {providersLoaded &&
+                    (t.provider === 'quake' || t.provider === 'zoomeye' || t.provider === 'fofa') &&
+                    !enabledMap[t.provider] && <Tag type="warm-gray" size="sm">已关闭</Tag>}
+                  <span className="truncate font-mono" title={t.query}>{t.query}</span>
+                </div>
+              </TableCell>
+              <TableCell>
+                <div>每 {t.interval_minutes} 分钟</div>
+                {t.channel_id ? (
+                  <div className="text-xs text-secondary">
+                    {channels?.find((c) => c.id === t.channel_id)?.name || `渠道 #${t.channel_id}`}
+                  </div>
+                ) : t.webhook_url ? (
+                  <div className="text-xs text-secondary">{t.webhook_type}</div>
+                ) : null}
+              </TableCell>
+              <TableCell className="whitespace-nowrap">
+                <div>{formatDateTime(t.last_run_at)}</div>
+                {t.last_status && (
+                  <Tag type={t.last_status === 'ok' ? 'green' : 'red'} size="sm">
+                    {t.last_status === 'ok' ? `命中 ${t.last_total}` : '执行异常'}
+                  </Tag>
+                )}
+              </TableCell>
+              <TableCell>
+                <Toggle
+                  id={`monitor-${t.id}`}
+                  size="sm"
+                  aria-label={`启用监控 ${t.name}`}
+                  hideLabel
+                  labelA="停用"
+                  labelB="启用"
+                  toggled={t.enabled}
+                  disabled={!canEdit}
+                  onToggle={(v: boolean) => {
+                    if (v !== t.enabled) toggleMutation.mutate({ id: t.id, enabled: v })
+                  }}
+                />
+              </TableCell>
+              <TableCell>
+                {canEdit && (
+                  <div className="flex whitespace-nowrap">
+                    <Button
+                      kind="ghost"
+                      size="sm"
+                      renderIcon={PlayFilledAlt}
+                      disabled={runMutation.isPending}
+                      onClick={() => runMutation.mutate(t.id)}
+                    >
+                      立即巡检
+                    </Button>
+                    <Button
+                      kind="danger--ghost"
+                      size="sm"
+                      hasIconOnly
+                      renderIcon={TrashCan}
+                      iconDescription="删除监控"
+                      onClick={() => delMutation.mutate(t.id)}
                     />
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {canEdit && (
-                      <div className="flex justify-end gap-1">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-7 text-xs"
-                          disabled={runMutation.isPending}
-                          onClick={() => runMutation.mutate(t.id)}
-                        >
-                          <Play className="h-3 w-3" /> 立即巡检
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                          onClick={() => delMutation.mutate(t.id)}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </Card>
-
-      <Card className="overflow-hidden">
-        <CardHeader className="border-b py-3.5">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <BellRing className="h-4 w-4 text-primary" /> 变更告警历史 ({alerts?.length ?? 0})
-          </CardTitle>
-        </CardHeader>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>告警时间</TableHead>
-              <TableHead>监控任务</TableHead>
-              <TableHead>引擎</TableHead>
-              <TableHead>新增 / 字段变更</TableHead>
-              <TableHead>Webhook 推送</TableHead>
-              <TableHead className="text-right">详情</TableHead>
+                  </div>
+                )}
+              </TableCell>
             </TableRow>
-          </TableHeader>
-          <TableBody>
-            {!alerts || alerts.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={6} className="py-10 text-center text-xs text-muted-foreground">
-                  暂无增量变更告警记录
-                </TableCell>
-              </TableRow>
-            ) : (
-              alerts.map((al) => (
-                <TableRow key={al.id}>
-                  <TableCell className="font-mono text-xs text-muted-foreground">
-                    {formatDateTime(al.created_at)}
-                  </TableCell>
-                  <TableCell className="text-xs font-medium">{al.monitor_name}</TableCell>
-                  <TableCell>
-                    <Badge variant="outline" className="font-mono text-[11px]">{al.provider}</Badge>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-wrap items-center gap-1">
-                      {al.new_count > 0 && (
-                        <Badge variant="destructive">+{al.new_count} 新增</Badge>
-                      )}
-                      {al.changed_count > 0 && (
-                        <Badge variant="warning">~{al.changed_count} 字段变更</Badge>
-                      )}
-                      <span className="text-[11px] text-muted-foreground">总 {al.total_count}</span>
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-xs">
-                    {al.notified ? (
-                      <Badge variant="success">已推送</Badge>
-                    ) : al.notify_error ? (
-                      <Badge variant="destructive" title={al.notify_error}>推送失败</Badge>
-                    ) : (
-                      <span className="text-muted-foreground">未配置 Webhook</span>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {al.changed_count > 0 && (
-                      <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setDetailAlert(al)}>
-                        <Eye className="h-3.5 w-3.5" /> 变更
-                      </Button>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </Card>
+          ))}
+        </SimpleTable>
+      </section>
 
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>新建定时资产监控</DialogTitle>
-          </DialogHeader>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              createMutation.mutate()
-            }}
-            className="space-y-3"
+      <section className="vl-panel">
+        <div className="vl-panel-header">
+          <h2 className="vl-heading">变更告警历史 ({alerts?.length ?? 0})</h2>
+        </div>
+        <SimpleTable
+          label="变更告警历史"
+          headers={['告警时间', '监控任务', '引擎', '新增 / 字段变更', 'Webhook 推送', '详情']}
+          isEmpty={!alerts || alerts.length === 0}
+          empty="暂无增量变更告警记录"
+        >
+          {alerts?.map((al) => (
+            <TableRow key={al.id}>
+              <TableCell className="whitespace-nowrap">{formatDateTime(al.created_at)}</TableCell>
+              <TableCell>{al.monitor_name}</TableCell>
+              <TableCell>
+                <ProviderTag provider={al.provider} />
+              </TableCell>
+              <TableCell>
+                <div className="flex flex-wrap items-center gap-1">
+                  {al.new_count > 0 && <Tag type="red" size="sm">+{al.new_count} 新增</Tag>}
+                  {al.changed_count > 0 && <Tag type="warm-gray" size="sm">~{al.changed_count} 字段变更</Tag>}
+                  <span className="text-xs text-secondary">总 {al.total_count}</span>
+                </div>
+              </TableCell>
+              <TableCell>
+                {al.notified ? (
+                  <Tag type="green" size="sm">已推送</Tag>
+                ) : al.notify_error ? (
+                  <Tag type="red" size="sm" title={al.notify_error}>推送失败</Tag>
+                ) : (
+                  <span className="text-helper">未配置 Webhook</span>
+                )}
+              </TableCell>
+              <TableCell>
+                {al.changed_count > 0 && (
+                  <Button kind="ghost" size="sm" renderIcon={View} onClick={() => setDetailAlert(al)}>
+                    变更
+                  </Button>
+                )}
+              </TableCell>
+            </TableRow>
+          ))}
+        </SimpleTable>
+      </section>
+
+      <FormModal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="新建定时资产监控"
+        size="md"
+        onSubmit={() => createMutation.mutate()}
+        submitText="创建监控"
+        submitDisabled={createMutation.isPending}
+      >
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <TextInput
+            id="mon-name"
+            labelText="监控名称 *"
+            required
+            placeholder="如：官网主域名暴露面巡检"
+            value={form.name}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, name: e.target.value })}
+          />
+          <Select
+            id="mon-provider"
+            labelText="测绘引擎 *"
+            value={form.provider}
+            onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setForm({ ...form, provider: e.target.value })}
           >
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="space-y-1">
-                <Label className="text-xs">监控名称 *</Label>
-                <Input
-                  required
-                  placeholder="如：官网主域名暴露面巡检"
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+            {ENGINE_META.map((eng) => {
+              const isDisabled = providersLoaded && !enabledMap[eng.id]
+              return (
+                <SelectItem
+                  key={eng.id}
+                  value={eng.id}
+                  disabled={isDisabled}
+                  text={isDisabled ? `${eng.label}（已关闭）` : eng.label}
                 />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">测绘引擎 *</Label>
-                <select
-                  value={form.provider}
-                  onChange={(e) => setForm({ ...form, provider: e.target.value })}
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                >
-                  {ENGINE_META.map((eng) => {
-                    const isDisabled = providersLoaded && !enabledMap[eng.id]
-                    return (
-                      <option key={eng.id} value={eng.id} disabled={isDisabled}>
-                        {eng.label}
-                        {isDisabled ? '（已关闭）' : ''}
-                      </option>
-                    )
-                  })}
-                </select>
-              </div>
-            </div>
+              )
+            })}
+          </Select>
+        </div>
 
-            <div className="space-y-1">
-              <Label className="text-xs">测绘语法 *</Label>
-              <Input
-                required
-                className="font-mono text-xs"
-                placeholder='如：domain:"example.com"'
-                value={form.query}
-                onChange={(e) => setForm({ ...form, query: e.target.value })}
-              />
-            </div>
+        <TextInput
+          id="mon-query"
+          labelText="测绘语法 *"
+          required
+          className="font-mono"
+          placeholder='如：domain:"example.com"'
+          value={form.query}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, query: e.target.value })}
+        />
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="space-y-1">
-                <Label className="text-xs">巡检周期（分钟）</Label>
-                <select
-                  value={form.interval_minutes}
-                  onChange={(e) => setForm({ ...form, interval_minutes: Number(e.target.value) })}
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                >
-                  <option value={60}>每 1 小时</option>
-                  <option value={360}>每 6 小时</option>
-                  <option value={720}>每 12 小时</option>
-                  <option value={1440}>每天 1 次</option>
-                  <option value={10080}>每周 1 次</option>
-                </select>
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">单次巡检条数上限</Label>
-                <Input
-                  type="number"
-                  min={10}
-                  max={100}
-                  value={form.page_size}
-                  onChange={(e) => setForm({ ...form, page_size: Number(e.target.value) })}
-                />
-              </div>
-            </div>
-
-            {channels && channels.length > 0 && (
-              <div className="space-y-1">
-                <Label className="text-xs">复用通知渠道（可选）</Label>
-                <select
-                  value={form.channel_id}
-                  onChange={(e) => setForm({ ...form, channel_id: e.target.value })}
-                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
-                >
-                  <option value="">不使用复用渠道（下方自定义或留空）</option>
-                  {channels.filter((c) => c.enabled).map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} ({c.type})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {!form.channel_id && (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div className="space-y-1">
-                  <Label className="text-xs">通知类型</Label>
-                  <select
-                    value={form.webhook_type}
-                    onChange={(e) => setForm({ ...form, webhook_type: e.target.value })}
-                    className="flex h-9 w-full rounded-md border border-input bg-background px-2 text-xs"
-                  >
-                    <option value="feishu">飞书机器人</option>
-                    <option value="dingtalk">钉钉机器人</option>
-                    <option value="wecom">企业微信</option>
-                    <option value="generic">通用 Webhook</option>
-                  </select>
-                </div>
-                <div className="col-span-2 space-y-1">
-                  <Label className="text-xs">Webhook URL（可选）</Label>
-                  <Input
-                    placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..."
-                    value={form.webhook_url}
-                    onChange={(e) => setForm({ ...form, webhook_url: e.target.value })}
-                    className="font-mono text-xs"
-                  />
-                </div>
-              </div>
-            )}
-
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>取消</Button>
-              <Button type="submit" disabled={createMutation.isPending}>创建监控</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* Create Notification Channel Dialog */}
-      <Dialog open={channelOpen} onOpenChange={setChannelOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>添加通知渠道</DialogTitle>
-          </DialogHeader>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              createChannelMutation.mutate()
-            }}
-            className="space-y-3"
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Select
+            id="mon-interval"
+            labelText="巡检周期（分钟）"
+            value={form.interval_minutes}
+            onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
+              setForm({ ...form, interval_minutes: Number(e.target.value) })
+            }
           >
-            <div className="space-y-1">
-              <Label className="text-xs">渠道名称 *</Label>
-              <Input
-                required
-                placeholder="如：安全运营飞书群"
-                value={chForm.name}
-                onChange={(e) => setChForm({ ...chForm, name: e.target.value })}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">渠道类型</Label>
-              <select
-                value={chForm.type}
-                onChange={(e) => setChForm({ ...chForm, type: e.target.value })}
-                className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-xs"
-              >
-                <option value="feishu">飞书机器人</option>
-                <option value="dingtalk">钉钉机器人</option>
-                <option value="wecom">企业微信</option>
-                <option value="generic">通用 Webhook</option>
-              </select>
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">Webhook URL *</Label>
-              <Input
-                required
-                placeholder="https://..."
-                value={chForm.webhook_url}
-                onChange={(e) => setChForm({ ...chForm, webhook_url: e.target.value })}
-                className="font-mono text-xs"
-              />
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setChannelOpen(false)}>取消</Button>
-              <Button type="submit" disabled={createChannelMutation.isPending}>保存渠道</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+            <SelectItem value={60} text="每 1 小时" />
+            <SelectItem value={360} text="每 6 小时" />
+            <SelectItem value={720} text="每 12 小时" />
+            <SelectItem value={1440} text="每天 1 次" />
+            <SelectItem value={10080} text="每周 1 次" />
+          </Select>
+          <TextInput
+            id="mon-size"
+            labelText="单次巡检条数上限"
+            type="number"
+            min={10}
+            max={100}
+            value={form.page_size}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, page_size: Number(e.target.value) })}
+          />
+        </div>
 
-      {/* Asset Field Diff Detail Dialog */}
-      <Dialog open={Boolean(detailAlert)} onOpenChange={(o) => !o && setDetailAlert(null)}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>{detailAlert?.monitor_name} — 字段级变更明细</DialogTitle>
-          </DialogHeader>
-          <div className="max-h-96 space-y-2.5 overflow-y-auto pr-1 text-xs">
-            {(() => {
-              let records: AssetChangeRecord[] = []
-              if (detailAlert?.changes_json) {
-                try {
-                  records = JSON.parse(detailAlert.changes_json)
-                } catch {
-                  records = []
-                }
-              }
-              if (records.length === 0) {
-                return <div className="py-6 text-center text-muted-foreground">暂无字段变更详情</div>
-              }
-              return records.map((rec) => (
-                <div key={rec.asset_key} className="rounded-lg border p-3">
-                  <div className="font-mono font-semibold">
-                    {rec.ip}:{rec.port} {rec.domain ? `(${rec.domain})` : ''}
-                  </div>
-                  <div className="mt-2 space-y-1">
-                    {rec.changes.map((ch) => (
-                      <div key={ch.field} className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                        <Badge variant="outline">{ch.label}</Badge>
-                        <span className="line-through text-muted-foreground">{ch.before}</span>
-                        <span>→</span>
-                        <span className="font-medium text-foreground">{ch.after}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))
-            })()}
+        {channels && channels.length > 0 && (
+          <Select
+            id="mon-channel"
+            labelText="复用通知渠道（可选）"
+            value={form.channel_id}
+            onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setForm({ ...form, channel_id: e.target.value })}
+          >
+            <SelectItem value="" text="不使用复用渠道（下方自定义或留空）" />
+            {channels.filter((c) => c.enabled).map((c) => (
+              <SelectItem key={c.id} value={c.id} text={`${c.name} (${c.type})`} />
+            ))}
+          </Select>
+        )}
+
+        {!form.channel_id && (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <Select
+              id="mon-hook-type"
+              labelText="通知类型"
+              value={form.webhook_type}
+              onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setForm({ ...form, webhook_type: e.target.value })}
+            >
+              {CHANNEL_TYPES.map(([value, text]) => (
+                <SelectItem key={value} value={value} text={text} />
+              ))}
+            </Select>
+            <div className="sm:col-span-2">
+              <TextInput
+                id="mon-hook-url"
+                labelText="Webhook URL（可选）"
+                placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..."
+                value={form.webhook_url}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, webhook_url: e.target.value })}
+              />
+            </div>
           </div>
-        </DialogContent>
-      </Dialog>
+        )}
+      </FormModal>
+
+      <FormModal
+        open={channelOpen}
+        onClose={() => setChannelOpen(false)}
+        title="添加通知渠道"
+        onSubmit={() => createChannelMutation.mutate()}
+        submitText="保存渠道"
+        submitDisabled={createChannelMutation.isPending}
+      >
+        <TextInput
+          id="ch-name"
+          labelText="渠道名称 *"
+          required
+          placeholder="如：安全运营飞书群"
+          value={chForm.name}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setChForm({ ...chForm, name: e.target.value })}
+        />
+        <Select
+          id="ch-type"
+          labelText="渠道类型"
+          value={chForm.type}
+          onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setChForm({ ...chForm, type: e.target.value })}
+        >
+          {CHANNEL_TYPES.map(([value, text]) => (
+            <SelectItem key={value} value={value} text={text} />
+          ))}
+        </Select>
+        <TextInput
+          id="ch-url"
+          labelText="Webhook URL *"
+          required
+          placeholder="https://..."
+          value={chForm.webhook_url}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setChForm({ ...chForm, webhook_url: e.target.value })}
+        />
+      </FormModal>
+
+      <FormModal
+        open={Boolean(detailAlert)}
+        onClose={() => setDetailAlert(null)}
+        title={`${detailAlert?.monitor_name} — 字段级变更明细`}
+        cancelText="关闭"
+        size="md"
+      >
+        {changeRecords.length === 0 ? (
+          <div className="vl-empty">暂无字段变更详情</div>
+        ) : (
+          changeRecords.map((rec) => (
+            <div key={rec.asset_key} className="text-xs">
+              <div className="font-mono">
+                {rec.ip}:{rec.port} {rec.domain ? `(${rec.domain})` : ''}
+              </div>
+              {rec.changes.map((ch) => (
+                <div key={ch.field} className="flex flex-wrap items-center gap-2">
+                  <Tag type="outline" size="sm">{ch.label}</Tag>
+                  <span className="text-helper line-through">{ch.before}</span>
+                  <span>→</span>
+                  <span>{ch.after}</span>
+                </div>
+              ))}
+            </div>
+          ))
+        )}
+      </FormModal>
     </div>
   )
 }
