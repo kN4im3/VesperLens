@@ -39,7 +39,7 @@ VesperLens unifies **360 Quake (API v3)**, **ZoomEye (API v2)**, and **FOFA (API
 The web UI is in Chinese; menu names below are given in English with the on-screen label in parentheses where it helps.
 
 ### Workbench
-The landing page after sign-in: four headline numbers, the 7-day query trend (daily or cumulative) beside engine balances and their share of calls, then recent exports and the pending work (change alerts, assets awaiting review, engine errors).
+The landing page after sign-in: four headline numbers, the 7-day query trend (daily or cumulative) beside engine balances and each engine's share of queries, then recent exports and the pending work (change alerts, assets awaiting review, engine errors).
 
 ![Workbench](./docs/screenshots/dashboard.png)
 

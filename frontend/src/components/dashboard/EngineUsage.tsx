@@ -24,8 +24,9 @@ const FILLS: Record<string, string> = {
 }
 
 export function EngineUsage({ quotas, quotasFailed, refreshing, refresh, stats, statsFailed }: Props) {
-  // The share is of engine calls in the server's seven-day window; a query sent to several engines
-  // counts once for each, so it is its own denominator rather than the query count.
+  // The share is of queries in the server's seven-day window, cached and failed ones included, so it
+  // says nothing about upstream calls or credits. A query sent to several engines counts once for
+  // each, so the shares have their own denominator rather than the query count.
   const rows = [...(stats?.engine_breakdown ?? [])].filter((r) => r.value > 0).sort((a, b) => b.value - a.value)
   const shares = percentages(rows.map((r) => r.value))
   const items = rows.map((r, i) => {
@@ -65,7 +66,7 @@ export function EngineUsage({ quotas, quotasFailed, refreshing, refresh, stats, 
       )}
 
       <div className="vl-dash-share">
-        <h3 className="vl-dash-support">近 7 日调用占比</h3>
+        <h3 className="vl-dash-support">近 7 日查询占比</h3>
         {items.length ? (
           <>
             <div className="vl-dash-bar" aria-hidden="true">
@@ -86,7 +87,7 @@ export function EngineUsage({ quotas, quotasFailed, refreshing, refresh, stats, 
           </>
         ) : (
           <div className="vl-dash-support">
-            {stats ? '近 7 日暂无调用记录' : statsFailed ? '占比数据加载失败' : '加载中…'}
+            {stats ? '近 7 日暂无查询记录' : statsFailed ? '占比数据加载失败' : '加载中…'}
           </div>
         )}
       </div>
