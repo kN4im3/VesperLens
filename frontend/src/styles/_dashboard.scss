@@ -1,0 +1,501 @@
+// The workbench. Everything here is scoped to .vl-dash, so other pages look as they did.
+@use '@carbon/react/scss/breakpoint' as *;
+
+@layer components {
+  // Tokens: Carbon's own values, except on the light theme below. The chart reads them as CSS
+  // variables, so switching theme repaints it at once.
+  .vl-dash {
+    --vl-dash-surface: var(--cds-layer-01);
+    --vl-dash-support: var(--cds-text-secondary);
+    --vl-dash-action: var(--cds-link-primary);
+    --vl-dash-live: #4589ff;
+    --vl-dash-cached: #009d9a;
+    --vl-dash-third: #a56eff;
+    --vl-dash-other: #8d8d8d;
+    --vl-dash-line: var(--cds-border-subtle-01);
+    --vl-dash-support-size: 0.8125rem;
+
+    container: dash / inline-size;
+    gap: 1rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .vl-content > .vl-page.vl-dash {
+    max-width: none;
+  }
+
+  // Light theme: near-black text on white surfaces, so it stays readable on small displays.
+  html.cds--white .vl-content:has(> .vl-dash) {
+    background: #f4f4f4;
+  }
+
+  html.cds--white .vl-dash {
+    --cds-text-primary: #0d0d0d;
+    --cds-text-secondary: #161616;
+    --cds-text-helper: #262626;
+    --cds-link-primary: #0043ce;
+    --cds-layer-01: #ffffff;
+    --cds-layer: #ffffff;
+    --cds-border-subtle-00: #e0e0e0;
+    --cds-border-subtle-01: #e0e0e0;
+    --cds-border-subtle: #e0e0e0;
+    --vl-dash-support: #262626;
+    --vl-dash-live: #0f62fe;
+    --vl-dash-cached: #007d79;
+    --vl-dash-third: #8a3ffc;
+    --vl-dash-other: #6f6f6f;
+
+    color: #0d0d0d;
+  }
+
+  @media (max-width: 41.98rem) {
+    .vl-dash {
+      --vl-dash-support-size: 0.75rem;
+    }
+  }
+
+  // ---- header and summary -------------------------------------------------
+  .vl-dash-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+  }
+
+  .vl-dash-h1 {
+    margin: 0;
+    font-size: 1.75rem;
+    font-weight: 400;
+    line-height: 2.25rem;
+  }
+
+  .vl-dash-support {
+    margin: 0;
+    color: var(--vl-dash-support);
+    font-size: var(--vl-dash-support-size);
+    font-weight: 400;
+    line-height: 1.4;
+    letter-spacing: 0;
+  }
+
+  .vl-dash-summary {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin: 0;
+    background: var(--vl-dash-surface);
+  }
+
+  .vl-dash-stat {
+    container-type: inline-size;
+    min-width: 0;
+    padding: 1rem;
+
+    & + & {
+      border-inline-start: 1px solid var(--vl-dash-line);
+    }
+
+    dt {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      color: var(--cds-text-secondary);
+      font-size: 0.875rem;
+
+      svg {
+        flex-shrink: 0;
+        fill: var(--vl-dash-support);
+      }
+    }
+
+    dd {
+      margin: 0;
+    }
+  }
+
+  .vl-dash-stat-value {
+    --size: 2.375rem;
+
+    padding-block: 0.25rem;
+    // 0.62em is about one tabular digit of Plex Sans
+    font-size: min(var(--size), calc(100cqi / (var(--chars, 1) * 0.62)));
+    font-weight: 400;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  @container dash (max-width: 42rem) {
+    .vl-dash-stat {
+      padding: 0.75rem;
+    }
+
+    .vl-dash-stat-value {
+      --size: 2rem;
+    }
+  }
+
+  @container dash (max-width: 33rem) {
+    .vl-dash-summary {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .vl-dash-stat:nth-child(3) {
+      border-inline-start: 0;
+    }
+
+    .vl-dash-stat:nth-child(n + 3) {
+      border-block-start: 1px solid var(--vl-dash-line);
+    }
+
+    .vl-dash-stat-value {
+      --size: 1.75rem;
+    }
+  }
+
+  // ---- panels ---------------------------------------------------------------
+  // About 65 / 35; both panels of a row stretch to the taller one.
+  .vl-dash-split {
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: minmax(0, 13fr) minmax(0, 7fr);
+  }
+
+  @container dash (max-width: 42rem) {
+    .vl-dash-split {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .vl-dash-panel {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    background: var(--vl-dash-surface);
+  }
+
+  .vl-dash-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 0.75rem;
+    min-height: 3.5rem;
+    padding: 0.75rem 1rem;
+    border-block-end: 1px solid var(--vl-dash-line);
+
+    .cds--link {
+      font-size: 0.875rem;
+    }
+  }
+
+  .vl-dash-switch {
+    width: 9rem;
+    max-width: 100%;
+  }
+
+  .vl-dash-switch--wide {
+    width: 13rem;
+  }
+
+  .vl-dash-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    margin-block-start: auto;
+    padding: 0.75rem 1rem;
+    border-block-start: 1px solid var(--vl-dash-line);
+  }
+
+  .vl-dash-empty {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 8rem;
+    padding: 1.5rem 1rem;
+    color: var(--vl-dash-support);
+    text-align: center;
+  }
+
+  .vl-dash-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.25rem 1rem;
+    border-inline-start: 3px solid var(--cds-support-error);
+    border-block-end: 1px solid var(--vl-dash-line);
+  }
+
+  .vl-dash-notice--page {
+    background: var(--vl-dash-surface);
+  }
+
+  .vl-dash-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    > li {
+      border-block-end: 1px solid var(--vl-dash-line);
+    }
+
+    > li:last-child {
+      border-block-end: 0;
+    }
+  }
+
+  .vl-dash-title {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .vl-dash-todo {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    padding: 0.75rem 1rem;
+  }
+
+  // ---- exports --------------------------------------------------------------
+  .vl-dash-export {
+    display: flex;
+    align-items: center;
+    padding-inline-end: 0.5rem;
+  }
+
+  .vl-dash-disclosure {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 0;
+    padding: 0.5rem 0.5rem 0.5rem 1rem;
+    border: 0;
+    background: none;
+    color: var(--cds-text-primary);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+
+    > svg {
+      flex-shrink: 0;
+      fill: var(--cds-text-primary);
+    }
+
+    &:hover {
+      background: var(--cds-layer-hover-01);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--cds-focus);
+      outline-offset: -2px;
+    }
+  }
+
+  .vl-dash-meta {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 1rem;
+  }
+
+  .vl-dash-detail {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.25rem 1rem;
+    margin: 0;
+    padding: 0 1rem 0.75rem 2.75rem;
+
+    &[hidden] {
+      display: none;
+    }
+
+    dt {
+      color: var(--vl-dash-support);
+      font-size: var(--vl-dash-support-size);
+    }
+
+    dd {
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  // ---- chart ----------------------------------------------------------------
+  .vl-dash-trend {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-width: 0;
+    padding: 1rem;
+  }
+
+  .vl-dash-readout {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.25rem 1rem;
+    min-height: 1.25rem;
+  }
+
+  .vl-dash-legend {
+    display: flex;
+    gap: 0.75rem;
+    color: var(--vl-dash-support);
+    font-size: var(--vl-dash-support-size);
+
+    > span {
+      display: flex;
+      align-items: center;
+      gap: 0.25rem;
+    }
+  }
+
+  .vl-dash-swatch {
+    display: inline-block;
+    flex-shrink: 0;
+    width: 0.625rem;
+    height: 0.625rem;
+  }
+
+  // One class per series, for both SVG marks and HTML swatches.
+  .vl-dash-fill-live {
+    background: var(--vl-dash-live);
+    fill: var(--vl-dash-live);
+  }
+
+  .vl-dash-fill-cached {
+    background: var(--vl-dash-cached);
+    fill: var(--vl-dash-cached);
+  }
+
+  .vl-dash-fill-third {
+    background: var(--vl-dash-third);
+    fill: var(--vl-dash-third);
+  }
+
+  .vl-dash-fill-other {
+    background: var(--vl-dash-other);
+    fill: var(--vl-dash-other);
+  }
+
+  .vl-dash-plot {
+    position: relative;
+    flex: 1;
+    min-height: 12rem;
+
+    // out of flow, so the drawing follows the box and never sizes it
+    svg {
+      position: absolute;
+      inset: 0;
+    }
+  }
+
+  .vl-dash-grid {
+    stroke: var(--vl-dash-line);
+  }
+
+  .vl-dash-picked {
+    fill: var(--cds-layer-hover-01);
+  }
+
+  .vl-dash-tick {
+    fill: var(--vl-dash-support);
+    font-size: var(--vl-dash-support-size);
+  }
+
+  .vl-dash-tick--picked {
+    fill: var(--vl-dash-action);
+    font-weight: 600;
+  }
+
+  .vl-dash-line {
+    fill: none;
+    stroke: var(--vl-dash-live);
+    stroke-width: 2;
+  }
+
+  .vl-dash-point {
+    fill: var(--vl-dash-live);
+    stroke: var(--vl-dash-surface);
+    stroke-width: 2;
+  }
+
+  .vl-dash-hits {
+    position: absolute;
+    inset-block: 0;
+    display: flex;
+
+    button {
+      flex: 1;
+      min-width: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      cursor: pointer;
+
+      &:focus-visible {
+        outline: 2px solid var(--cds-focus);
+        outline-offset: -2px;
+      }
+    }
+  }
+
+  // ---- engines --------------------------------------------------------------
+  .vl-dash-balance {
+    font-weight: 600;
+  }
+
+  .vl-dash-share {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 1rem;
+
+    h3 {
+      margin: 0;
+    }
+  }
+
+  .vl-dash-bar {
+    display: flex;
+    gap: 2px;
+    height: 0.75rem;
+
+    > span {
+      flex-basis: 0;
+      min-width: 2px;
+    }
+  }
+
+  .vl-dash-shares {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    li {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+  }
+
+  .vl-dash-share-pct {
+    min-width: 3rem;
+    text-align: end;
+  }
+}
