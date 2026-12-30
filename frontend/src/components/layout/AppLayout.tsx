@@ -51,7 +51,7 @@ const SEEN_ALERT_KEY = 'vesperlens_seen_alert'
 export function AppLayout() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { user, logout, theme, toggleTheme } = useAuthStore()
+  const { user, signOut, theme, toggleTheme } = useAuthStore()
   const { aiOpen, openAi, closeAi } = useUiStore()
 
   const [menuOpen, setMenuOpen] = useState(false)
@@ -121,7 +121,7 @@ export function AppLayout() {
 
   const handleLogout = () => {
     setPanel(null)
-    logout()
+    signOut()
     toast.success('已退出登录')
     navigate('/login')
   }

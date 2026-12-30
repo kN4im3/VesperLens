@@ -1,6 +1,6 @@
 import { LogoMark, Wordmark } from '@/components/common/Logo'
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate, type Location } from 'react-router-dom'
 import { Button, PasswordInput, TextInput, Tile } from '@carbon/react'
 import { ArrowRight, Asleep, Light } from '@carbon/icons-react'
 import { toast } from '@/lib/toast'
@@ -9,6 +9,8 @@ import { useAuthStore } from '@/store/authStore'
 
 export function LoginPage() {
   const navigate = useNavigate()
+  // Set when a protected page sent the visitor here, e.g. after the session expired.
+  const from = (useLocation().state as { from?: Location } | null)?.from
   const setAuth = useAuthStore((s) => s.setAuth)
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -22,7 +24,7 @@ export function LoginPage() {
       const res = await api.login(username, password)
       setAuth(res.token, res.user)
       toast.success('登录成功')
-      navigate('/', { replace: true })
+      navigate(from ? `${from.pathname}${from.search}${from.hash}` : '/dashboard', { replace: true })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '登录失败')
     } finally {

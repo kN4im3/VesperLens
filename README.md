@@ -39,7 +39,7 @@ VesperLens unifies **360 Quake (API v3)**, **ZoomEye (API v2)**, and **FOFA (API
 The web UI is in Chinese; menu names below are given in English with the on-screen label in parentheses where it helps.
 
 ### Workbench
-Start a query straight away; below it is what needs attention (change alerts, assets awaiting review, exports ready to download), with live engine quotas and the 7-day query trend alongside.
+The landing page after sign-in: what needs attention (change alerts, assets awaiting review, exports ready to download), with live engine quotas and the 7-day query trend alongside.
 
 ![Workbench](./docs/screenshots/dashboard.png)
 

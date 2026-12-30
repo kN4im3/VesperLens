@@ -16,7 +16,11 @@ interface AuthState {
    * Returns whether the new token was installed.
    */
   replaceSession: (expectedToken: string | null, token: string) => boolean
+  /** The session ended on its own (expired or refused): signing in again returns to the same page. */
   logout: () => void
+  /** The user chose to leave: the next sign-in starts at the workbench. */
+  signOut: () => void
+  signedOut: boolean
   setThemeMode: (mode: ThemeMode) => void
   toggleTheme: () => void
 }
@@ -65,6 +69,7 @@ const initialResolved = applyThemeMode(initialThemeMode)
 export const useAuthStore = create<AuthState>((set, get) => ({
   token: readWithLegacy(TOKEN_KEY, LEGACY_TOKEN_KEY),
   user: loadInitialUser(),
+  signedOut: false,
   themeMode: initialThemeMode,
   theme: initialResolved,
 
@@ -73,7 +78,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     localStorage.setItem(USER_KEY, JSON.stringify(user))
     localStorage.removeItem(LEGACY_TOKEN_KEY)
     localStorage.removeItem(LEGACY_USER_KEY)
-    set({ token, user })
+    set({ token, user, signedOut: false })
   },
 
   setUser: (user) => {
@@ -100,6 +105,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     localStorage.removeItem(LEGACY_TOKEN_KEY)
     localStorage.removeItem(LEGACY_USER_KEY)
     set({ token: null, user: null })
+  },
+
+  signOut: () => {
+    set({ signedOut: true })
+    get().logout()
   },
 
   setThemeMode: (mode) => set({ themeMode: mode, theme: saveThemeMode(mode) }),

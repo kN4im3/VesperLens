@@ -8,15 +8,13 @@ import {
   Button,
   ContentSwitcher,
   ProgressBar,
-  Search,
   Switch,
   Tag,
 } from '@carbon/react'
-import { Download, Renew, Search as SearchIcon } from '@carbon/icons-react'
+import { Download, Renew } from '@carbon/icons-react'
 import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
 import { formatDateTime, formatRelativeTime } from '@/lib/utils'
-import { describeQuery, hasStructuredValues, parseUnifiedSearchInput } from '@/lib/queryParser'
 import { useAuthStore } from '@/store/authStore'
 import type { QuotaInfo } from '@/types'
 
@@ -42,7 +40,6 @@ export function DashboardPage() {
   const navigate = useNavigate()
   const user = useAuthStore((s) => s.user)
   const canWrite = user?.role === 'admin' || user?.role === 'analyst'
-  const [text, setText] = useState('')
   const [filter, setFilter] = useState<Kind>('all')
 
   const { data: stats } = useQuery({
@@ -51,7 +48,6 @@ export function DashboardPage() {
     refetchInterval: 30_000,
   })
   const quotas = useQuery({ queryKey: ['provider-quotas'], queryFn: api.getQuotas })
-  const { data: history } = useQuery({ queryKey: ['query-history'], queryFn: () => api.listHistory(80) })
   const { data: alerts } = useQuery({ queryKey: ['monitor-alerts'], queryFn: api.listMonitorAlerts })
   const { data: exportTasks } = useQuery({ queryKey: ['export-tasks'], queryFn: api.listExportTasks })
   const { data: projects } = useQuery({ queryKey: ['projects'], queryFn: api.listProjects })
@@ -113,62 +109,13 @@ export function DashboardPage() {
   }
   const shown = todos.filter((t) => filter === 'all' || t.kind === filter)
 
-  const run = () => {
-    const structured = parseUnifiedSearchInput(text)
-    if (!hasStructuredValues(structured)) {
-      toast.error('请输入检索条件（如域名、IP、标题关键词）')
-      return
-    }
-    navigate('/', { state: { query: JSON.stringify(structured), provider: '' } })
-  }
-
-  const recent = history?.filter((h) => h.username === user?.username).slice(0, 3) ?? []
   const trend = stats?.query_trend ?? []
   const maxTrend = Math.max(...trend.map((d) => d.total), 1)
   const summary = stats?.summary
 
   return (
     <div className="vl-page">
-      <form
-        className="flex flex-col gap-2"
-        onSubmit={(e) => {
-          e.preventDefault()
-          run()
-        }}
-      >
-        <h1 className="vl-title">今天要查什么？</h1>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <div className="min-w-0 flex-1">
-            <Search
-              id="home-search"
-              size="lg"
-              labelText="检索条件"
-              closeButtonLabelText="清空输入"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder="域名、IP/网段、标题关键词，或组合条件"
-            />
-          </div>
-          <Button type="submit" size="lg" renderIcon={SearchIcon}>
-            开始查询
-          </Button>
-        </div>
-        {recent.length > 0 && (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-            <span className="text-secondary">继续上次</span>
-            {recent.map((h) => (
-              <button
-                key={h.id}
-                type="button"
-                className="vl-text-button max-w-xs truncate !text-xs"
-                onClick={() => navigate('/', { state: { query: h.query, provider: h.providers } })}
-              >
-                {describeQuery(h.query)}
-              </button>
-            ))}
-          </div>
-        )}
-      </form>
+      <h1 className="sr-only">工作台</h1>
 
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="flex min-w-0 flex-col gap-4 lg:col-span-2">
