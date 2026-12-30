@@ -188,10 +188,13 @@ export function APITokensPage() {
         </Button>
       </PageHeader>
 
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="vl-card-grid">
         <section className="vl-panel">
           <div className="vl-panel-header">
-            <h2 className="vl-heading">使用须知</h2>
+            <div>
+              <h2 className="vl-heading">使用须知</h2>
+              <p className="m-0 mt-1 text-xs text-secondary">令牌能做什么、什么时候失效，以及用 curl 调用的示例。</p>
+            </div>
           </div>
           <div className="vl-panel-body flex flex-col gap-3 text-xs text-secondary">
             <p className="m-0">

@@ -272,7 +272,7 @@ export function TargetsPage() {
               setSearchQ(e.target.value)
               setPage(1)
             }}
-            placeholder="名称、信用代码、法人、标签"
+            placeholder="搜索企业"
           />
           <ul className="vl-pick-list">
             {enterprises.map((e) => (

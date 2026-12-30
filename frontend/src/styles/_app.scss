@@ -11,7 +11,10 @@
     color-scheme: dark;
   }
 
+  // One body size everywhere; anything not styled otherwise used to fall back to the browser's 16px.
   body {
+    @include type.type-style('body-01');
+
     margin: 0;
     background: var(--cds-background);
     color: var(--cds-text-primary);
@@ -35,6 +38,22 @@
     }
   }
 
+  // Very wide screens: stop stretching pages past Carbon's largest grid width.
+  .vl-content > .vl-page,
+  .vl-content > .vl-split {
+    width: 100%;
+    max-width: 99rem;
+    margin-inline: auto;
+  }
+
+  // Settings are forms; they read badly when stretched across a wide screen.
+  .vl-settings-nav + .vl-split-main {
+    max-width: 72rem;
+  }
+
+  // Sizes used across pages: controls are 32px inside panel headers and table rows, 40px in page
+  // headers and forms, 48px for the main search bar. Blocks sit 24px apart, cards 16px apart.
+
   // `display` on a class would otherwise beat the hidden attribute.
   .vl-page[hidden],
   .vl-ai[hidden] {
@@ -49,16 +68,25 @@
     min-width: 0;
   }
 
+  // The title sits in the same place on every page, level with the 40px actions.
   .vl-page-header {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-end;
+    align-items: flex-start;
     justify-content: space-between;
     gap: 1rem;
   }
 
   .vl-title {
     @include type.type-style('productive-heading-04');
+
+    margin: 0;
+    padding-block: 0.125rem;
+  }
+
+  // The thing selected on a page (a company, a project): one step below the page title.
+  .vl-subtitle {
+    @include type.type-style('productive-heading-03');
 
     margin: 0;
   }
@@ -96,12 +124,30 @@
     align-items: center;
     justify-content: space-between;
     gap: 0.75rem;
-    padding: 1rem;
+    min-height: 3.5rem;
+    padding: 0.75rem 1rem;
     border-block-end: 1px solid var(--cds-border-subtle-01);
   }
 
   .vl-panel-body {
     padding: 1rem;
+  }
+
+  // Cards side by side (header + body) share both rows, so their dividers and bottoms line up.
+  .vl-card-grid {
+    display: grid;
+    gap: 1rem;
+
+    @include breakpoint(lg) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    > .vl-panel {
+      display: grid;
+      grid-row: span 2;
+      grid-template-rows: subgrid;
+      row-gap: 0;
+    }
   }
 
   // Carbon fields default to the layer-01 field colour; inside a panel they need to step up a layer.
@@ -127,7 +173,7 @@
   }
 
   .vl-stat-value {
-    @include type.type-style('productive-heading-05');
+    @include type.type-style('productive-heading-04');
 
     margin-block-start: 0.5rem;
     font-variant-numeric: tabular-nums;
@@ -324,7 +370,7 @@
 // A plain row in a list inside a panel.
 @layer components {
   .vl-row {
-    padding-block: 0.5rem;
+    padding-block: 0.75rem;
     border-block-end: 1px solid var(--cds-border-subtle-01);
   }
 
@@ -693,5 +739,20 @@
     @include breakpoint(lg) {
       max-height: none;
     }
+  }
+}
+
+// Ghost buttons carry 1rem of padding; pull a row of them out so its text lines up with the page edge.
+@layer components {
+  .vl-flush-start {
+    margin-inline-start: -1rem;
+  }
+
+  .vl-flush-end {
+    margin-inline-end: -1rem;
+  }
+
+  .vl-toggled {
+    background: var(--cds-layer-selected-01);
   }
 }

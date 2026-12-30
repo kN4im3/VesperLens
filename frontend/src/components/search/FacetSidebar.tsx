@@ -39,7 +39,7 @@ export function FacetSidebar({ facets, className, onSelectFacet }: FacetSidebarP
                 title={`点击追加筛选: ${bucket.key}`}
               >
                 <span className="flex items-center justify-between gap-2">
-                  <span className="truncate font-mono">{bucket.key}</span>
+                  <span className="truncate">{bucket.key}</span>
                   <span className="shrink-0 tabular-nums text-secondary">{bucket.count.toLocaleString()}</span>
                 </span>
                 <span

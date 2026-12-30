@@ -102,7 +102,7 @@ export function ToolboxContent({ onRun }: { onRun: (query: string, provider: str
                 labelText="目标地址"
                 value={targetURL}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => setTargetURL(e.target.value)}
-                placeholder="如 https://example.com 或 https://example.com/static/logo.ico"
+                placeholder="网站或图标文件地址"
               />
             </div>
             <Button size="md" onClick={() => urlMutation.mutate()} disabled={urlMutation.isPending || !targetURL.trim()}>

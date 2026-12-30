@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/common/PageHeader'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Button, ContentSwitcher, Switch, Tab, TabList, TabPanel, TabPanels, Tabs } from '@carbon/react'
@@ -100,13 +101,11 @@ export function SearchPage() {
 
   return (
     <div className="vl-page" hidden={location.pathname !== '/'}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="vl-title">测绘</h1>
-        <div className="flex flex-wrap items-center gap-2">
+      <PageHeader title="测绘">
           {canWrite && (
             <div className="w-40">
               <ContentSwitcher
-                size="sm"
+                size="md"
                 selectedIndex={active.mode === 'single' ? 0 : 1}
                 onChange={({ name }: { name?: string | number }) => patchTab(active.id, { mode: name as Mode })}
               >
@@ -115,14 +114,13 @@ export function SearchPage() {
               </ContentSwitcher>
             </div>
           )}
-          <Button kind="ghost" size="sm" renderIcon={RecentlyViewed} onClick={() => setHistoryOpen(true)}>
+          <Button kind="ghost" size="md" renderIcon={RecentlyViewed} onClick={() => setHistoryOpen(true)}>
             历史与收藏
           </Button>
-          <Button kind="ghost" size="sm" renderIcon={ToolKit} onClick={() => setToolsOpen(true)}>
+          <Button kind="ghost" size="md" renderIcon={ToolKit} onClick={() => setToolsOpen(true)}>
             工具
           </Button>
-        </div>
-      </div>
+      </PageHeader>
 
       <Tabs
         selectedIndex={activeIndex}
@@ -131,7 +129,7 @@ export function SearchPage() {
         onTabCloseRequest={closeTab}
       >
         <div className="vl-query-tabs">
-          <TabList aria-label="查询标签" contained>
+          <TabList aria-label="查询标签">
             {tabs.map((t) => (
               <Tab key={t.id} title={t.title}>
                 {t.title}

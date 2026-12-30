@@ -90,7 +90,7 @@ export function UsersPage() {
 
   return (
     <div className="vl-page">
-      <PageHeader title="用户与权限">
+      <PageHeader title="用户与权限" description="管理平台账号、角色和每日实时查询限额。">
         <Button size="md" renderIcon={Add} onClick={() => setCreateOpen(true)}>
           新增账号
         </Button>

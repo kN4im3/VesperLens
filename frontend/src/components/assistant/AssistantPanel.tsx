@@ -291,6 +291,8 @@ export function AssistantPanel() {
 
   // Auto-scroll to latest message
   useEffect(() => {
+    // With no messages yet the welcome text should stay at its top, not be scrolled past.
+    if (messages.length === 0) return
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
   }, [messages.length, aiOpen, historyOpen])
 
@@ -553,7 +555,7 @@ export function AssistantPanel() {
           {messages.length === 0 && !chatMutation.isPending ? (
             <div className="my-auto flex flex-col items-center gap-6 py-6">
               <div className="text-center">
-                <h2 className="vl-title">VesperLens AI 助手</h2>
+                <h2 className="vl-subtitle">VesperLens AI 助手</h2>
                 <p className="vl-description">
                   {mode === 'agent'
                     ? '当前为「直接帮我查」模式：自动调用资产测绘（缓存优先、单次上限 20 条）、企业情报、ICP 备案与平台积分工具。'
@@ -601,9 +603,9 @@ export function AssistantPanel() {
                             <ul className="vl-preview">
                               {msg.assets_preview.map((a, idx) => (
                                 <li key={a.id || `${a.ip}:${a.port}-${idx}`}>
-                                  <button type="button" className="vl-navitem" onClick={() => setDetailAsset(a)}>
-                                    <span className="min-w-0">
-                                      <span className="block truncate font-mono">
+                                  <button type="button" className="vl-navitem flex-wrap" onClick={() => setDetailAsset(a)}>
+                                    <span className="min-w-44 flex-1">
+                                      <span className="block break-all font-mono">
                                         {a.ip}:{a.port}
                                       </span>
                                       <span className="block truncate text-xs text-secondary">
@@ -655,32 +657,29 @@ export function AssistantPanel() {
 
         {/* Composer */}
         <div className="vl-composer">
-          <div className="flex items-end gap-2">
-            <div className="min-w-0 flex-1">
-              <TextArea
-                id="ai-input"
-                labelText="输入消息"
-                autoComplete="off"
-                hideLabel
-                rows={2}
-                maxLength={8000}
-                value={input}
-                onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setInput(e.target.value)}
-                onKeyDown={(e: React.KeyboardEvent) => {
-                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                    e.preventDefault()
-                    handleSend()
-                  }
-                }}
-                placeholder={
-                  mode === 'agent'
-                    ? '输入测绘需求，例如：查上海 443 端口的 Nginx 服务...（Enter 发送，Shift+Enter 换行）'
-                    : '描述你想生成的测绘条件...（仅生成语法，0 积分）'
-                }
-              />
-            </div>
+          <TextArea
+            id="ai-input"
+            labelText="输入消息"
+            autoComplete="off"
+            hideLabel
+            rows={3}
+            maxLength={8000}
+            value={input}
+            onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setInput(e.target.value)}
+            onKeyDown={(e: React.KeyboardEvent) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                handleSend()
+              }
+            }}
+            placeholder={mode === 'agent' ? '例如：查上海 443 端口的 Nginx 服务' : '描述你想生成的测绘条件'}
+          />
+          <div className="mt-2 flex items-center justify-between gap-2">
+            <span className="text-xs text-helper">
+              Enter 发送，Shift+Enter 换行 · <span className="font-mono">{input.length}/8000</span>
+            </span>
             <Button
-              size="lg"
+              size="md"
               renderIcon={Send}
               disabled={!input.trim() || chatMutation.isPending || enabledLLMs.length === 0}
               onClick={() => handleSend()}
@@ -688,14 +687,11 @@ export function AssistantPanel() {
               发送
             </Button>
           </div>
-          <div className="mt-2 flex items-center justify-between gap-2 text-xs text-helper">
-            <span>
-              {mode === 'agent'
-                ? '缓存优先策略已启用，查询结果上限 20 条/次，遵循当前账号 RBAC 与日限额。'
-                : '仅生成语法模式不会调用测绘引擎实时接口（0 积分）。'}
-            </span>
-            <span className="font-mono">{input.length}/8000</span>
-          </div>
+          <p className="m-0 mt-2 text-xs text-helper">
+            {mode === 'agent'
+              ? '缓存优先策略已启用，查询结果上限 20 条/次，遵循当前账号 RBAC 与日限额。'
+              : '仅生成语法模式不会调用测绘引擎实时接口（0 积分）。'}
+          </p>
         </div>
         </>
       )}
