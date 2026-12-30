@@ -756,3 +756,79 @@
     background: var(--cds-layer-selected-01);
   }
 }
+
+// Carbon starts button text at the left and reserves room on the right for an icon. Here labels are
+// centred, with the icon (if any) right after the text.
+@layer components {
+  .cds--btn:not(.cds--btn--icon-only) {
+    justify-content: center;
+    column-gap: 0.5rem;
+    padding-inline: calc(1rem - 1px);
+    text-align: center;
+  }
+
+  .cds--btn:not(.cds--btn--icon-only) > .cds--btn__icon {
+    position: static;
+    flex-shrink: 0;
+    align-self: center;
+    margin: 0;
+  }
+
+  // Dialog buttons are 64px tall and put their label at the top; centre that too.
+  .cds--modal-footer .cds--btn:not(.cds--btn--icon-only) {
+    align-items: center;
+    padding-block: 0;
+  }
+
+  .cds--content-switcher-btn,
+  .cds--tabs__nav-link {
+    justify-content: center;
+    text-align: center;
+  }
+}
+
+// The brand sits as far from the left edge as from the divider, in line with the page content.
+@layer components {
+  a.cds--header__name {
+    padding-inline: 0.5rem;
+
+    @include breakpoint(md) {
+      padding-inline: 2rem;
+    }
+  }
+
+  .vl-brand {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    white-space: nowrap;
+  }
+
+  .vl-brand .vl-logo {
+    flex-shrink: 0;
+    color: var(--cds-interactive);
+  }
+}
+
+// Phones: five header actions and the brand have to share one row.
+@layer components {
+  @media (max-width: 41.98rem) {
+    .cds--header__global .cds--header__action {
+      justify-content: center;
+      inline-size: 2.5rem;
+      min-inline-size: 2.5rem;
+      padding-inline: 0;
+    }
+  }
+
+  // Too narrow for the name as well: the mark stands alone (the name stays readable to screen readers).
+  @media (max-width: 23.4rem) {
+    .vl-brand-text {
+      position: absolute;
+      overflow: hidden;
+      clip-path: inset(50%);
+      width: 1px;
+      height: 1px;
+    }
+  }
+}
