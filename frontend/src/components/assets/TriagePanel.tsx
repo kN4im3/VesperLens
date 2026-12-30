@@ -22,7 +22,6 @@ export function TriagePanel({
   onExit: () => void
 }) {
   const qc = useQueryClient()
-  const [total] = useState(assets.length)
   const [done, setDone] = useState<number[]>([])
   const [skipped, setSkipped] = useState<number[]>([])
   const [note, setNote] = useState<{ id: number; text: string } | null>(null)
@@ -43,6 +42,8 @@ export function TriagePanel({
   })
 
   const handled = done.length + skipped.length
+  // Not fixed at the start: with more pending assets than one reply holds, more arrive as these are decided.
+  const total = handled + queue.length
 
   return (
     <div className="vl-page">

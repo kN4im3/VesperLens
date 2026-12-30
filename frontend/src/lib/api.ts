@@ -238,6 +238,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  retryExportTask: (id: number) => request<ExportTask>(`/export-tasks/${id}/retry`, { method: 'POST' }),
   downloadExportTask: (id: number, fallbackName: string) =>
     downloadFile(`/export-tasks/${id}/download`, fallbackName),
 

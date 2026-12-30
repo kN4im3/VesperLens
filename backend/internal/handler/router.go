@@ -115,6 +115,7 @@ func NewRouter(ctx context.Context, cfg *config.Config, db *gorm.DB) *gin.Engine
 		// Async Multi-page Export Tasks (XLSX / CSV / JSON)
 		authed.GET("/export-tasks", searchH.ListExportTasks)
 		authed.POST("/export-tasks", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), searchH.CreateExportTask)
+		authed.POST("/export-tasks/:id/retry", middleware.RequireRoles(model.RoleAdmin, model.RoleAnalyst), searchH.RetryExportTask)
 		authed.GET("/export-tasks/:id/download", searchH.DownloadExportTask)
 
 		// Projects & Asset Workspace

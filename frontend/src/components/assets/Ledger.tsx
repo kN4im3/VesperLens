@@ -83,7 +83,13 @@ export function Ledger() {
   const countOf = (status: string) =>
     status === 'all' ? everything?.length ?? 0 : everything?.filter((a) => a.status === status).length ?? 0
   const statusTabs = [{ value: 'all', label: '全部' }, ...STATUS_OPTIONS]
-  const pendingCount = countOf('pending')
+  // Asked for by status so the server filters before its row limit: old unreviewed assets stay reachable.
+  const { data: pendingAssets } = useQuery({
+    queryKey: ['project-assets', selectedId, 'pending', ''],
+    queryFn: () => api.listProjectAssets(selectedId!, 'pending', ''),
+    enabled: Boolean(selectedId),
+  })
+  const pendingCount = pendingAssets?.length ?? 0
 
   const createProj = useMutation({
     mutationFn: () => api.createProject({ name: projName, description: projDesc }),
@@ -205,11 +211,11 @@ export function Ledger() {
           <div className="vl-panel vl-empty">{canEdit ? '新建一个项目，或在左侧选择项目查看台账' : '暂无可查看的项目'}</div>
         ) : triage ? (
           // Wait for the assets, so the panel starts with the whole queue.
-          everything ? (
+          pendingAssets ? (
           <TriagePanel
             key={currentProject.id}
             project={currentProject}
-            assets={everything?.filter((a) => a.status === 'pending') ?? []}
+            assets={pendingAssets}
             onExit={() => setTriage(false)}
           />
           ) : (
@@ -257,7 +263,8 @@ export function Ledger() {
                   </MenuButton>
                   {!currentProject.archived && pendingCount > 0 && (
                     <Button size="md" renderIcon={TaskView} onClick={() => setTriage(true)}>
-                      逐条核查 {pendingCount} 个
+                      逐条核查 {pendingCount}
+                      {pendingCount >= 500 ? '+' : ''} 个
                     </Button>
                   )}
                 </div>

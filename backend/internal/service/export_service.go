@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -163,7 +164,13 @@ func (s *ExportTaskService) CreateTask(user *model.User, in CreateExportTaskInpu
 		return nil, err
 	}
 
+	request, err := json.Marshal(in)
+	if err != nil {
+		return nil, err
+	}
+
 	task := &model.ExportTask{
+		RequestJSON:   string(request),
 		UserID:        user.ID,
 		Username:      user.Username,
 		Provider:      strings.Join(spec.Providers, ","),
@@ -383,7 +390,30 @@ func (s *ExportTaskService) ListTasks(user *model.User, limit int) ([]model.Expo
 		tx = tx.Where("user_id = ?", user.ID)
 	}
 	var list []model.ExportTask
-	return list, tx.Find(&list).Error
+	err := tx.Find(&list).Error
+	for i := range list {
+		list[i].Retryable = list[i].RequestJSON != ""
+	}
+	return list, err
+}
+
+// RetryTask submits a failed task's original request again, as a new task owned by the caller.
+func (s *ExportTaskService) RetryTask(user *model.User, id uint) (*model.ExportTask, error) {
+	var task model.ExportTask
+	if err := s.db.First(&task, id).Error; err != nil {
+		return nil, errors.New("导出任务不存在")
+	}
+	if user.Role != model.RoleAdmin && task.UserID != user.ID {
+		return nil, errors.New("无权重新发起他人导出任务")
+	}
+	if task.Status != "failed" {
+		return nil, errors.New("只有失败的任务可以重新发起")
+	}
+	var in CreateExportTaskInput
+	if task.RequestJSON == "" || json.Unmarshal([]byte(task.RequestJSON), &in) != nil {
+		return nil, errors.New("该任务没有记录原始参数，请回到测绘页重新导出")
+	}
+	return s.CreateTask(user, in)
 }
 
 func (s *ExportTaskService) GetTaskForDownload(user *model.User, id uint) (*model.ExportTask, error) {

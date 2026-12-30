@@ -22,11 +22,11 @@ import { Download, PlayFilledAlt, Renew, TrashCan, View } from '@carbon/icons-re
 import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
-import { describeQuery, parseProviderOverrideQuery } from '@/lib/queryParser'
+import { describeQuery } from '@/lib/queryParser'
 import { useAuthStore } from '@/store/authStore'
 import { ProviderTag } from '@/components/common/ProviderTag'
 import { CreditLedger } from '@/components/records/CreditLedger'
-import type { ExportTask, StructuredQuery } from '@/types'
+import type { ExportTask } from '@/types'
 
 const TABS = [
   { id: 'exports', label: '导出任务' },
@@ -161,23 +161,6 @@ const EXPORT_STATUS: Record<ExportTask['status'], { label: string; tag: 'green' 
   pending: { label: '排队中', tag: 'blue' },
 }
 
-/** The same conditions, format and size as an earlier task, rebuilt from how it was recorded. */
-function replay(task: ExportTask): Parameters<typeof api.createExportTask>[0] {
-  const payload: Parameters<typeof api.createExportTask>[0] = {
-    providers: task.provider.split(',').filter(Boolean),
-    format: task.format as Parameters<typeof api.createExportTask>[0]['format'],
-    target_count: task.target_count,
-  }
-  if (task.query.startsWith('{')) {
-    payload.structured = JSON.parse(task.query) as StructuredQuery
-  } else {
-    const perEngine = parseProviderOverrideQuery(task.query)
-    if (perEngine) payload.provider_queries = perEngine
-    else payload.query = task.query
-  }
-  return payload
-}
-
 function Exports({ filter }: { filter: string }) {
   const qc = useQueryClient()
   const rerun = useRerun()
@@ -189,7 +172,7 @@ function Exports({ filter }: { filter: string }) {
   })
 
   const retry = useMutation({
-    mutationFn: (task: ExportTask) => api.createExportTask(replay(task)),
+    mutationFn: (task: ExportTask) => api.retryExportTask(task.id),
     onSuccess: () => {
       toast.success('已重新发起导出任务')
       qc.invalidateQueries({ queryKey: ['export-tasks'] })
@@ -238,7 +221,7 @@ function Exports({ filter }: { filter: string }) {
                   下载
                 </Button>
               )}
-              {t.status === 'failed' && canExport && (
+              {t.status === 'failed' && t.retryable && canExport && (
                 <Button kind="ghost" size="sm" renderIcon={Renew} disabled={retry.isPending} onClick={() => retry.mutate(t)}>
                   重新发起
                 </Button>
