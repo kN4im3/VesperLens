@@ -8,7 +8,7 @@
 
 [English](./README.md) | **简体中文**
 
-多源网络空间测绘聚合查询与资产运营平台，基于 **Go 1.25 (Gin + GORM + PostgreSQL 16)** 与 **React 19 + TypeScript + Vite 6 + Tailwind CSS v4 + shadcn/ui** 构建。
+多源网络空间测绘聚合查询与资产运营平台，基于 **Go 1.25 (Gin + GORM + PostgreSQL 16)** 与 **React 19 + TypeScript + Vite 6 + IBM Carbon Design System** 构建（Tailwind CSS v4 仅用于布局）。
 
 统一对接 **360 Quake (API v3)**、**ZoomEye (API v2)** 与 **FOFA (API v1)**，并内置 **AI 助手与多厂商大模型配置**、**企业情报（ENScan 导入 + 双向股权图谱 + ICP 备案 + 资产聚合）**、**Cache-First 缓存防误耗**、**积分明细**、**批量测绘与异步导出**、**项目资产台账**及**定时监控告警**。
 
@@ -68,9 +68,9 @@
 ![测绘引擎配置](./docs/screenshots/providers.png)
 
 ### 系统设置与外观定制
-内置主题定制面板（浅色 / 深色 / 跟随系统、强调色与圆角风格）、全局 HTTP/SOCKS5 出站代理、缓存风控及安全审计日志。
+内置浅色 / 深色 / 跟随系统主题切换（Carbon 默认的 White 与 Gray 100 主题）、全局 HTTP/SOCKS5 出站代理、缓存风控及安全审计日志。
 
-![系统设置与主题定制](./docs/screenshots/settings.png)
+![系统设置](./docs/screenshots/settings.png)
 
 ### 登录页与移动端适配
 支持桌面端、iPad 平板与手机端（`< 768px` 滑动抽屉导航与紧凑配额浮层）自适应访问。
@@ -217,7 +217,7 @@ vesperlens/
 │       ├── model/          # 数据表模型（含 LLM / AI 对话模型）
 │       ├── provider/       # Quake v3 / ZoomEye v2 / FOFA v1 适配器与跨源去重
 │       └── service/        # 搜索缓存、LLM 客户端、AI Agent、企业情报、监控调度等
-├── frontend/               # React 19 + Vite 6 + TypeScript + Tailwind v4 + shadcn/ui（路由级按需加载）
+├── frontend/               # React 19 + Vite 6 + TypeScript + IBM Carbon（路由级按需加载）
 ├── mcp/                    # vesperlens-mcp：面向本地 AI Agent 的 stdio MCP 服务（独立 Go module）
 ├── skills/vesperlens/      # SKILL.md：教 Agent 安全使用这些 MCP 工具的手册
 ├── deploy/

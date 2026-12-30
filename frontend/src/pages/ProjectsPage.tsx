@@ -1,37 +1,31 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FolderPlus, Trash2, Download, Pencil, ExternalLink, FolderKanban, Search, Archive, ArchiveRestore } from 'lucide-react'
-import { toast } from 'sonner'
+import {
+  Button,
+  Search,
+  Select,
+  SelectItem,
+  TableCell,
+  TableRow,
+  Tag,
+  TextArea,
+  TextInput,
+} from '@carbon/react'
+import { Archive, Download, Edit, FolderAdd, Launch, TrashCan, Undo } from '@carbon/icons-react'
+import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/store/authStore'
 import type { ProjectAsset } from '@/types'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { FormModal } from '@/components/common/FormModal'
+import { PageHeader } from '@/components/common/PageHeader'
+import { SimpleTable } from '@/components/common/SimpleTable'
 
 const STATUS_OPTIONS = [
-  { value: 'pending', label: '待核查', variant: 'warning' as const },
-  { value: 'critical', label: '高危暴露', variant: 'destructive' as const },
-  { value: 'resolved', label: '已处置', variant: 'success' as const },
-  { value: 'ignored', label: '已加白', variant: 'secondary' as const },
+  { value: 'pending', label: '待核查' },
+  { value: 'critical', label: '高危暴露' },
+  { value: 'resolved', label: '已处置' },
+  { value: 'ignored', label: '已加白' },
 ]
 
 export function ProjectsPage() {
@@ -121,324 +115,282 @@ export function ProjectsPage() {
   const currentProject = projects?.find((p) => p.id === selectedId)
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-bold">资产台账</h1>
+    <div className="vl-page">
+      <PageHeader title="资产台账">
         {canEdit && (
-          <Button onClick={() => setCreateOpen(true)}>
-            <FolderPlus className="h-4 w-4" /> 新建项目
+          <Button size="md" renderIcon={FolderAdd} onClick={() => setCreateOpen(true)}>
+            新建项目
           </Button>
         )}
-      </div>
+      </PageHeader>
 
-      <div className="grid gap-4 lg:grid-cols-4">
-        {/* Left Project List */}
-        <Card className="lg:col-span-1">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm">资产项目 ({projects?.length ?? 0})</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-1.5">
-            {!projects || projects.length === 0 ? (
-              <div className="py-8 text-center text-xs text-muted-foreground">
-                暂无项目，点击右上角创建第一个资产项目
-              </div>
-            ) : (
-              projects.map((p) => (
-                <div
-                  key={p.id}
-                  onClick={() => setSelectedId(p.id)}
-                  className={cn(
-                    'group flex cursor-pointer items-center justify-between rounded-lg border px-3 py-2.5 text-xs transition-colors',
-                    selectedId === p.id
-                      ? 'border-primary bg-primary/10 text-foreground'
-                      : 'border-transparent hover:bg-accent'
-                  )}
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 font-semibold truncate">
-                      <FolderKanban className="h-3.5 w-3.5 text-primary shrink-0" />
+      <div className="grid items-start gap-4 lg:grid-cols-4">
+        <section className="vl-panel lg:col-span-1">
+          <div className="vl-panel-header">
+            <h2 className="vl-heading">资产项目 ({projects?.length ?? 0})</h2>
+          </div>
+          {!projects || projects.length === 0 ? (
+            <div className="vl-empty">暂无项目，点击右上角创建第一个资产项目</div>
+          ) : (
+            <ul className="m-0 list-none p-0">
+              {projects.map((p) => (
+                <li key={p.id} className={cn('vl-list-item', selectedId === p.id && 'vl-list-item--active')}>
+                  <button
+                    type="button"
+                    className="vl-list-button"
+                    aria-current={selectedId === p.id ? 'true' : undefined}
+                    onClick={() => setSelectedId(p.id)}
+                  >
+                    <span className="flex items-center gap-2">
                       <span className="truncate">{p.name}</span>
-                      {p.archived && <Badge variant="secondary" className="text-[10px]">已归档</Badge>}
-                    </div>
-                    <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                      {p.archived && <Tag type="gray" size="sm">已归档</Tag>}
+                    </span>
+                    <span className="block truncate text-xs text-secondary">
                       {p.asset_count} 条资产 · {p.owner_name}
-                    </div>
-                  </div>
+                    </span>
+                  </button>
                   {canEdit && (
                     <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-6 w-6 opacity-0 group-hover:opacity-100 hover:text-destructive"
-                      onClick={(e) => {
-                        e.stopPropagation()
+                      kind="danger--ghost"
+                      size="sm"
+                      hasIconOnly
+                      renderIcon={TrashCan}
+                      iconDescription={`删除项目 ${p.name}`}
+                      tooltipPosition="left"
+                      onClick={() => {
                         if (confirm(`确认删除项目「${p.name}」及其中所有资产？`)) {
                           deleteProj.mutate(p.id)
                         }
                       }}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
+                    />
                   )}
-                </div>
-              ))
-            )}
-          </CardContent>
-        </Card>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
 
-        {/* Right Assets Table */}
-        <Card className="lg:col-span-3 overflow-hidden">
+        <section className="vl-panel lg:col-span-3">
           {currentProject ? (
             <>
-              <CardHeader className="border-b pb-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <CardTitle className="text-base">{currentProject.name}</CardTitle>
-                      {currentProject.archived && <Badge variant="secondary">已归档（只读）</Badge>}
-                    </div>
-                    {currentProject.description && (
-                      <p className="mt-0.5 text-xs text-muted-foreground">{currentProject.description}</p>
-                    )}
+              <div className="vl-panel-header">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h2 className="vl-heading">{currentProject.name}</h2>
+                    {currentProject.archived && <Tag type="gray" size="sm">已归档（只读）</Tag>}
                   </div>
-                  {canEdit && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {(user?.role === 'admin' || user?.id === currentProject.owner_id) && (
-                        <Button
-                          variant="outline"
+                  {currentProject.description && (
+                    <p className="m-0 mt-1 text-xs text-secondary">{currentProject.description}</p>
+                  )}
+                </div>
+                {canEdit && (
+                  <div className="vl-actions">
+                    {(user?.role === 'admin' || user?.id === currentProject.owner_id) && (
+                      <Button
+                        kind="ghost"
+                        size="sm"
+                        renderIcon={currentProject.archived ? Undo : Archive}
+                        disabled={archiveProj.isPending}
+                        onClick={() => archiveProj.mutate({ id: currentProject.id, archived: !currentProject.archived })}
+                      >
+                        {currentProject.archived ? '取消归档' : '归档项目'}
+                      </Button>
+                    )}
+                    <Button
+                      kind="ghost"
+                      size="sm"
+                      renderIcon={Download}
+                      onClick={() => api.exportProjectAssets(currentProject.id, 'xlsx')}
+                    >
+                      Excel (.xlsx)
+                    </Button>
+                    <Button kind="ghost" size="sm" onClick={() => api.exportProjectAssets(currentProject.id, 'csv')}>
+                      CSV
+                    </Button>
+                    <Button kind="ghost" size="sm" onClick={() => api.exportProjectAssets(currentProject.id, 'ip_port')}>
+                      IP:Port
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              <div className="vl-panel-body flex flex-wrap items-end gap-2">
+                <div className="min-w-[200px] flex-1">
+                  <Search
+                    id="project-filter"
+                    size="md"
+                    labelText="筛选资产"
+                    closeButtonLabelText="清空筛选"
+                    value={keyword}
+                    onChange={(e) => setKeyword(e.target.value)}
+                    placeholder="按 IP / 域名 / 标题 / 标签 / 备注筛选..."
+                  />
+                </div>
+                <div className="w-44">
+                  <Select
+                    id="project-status"
+                    labelText="处置状态"
+                    hideLabel
+                    value={statusFilter}
+                    onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setStatusFilter(e.target.value)}
+                  >
+                    <SelectItem value="all" text="全部处置状态" />
+                    {STATUS_OPTIONS.map((o) => (
+                      <SelectItem key={o.value} value={o.value} text={o.label} />
+                    ))}
+                  </Select>
+                </div>
+              </div>
+
+              <SimpleTable
+                label="项目资产"
+                headers={['资产地址', '标题 / 服务', '处置状态', '标签 / 备注', '操作']}
+                isEmpty={!assets || assets.length === 0}
+                empty="该项目暂无匹配资产，可在「资产测绘」勾选资产点击「入库到项目」"
+              >
+                {assets?.map((a) => (
+                  <TableRow key={a.id}>
+                    <TableCell>
+                      <div className="flex items-center gap-1 whitespace-nowrap font-mono">
+                        {a.ip}:{a.port}
+                        {a.url && (
+                          <Button
+                            kind="ghost"
+                            size="sm"
+                            hasIconOnly
+                            renderIcon={Launch}
+                            iconDescription="在新标签页打开"
+                            href={a.url}
+                            target="_blank"
+                            rel="noreferrer"
+                          />
+                        )}
+                      </div>
+                      <div className="font-mono text-xs text-secondary">{a.domain || a.country}</div>
+                    </TableCell>
+                    <TableCell className="max-w-[220px]">
+                      <div className="truncate">{a.title || '-'}</div>
+                      <div className="flex gap-1">
+                        {a.service && <Tag type="outline" size="sm">{a.service}</Tag>}
+                        {a.product && <Tag type="gray" size="sm">{a.product}</Tag>}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="min-w-32">
+                        <Select
+                          id={`asset-status-${a.id}`}
                           size="sm"
-                          className="h-7 text-xs"
-                          disabled={archiveProj.isPending}
-                          onClick={() =>
-                            archiveProj.mutate({ id: currentProject.id, archived: !currentProject.archived })
+                          labelText={`${a.ip}:${a.port} 的处置状态`}
+                          hideLabel
+                          value={a.status}
+                          disabled={!canEdit || currentProject.archived}
+                          onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
+                            updateAsset.mutate({ assetId: a.id, payload: { status: e.target.value } })
                           }
                         >
-                          {currentProject.archived ? (
-                            <>
-                              <ArchiveRestore className="h-3 w-3" /> 取消归档
-                            </>
-                          ) : (
-                            <>
-                              <Archive className="h-3 w-3" /> 归档项目
-                            </>
-                          )}
-                        </Button>
+                          {STATUS_OPTIONS.map((o) => (
+                            <SelectItem key={o.value} value={o.value} text={o.label} />
+                          ))}
+                        </Select>
+                      </div>
+                    </TableCell>
+                    <TableCell className="max-w-[220px]">
+                      <div className="flex flex-wrap gap-1">
+                        {a.tags &&
+                          a.tags.split(',').map((t) => (
+                            <Tag key={t} type="blue" size="sm">{t.trim()}</Tag>
+                          ))}
+                      </div>
+                      {a.notes && (
+                        <div className="truncate text-xs text-secondary" title={a.notes}>{a.notes}</div>
                       )}
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-7 text-xs"
-                        onClick={() => api.exportProjectAssets(currentProject.id, 'xlsx')}
-                      >
-                        <Download className="h-3 w-3" /> Excel (.xlsx)
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-7 text-xs"
-                        onClick={() => api.exportProjectAssets(currentProject.id, 'csv')}
-                      >
-                        CSV
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-7 text-xs"
-                        onClick={() => api.exportProjectAssets(currentProject.id, 'ip_port')}
-                      >
-                        IP:Port
-                      </Button>
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 pt-3">
-                  <div className="relative flex-1 min-w-[200px]">
-                    <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
-                    <Input
-                      value={keyword}
-                      onChange={(e) => setKeyword(e.target.value)}
-                      placeholder="按 IP / 域名 / 标题 / 标签 / 备注筛选..."
-                      className="h-8 pl-8 text-xs"
-                    />
-                  </div>
-                  <select
-                    value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value)}
-                    className="h-8 rounded-md border bg-background px-2.5 text-xs"
-                  >
-                    <option value="all">全部处置状态</option>
-                    {STATUS_OPTIONS.map((o) => (
-                      <option key={o.value} value={o.value}>{o.label}</option>
-                    ))}
-                  </select>
-                </div>
-              </CardHeader>
-
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>资产地址</TableHead>
-                    <TableHead>标题 / 服务</TableHead>
-                    <TableHead>处置状态</TableHead>
-                    <TableHead>标签 / 备注</TableHead>
-                    <TableHead className="w-24 text-right">操作</TableHead>
+                    </TableCell>
+                    <TableCell>
+                      {canEdit && !currentProject.archived && (
+                        <div className="flex">
+                          <Button
+                            kind="ghost"
+                            size="sm"
+                            hasIconOnly
+                            renderIcon={Edit}
+                            iconDescription="编辑标签与备注"
+                            onClick={() => {
+                              setEditingAsset(a)
+                              setEditTags(a.tags || '')
+                              setEditNotes(a.notes || '')
+                            }}
+                          />
+                          <Button
+                            kind="danger--ghost"
+                            size="sm"
+                            hasIconOnly
+                            renderIcon={TrashCan}
+                            iconDescription="从项目移除"
+                            onClick={() => deleteAsset.mutate(a.id)}
+                          />
+                        </div>
+                      )}
+                    </TableCell>
                   </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {!assets || assets.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={5} className="py-12 text-center text-xs text-muted-foreground">
-                        该项目暂无匹配资产，可在「资产测绘」勾选资产点击「入库到项目」
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    assets.map((a) => (
-                      <TableRow key={a.id}>
-                        <TableCell>
-                          <div className="flex items-center gap-1.5 font-mono text-xs font-semibold">
-                            {a.ip}:{a.port}
-                            {a.url && (
-                              <a href={a.url} target="_blank" rel="noreferrer" className="text-muted-foreground hover:text-primary">
-                                <ExternalLink className="h-3 w-3" />
-                              </a>
-                            )}
-                          </div>
-                          <div className="font-mono text-[11px] text-muted-foreground">{a.domain || a.country}</div>
-                        </TableCell>
-                        <TableCell className="max-w-[220px]">
-                          <div className="truncate text-xs font-medium">{a.title || '-'}</div>
-                          <div className="mt-0.5 flex gap-1">
-                            {a.service && <Badge variant="outline" className="text-[10px]">{a.service}</Badge>}
-                            {a.product && <Badge variant="secondary" className="text-[10px]">{a.product}</Badge>}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <select
-                            value={a.status}
-                            disabled={!canEdit || currentProject.archived}
-                            onChange={(e) =>
-                              updateAsset.mutate({ assetId: a.id, payload: { status: e.target.value } })
-                            }
-                            className="h-7 rounded-md border bg-background px-2 text-xs disabled:opacity-60"
-                          >
-                            {STATUS_OPTIONS.map((o) => (
-                              <option key={o.value} value={o.value}>{o.label}</option>
-                            ))}
-                          </select>
-                        </TableCell>
-                        <TableCell className="max-w-[220px]">
-                          <div className="flex flex-wrap gap-1">
-                            {a.tags &&
-                              a.tags.split(',').map((t) => (
-                                <Badge key={t} variant="default" className="text-[10px]">{t.trim()}</Badge>
-                              ))}
-                          </div>
-                          {a.notes && <div className="mt-1 truncate text-[11px] text-muted-foreground" title={a.notes}>{a.notes}</div>}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          {canEdit && !currentProject.archived && (
-                            <div className="flex justify-end gap-1">
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-7 w-7"
-                                onClick={() => {
-                                  setEditingAsset(a)
-                                  setEditTags(a.tags || '')
-                                  setEditNotes(a.notes || '')
-                                }}
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                                onClick={() => deleteAsset.mutate(a.id)}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </Button>
-                            </div>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
+                ))}
+              </SimpleTable>
             </>
           ) : (
-            <div className="py-16 text-center text-sm text-muted-foreground">请在左侧选择一个项目查看台账</div>
+            <div className="vl-empty">请在左侧选择一个项目查看台账</div>
           )}
-        </Card>
+        </section>
       </div>
 
-      {/* Create Project Dialog */}
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>新建资产台账项目</DialogTitle>
-          </DialogHeader>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              createProj.mutate()
-            }}
-            className="space-y-3"
-          >
-            <div className="space-y-1">
-              <Label>项目名称 *</Label>
-              <Input required placeholder="如：2026 Q4 暴露面专项排查" value={projName} onChange={(e) => setProjName(e.target.value)} />
-            </div>
-            <div className="space-y-1">
-              <Label>项目描述</Label>
-              <Input placeholder="可选备注说明" value={projDesc} onChange={(e) => setProjDesc(e.target.value)} />
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>取消</Button>
-              <Button type="submit" disabled={createProj.isPending}>创建</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <FormModal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="新建资产台账项目"
+        onSubmit={() => createProj.mutate()}
+        submitText="创建"
+        submitDisabled={createProj.isPending}
+      >
+        <TextInput
+          id="proj-name"
+          labelText="项目名称 *"
+          required
+          placeholder="如：2026 Q4 暴露面专项排查"
+          value={projName}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setProjName(e.target.value)}
+        />
+        <TextInput
+          id="proj-desc"
+          labelText="项目描述"
+          placeholder="可选备注说明"
+          value={projDesc}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setProjDesc(e.target.value)}
+        />
+      </FormModal>
 
-      {/* Edit Asset Tags/Notes Dialog */}
-      <Dialog open={Boolean(editingAsset)} onOpenChange={(o) => !o && setEditingAsset(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>编辑资产标签与备注 ({editingAsset?.ip}:{editingAsset?.port})</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3">
-            <div className="space-y-1">
-              <Label className="text-xs">标签（逗号分隔）</Label>
-              <Input value={editTags} onChange={(e) => setEditTags(e.target.value)} placeholder="如：核心业务, 需核查" />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">处置备注</Label>
-              <textarea
-                rows={4}
-                value={editNotes}
-                onChange={(e) => setEditNotes(e.target.value)}
-                placeholder="记录复核结果、责任人或整改工单号..."
-                className="w-full rounded-md border border-input bg-background p-2.5 text-xs"
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setEditingAsset(null)}>取消</Button>
-            <Button
-              onClick={() =>
-                updateAsset.mutate({
-                  assetId: editingAsset!.id,
-                  payload: { tags: editTags, notes: editNotes },
-                })
-              }
-            >
-              保存
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <FormModal
+        open={Boolean(editingAsset)}
+        onClose={() => setEditingAsset(null)}
+        title={`编辑资产标签与备注 (${editingAsset?.ip}:${editingAsset?.port})`}
+        onSubmit={() =>
+          updateAsset.mutate({ assetId: editingAsset!.id, payload: { tags: editTags, notes: editNotes } })
+        }
+        submitText="保存"
+      >
+        <TextInput
+          id="asset-tags"
+          labelText="标签（逗号分隔）"
+          value={editTags}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEditTags(e.target.value)}
+          placeholder="如：核心业务, 需核查"
+        />
+        <TextArea
+          id="asset-notes"
+          labelText="处置备注"
+          rows={4}
+          value={editNotes}
+          onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setEditNotes(e.target.value)}
+          placeholder="记录复核结果、责任人或整改工单号..."
+        />
+      </FormModal>
     </div>
   )
 }

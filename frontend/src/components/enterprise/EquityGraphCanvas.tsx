@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ZoomIn, ZoomOut, Maximize2, Link2, Upload } from 'lucide-react'
+import { Button } from '@carbon/react'
+import { CenterToFit, Link as LinkIcon, Upload, ZoomIn, ZoomOut } from '@carbon/icons-react'
 import type { EquityGraphEdge, EquityGraphNode, EquityGraphResponse } from '@/types'
-import { Button } from '@/components/ui/button'
+
+// Colours come from Carbon tokens so the graph follows the light/dark theme.
+const UPSTREAM = 'var(--cds-support-warning)'
+const DOWNSTREAM = 'var(--cds-support-success)'
+const CENTER = 'var(--cds-interactive)'
+const EDGE_INVESTMENT = 'var(--cds-link-primary)'
+const EDGE_BRANCH = 'var(--cds-support-success)'
+const EDGE_AFFILIATE = 'var(--cds-text-secondary)'
 
 const NODE_W = 224
 const NODE_H = 104
@@ -157,27 +165,14 @@ function computeLayout(graph: EquityGraphResponse): LayoutResult {
   return { nodes, nodeMap, layers, width: totalW, height: totalH }
 }
 
-function edgeColor(relType: string): { stroke: string; pillBg: string; pillText: string; dashed?: boolean } {
+function edgeColor(relType: string): { stroke: string; dashed?: boolean } {
   switch (relType) {
     case 'branch':
-      return {
-        stroke: '#0ea5e9',
-        pillBg: 'var(--color-card, #111827)',
-        pillText: '#0ea5e9',
-      }
+      return { stroke: EDGE_BRANCH }
     case 'affiliate':
-      return {
-        stroke: '#f59e0b',
-        pillBg: 'var(--color-card, #111827)',
-        pillText: '#d97706',
-        dashed: true,
-      }
+      return { stroke: EDGE_AFFILIATE, dashed: true }
     default:
-      return {
-        stroke: '#3b82f6',
-        pillBg: 'var(--color-card, #111827)',
-        pillText: '#2563eb',
-      }
+      return { stroke: EDGE_INVESTMENT }
   }
 }
 
@@ -348,59 +343,28 @@ export function EquityGraphCanvas({
   const onlyRoot = graph.nodes.length <= 1 && graph.edges.length === 0
 
   return (
-    <div className="space-y-3">
-      <div className="relative overflow-hidden rounded-xl border bg-card">
+    <div className="flex flex-col gap-3">
+      <div className="vl-panel relative overflow-hidden">
         {/* Top-left legend */}
-        <div className="pointer-events-none absolute left-3 top-3 z-10 flex flex-wrap items-center gap-2 rounded-lg border bg-background/85 px-2.5 py-1.5 text-[11px] text-muted-foreground backdrop-blur-xs">
+        <div className="vl-graph-overlay pointer-events-none left-3 top-3 px-3 py-2 text-xs text-secondary">
           <span className="inline-flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-amber-500" /> 上游控股/股东
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-primary" /> 当前中心
+            <span className="vl-dot vl-dot--warning" /> 上游控股/股东
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-sky-500" /> 下游子公司/关联
+            <span className="vl-dot vl-dot--info" /> 当前中心
           </span>
-          <span className="hidden text-muted-foreground/75 sm:inline">
-            · 单击节点看详情 · 双击设为中心 · 拖拽平移
+          <span className="inline-flex items-center gap-1">
+            <span className="vl-dot vl-dot--success" /> 下游子公司/关联
           </span>
+          <span className="hidden sm:inline">· 单击节点看详情 · 双击设为中心 · 拖拽平移</span>
         </div>
 
         {/* Top-right zoom controls */}
-        <div className="absolute right-3 top-3 z-10 flex items-center gap-1 rounded-lg border bg-background/85 p-1 backdrop-blur-xs">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7"
-            title="缩小"
-            onClick={() => zoomBy(0.85)}
-          >
-            <ZoomOut className="h-3.5 w-3.5" />
-          </Button>
-          <span className="w-11 text-center font-mono text-[11px] tabular-nums text-muted-foreground">
-            {Math.round(scale * 100)}%
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7"
-            title="放大"
-            onClick={() => zoomBy(1.18)}
-          >
-            <ZoomIn className="h-3.5 w-3.5" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7"
-            title="自适应居中"
-            onClick={fitToView}
-          >
-            <Maximize2 className="h-3.5 w-3.5" />
-          </Button>
+        <div className="vl-graph-overlay right-3 top-3">
+          <Button kind="ghost" size="sm" hasIconOnly renderIcon={ZoomOut} iconDescription="缩小" onClick={() => zoomBy(0.85)} />
+          <span className="w-11 text-center text-xs tabular-nums text-secondary">{Math.round(scale * 100)}%</span>
+          <Button kind="ghost" size="sm" hasIconOnly renderIcon={ZoomIn} iconDescription="放大" onClick={() => zoomBy(1.18)} />
+          <Button kind="ghost" size="sm" hasIconOnly renderIcon={CenterToFit} iconDescription="自适应居中" onClick={fitToView} />
         </div>
 
         {/* Interactive SVG viewport */}
@@ -410,14 +374,9 @@ export function EquityGraphCanvas({
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
-          className={`h-[480px] w-full select-none overflow-hidden sm:h-[540px] ${
+          className={`vl-graph-viewport h-[480px] w-full select-none overflow-hidden sm:h-[540px] ${
             dragging ? 'cursor-grabbing' : 'cursor-grab'
           }`}
-          style={{
-            backgroundImage:
-              'radial-gradient(circle, color-mix(in srgb, var(--border) 85%, transparent) 1px, transparent 1px)',
-            backgroundSize: '20px 20px',
-          }}
         >
           <svg
             width="100%"
@@ -433,7 +392,7 @@ export function EquityGraphCanvas({
                 refY="4"
                 orient="auto"
               >
-                <path d="M0,1 L7,4 L0,7 Z" fill="#3b82f6" />
+                <path d="M0,1 L7,4 L0,7 Z" style={{ fill: EDGE_INVESTMENT }} />
               </marker>
               <marker
                 id="arrow-branch"
@@ -443,7 +402,7 @@ export function EquityGraphCanvas({
                 refY="4"
                 orient="auto"
               >
-                <path d="M0,1 L7,4 L0,7 Z" fill="#0ea5e9" />
+                <path d="M0,1 L7,4 L0,7 Z" style={{ fill: EDGE_BRANCH }} />
               </marker>
               <marker
                 id="arrow-affiliate"
@@ -453,7 +412,7 @@ export function EquityGraphCanvas({
                 refY="4"
                 orient="auto"
               >
-                <path d="M0,1 L7,4 L0,7 Z" fill="#f59e0b" />
+                <path d="M0,1 L7,4 L0,7 Z" style={{ fill: EDGE_AFFILIATE }} />
               </marker>
             </defs>
 
@@ -466,12 +425,7 @@ export function EquityGraphCanvas({
                     : layer.depth < 0
                     ? `上游控股 (上 ${Math.abs(layer.depth)} 层)`
                     : `下游子公司 (第 ${layer.depth} 层)`
-                const accent =
-                  layer.depth === 0
-                    ? 'var(--primary)'
-                    : layer.depth < 0
-                    ? '#d97706'
-                    : '#0284c7'
+                const accent = layer.depth === 0 ? CENTER : 'var(--cds-text-secondary)'
                 return (
                   <g key={`layer-${layer.depth}`}>
                     <line
@@ -479,7 +433,7 @@ export function EquityGraphCanvas({
                       y1={layer.y + NODE_H / 2}
                       x2={layout.width - 16}
                       y2={layer.y + NODE_H / 2}
-                      stroke="var(--border)"
+                      stroke="var(--cds-border-subtle-01)"
                       strokeDasharray="4 6"
                       strokeWidth={1}
                       opacity={0.45}
@@ -489,9 +443,8 @@ export function EquityGraphCanvas({
                       y={layer.y + NODE_H / 2 - 14}
                       width={LABEL_COL_W - 12}
                       height={28}
-                      rx={8}
-                      fill="var(--background)"
-                      stroke="var(--border)"
+                      fill="var(--cds-background)"
+                      stroke="var(--cds-border-subtle-01)"
                       strokeWidth={1}
                     />
                     <text
@@ -541,8 +494,7 @@ export function EquityGraphCanvas({
                       y={geom.labelY - 10}
                       width={pillW}
                       height={20}
-                      rx={10}
-                      fill="var(--background)"
+                      fill="var(--cds-background)"
                       stroke={style.stroke}
                       strokeWidth={1}
                       opacity={0.96}
@@ -565,12 +517,8 @@ export function EquityGraphCanvas({
               {layout.nodes.map(({ node, x, y }) => {
                 const isRoot = node.id === graph.root_id
                 const isUpstream = node.depth < 0
-                const topBar = isRoot
-                  ? 'var(--primary)'
-                  : isUpstream
-                  ? '#f59e0b'
-                  : '#0ea5e9'
-                const borderColor = isRoot ? 'var(--primary)' : 'var(--border)'
+                const topBar = isRoot ? CENTER : isUpstream ? UPSTREAM : DOWNSTREAM
+                const borderColor = isRoot ? CENTER : 'var(--cds-border-subtle-01)'
                 const metaLine = node.credit_code || node.region || node.legal_person || '暂未录入信用代码'
                 return (
                   <g
@@ -604,21 +552,17 @@ export function EquityGraphCanvas({
                     <rect
                       width={NODE_W}
                       height={NODE_H}
-                      rx={10}
-                      fill="var(--card)"
+                      fill="var(--cds-layer-01)"
                       stroke={borderColor}
                       strokeWidth={isRoot ? 2 : 1.2}
                     />
-                    <path
-                      d={`M0,10 Q0,0 10,0 L${NODE_W - 10},0 Q${NODE_W},0 ${NODE_W},10 L${NODE_W},5 L0,5 Z`}
-                      fill={topBar}
-                    />
+                    <rect width={NODE_W} height={4} fill={topBar} />
                     <text
                       x={12}
                       y={28}
                       fontSize={13}
                       fontWeight={600}
-                      fill="var(--foreground)"
+                      fill="var(--cds-text-primary)"
                     >
                       {truncateText(node.name, 20)}
                     </text>
@@ -628,15 +572,14 @@ export function EquityGraphCanvas({
                       y={16}
                       width={38}
                       height={16}
-                      rx={4}
-                      fill="var(--muted)"
+                      fill="var(--cds-layer-accent-01)"
                     />
                     <text
                       x={NODE_W - 31}
                       y={27.5}
                       textAnchor="middle"
                       fontSize={9.5}
-                      fill="var(--muted-foreground)"
+                      fill="var(--cds-text-secondary)"
                     >
                       {truncateText(node.status || '存续', 4)}
                     </text>
@@ -644,8 +587,8 @@ export function EquityGraphCanvas({
                       x={12}
                       y={50}
                       fontSize={10.5}
-                      fill="var(--muted-foreground)"
-                      fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+                      fill="var(--cds-text-secondary)"
+                      className="font-mono"
                     >
                       {truncateText(metaLine, 24)}
                     </text>
@@ -654,14 +597,14 @@ export function EquityGraphCanvas({
                       y1={66}
                       x2={NODE_W - 12}
                       y2={66}
-                      stroke="var(--border)"
+                      stroke="var(--cds-border-subtle-01)"
                       strokeWidth={1}
                     />
                     <text
                       x={12}
                       y={86}
                       fontSize={10.5}
-                      fill="var(--muted-foreground)"
+                      fill="var(--cds-text-secondary)"
                     >
                       {`控股 ${node.parent_count ?? 0} · 子 ${node.subsidiary_count ?? 0} · ICP ${node.icp_count} · 资产 ${node.asset_count}`}
                     </text>
@@ -674,20 +617,18 @@ export function EquityGraphCanvas({
       </div>
 
       {onlyRoot && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed bg-muted/20 px-4 py-3 text-xs text-muted-foreground">
-          <div>
-            当前企业暂未建立上下游关联关系。可使用右侧入口导入 ENScan 股权表，或手工添加上级控股/下级子公司。
-          </div>
+        <div className="vl-panel vl-panel-body flex flex-wrap items-center justify-between gap-3 text-xs text-secondary">
+          <div>当前企业暂未建立上下游关联关系。可使用右侧入口导入 ENScan 股权表，或手工添加上级控股/下级子公司。</div>
           {canWrite && (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="vl-actions">
               {onImport && (
-                <Button variant="outline" size="sm" className="h-7 text-xs" onClick={onImport}>
-                  <Upload className="h-3.5 w-3.5" /> 导入 ENScan / Excel
+                <Button kind="ghost" size="sm" renderIcon={Upload} onClick={onImport}>
+                  导入 ENScan / Excel
                 </Button>
               )}
               {onAddRelation && (
-                <Button size="sm" className="h-7 text-xs" onClick={onAddRelation}>
-                  <Link2 className="h-3.5 w-3.5" /> 添加关联关系
+                <Button size="sm" renderIcon={LinkIcon} onClick={onAddRelation}>
+                  添加关联关系
                 </Button>
               )}
             </div>

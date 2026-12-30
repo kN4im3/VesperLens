@@ -1,22 +1,21 @@
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
-  Building2,
-  GitFork,
-  Network,
-  Radar,
-  ArrowUpRight,
-  ArrowDownRight,
-  Link2,
-  Unlink,
-  Globe,
-} from 'lucide-react'
+  Button,
+  InlineLoading,
+  InlineNotification,
+  Tab,
+  TabList,
+  TabPanel,
+  TabPanels,
+  Tabs,
+  Tag,
+} from '@carbon/react'
+import { ArrowDownRight, ArrowUpRight, ChartNetwork, Link as LinkIcon, Radar, Unlink } from '@carbon/icons-react'
 import { api } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import type { EnterpriseRelationBrief } from '@/types'
+import { SidePanel } from '@/components/common/SidePanel'
 
 const REL_LABELS: Record<string, string> = {
   investment: '对外投资',
@@ -65,261 +64,167 @@ export function EnterpriseDetailSheet({
   const children = (detail?.relations ?? []).filter((r) => ent && r.parent_id === ent.id)
   const icps = detail?.icp_records ?? []
 
-  return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="flex flex-col">
-        <SheetHeader>
-          <div className="flex flex-wrap items-center gap-2 pr-8">
-            <Building2 className="h-4 w-4 text-primary" />
-            <SheetTitle className="text-base leading-snug">
-              {ent?.name ?? (isLoading ? '加载中...' : '企业详情')}
-            </SheetTitle>
-            {ent?.status && (
-              <Badge variant="outline" className="text-[10px]">
-                {ent.status}
-              </Badge>
-            )}
-          </div>
-
-          {ent && (
-            <div className="space-y-2 pt-1">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                {ent.credit_code && <span className="font-mono">{ent.credit_code}</span>}
-                <span>
-                  上游控股 <strong className="text-foreground">{parents.length}</strong> · 下游子/关联{' '}
-                  <strong className="text-foreground">{children.length}</strong> · ICP{' '}
-                  <strong className="text-foreground">{icps.length}</strong> · 资产{' '}
-                  <strong className="text-foreground">{detail?.asset_count ?? 0}</strong>
-                </span>
+  const relationList = (items: EnterpriseRelationBrief[], direction: 'parent' | 'child', empty: string) => {
+    if (items.length === 0) return <div className="vl-empty">{empty}</div>
+    return (
+      <ul className="m-0 list-none p-0">
+        {items.map((r) => {
+          const otherId = direction === 'parent' ? r.parent_id : r.child_id
+          const otherName = direction === 'parent' ? r.parent_name : r.child_name
+          return (
+            <li key={r.id} className="vl-row flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <button type="button" className="vl-text-button" onClick={() => onSelectEnterprise(otherId)}>
+                  {otherName || `企业 #${otherId}`}
+                </button>
+                <div className="flex flex-wrap items-center gap-1 text-xs text-secondary">
+                  <Tag type="gray" size="sm">
+                    {REL_LABELS[r.relation_type] || r.relation_type}
+                    {r.holding_ratio > 0 ? ` ${r.holding_ratio}%` : ''}
+                  </Tag>
+                  {r.invest_amount && <span>出资 {r.invest_amount}</span>}
+                  {r.notes && <span className="truncate">{r.notes}</span>}
+                </div>
               </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex items-center">
                 <Button
+                  kind="ghost"
                   size="sm"
-                  variant="outline"
-                  className="h-7 text-xs"
                   onClick={() => {
-                    onSetGraphRoot(ent.id)
+                    onSetGraphRoot(otherId)
                     onOpenChange(false)
                   }}
                 >
-                  <GitFork className="h-3.5 w-3.5" /> 设为图谱中心
+                  设为中心
                 </Button>
-                <Button
-                  size="sm"
-                  className="h-7 text-xs"
-                  onClick={() => navigate(`/enterprise-agg?enterpriseId=${ent.id}`)}
-                >
-                  <Network className="h-3.5 w-3.5" /> 聚合测绘
-                </Button>
+                {canWrite && (
+                  <Button
+                    kind="danger--ghost"
+                    size="sm"
+                    hasIconOnly
+                    renderIcon={Unlink}
+                    iconDescription="解除该关联"
+                    tooltipPosition="left"
+                    onClick={() => onDeleteRelation(r.id)}
+                  />
+                )}
               </div>
-            </div>
-          )}
-        </SheetHeader>
+            </li>
+          )
+        })}
+      </ul>
+    )
+  }
 
-        <div className="flex-1 overflow-auto p-4 sm:p-6">
-          {isLoading ? (
-            <div className="py-12 text-center text-sm text-muted-foreground">正在加载企业详情...</div>
-          ) : error || !ent ? (
-            <div className="py-12 text-center text-sm text-destructive">
-              {error instanceof Error ? error.message : '无法加载企业详情'}
-            </div>
-          ) : (
-            <Tabs defaultValue="relations">
-              <TabsList className="w-full justify-start">
-                <TabsTrigger value="relations">
-                  股权与关联 ({parents.length + children.length})
-                </TabsTrigger>
-                <TabsTrigger value="icp">ICP 备案 ({icps.length})</TabsTrigger>
-                <TabsTrigger value="profile">企业档案</TabsTrigger>
-              </TabsList>
+  return (
+    <SidePanel
+      open={open}
+      onClose={() => onOpenChange(false)}
+      title={ent?.name ?? (isLoading ? '加载中...' : '企业详情')}
+      label="企业详情"
+      wide
+    >
+      {isLoading ? (
+        <InlineLoading description="正在加载企业详情..." />
+      ) : error || !ent ? (
+        <InlineNotification
+          kind="error"
+          lowContrast
+          hideCloseButton
+          title="无法加载企业详情"
+          subtitle={error instanceof Error ? error.message : ''}
+        />
+      ) : (
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-secondary">
+            {ent.status && <Tag type="outline" size="sm">{ent.status}</Tag>}
+            {ent.credit_code && <span className="font-mono">{ent.credit_code}</span>}
+            <span>
+              上游控股 {parents.length} · 下游子/关联 {children.length} · ICP {icps.length} · 资产{' '}
+              {detail?.asset_count ?? 0}
+            </span>
+          </div>
 
-              <TabsContent value="relations" className="mt-4 space-y-5">
-                {/* Upstream holding companies / shareholders */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-600 dark:text-amber-400">
-                      <ArrowUpRight className="h-3.5 w-3.5" />
-                      上级控股公司 / 股东 ({parents.length})
-                    </div>
-                    {canWrite && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-7 text-xs"
-                        onClick={() => onAddRelation(ent.id, 'parent')}
-                      >
-                        <Link2 className="h-3 w-3" /> 添加上级控股
-                      </Button>
-                    )}
-                  </div>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => navigate(`/enterprise-agg?enterpriseId=${ent.id}`)}>
+              聚合测绘
+            </Button>
+            <Button
+              kind="tertiary"
+              size="sm"
+              renderIcon={ChartNetwork}
+              onClick={() => {
+                onSetGraphRoot(ent.id)
+                onOpenChange(false)
+              }}
+            >
+              设为图谱中心
+            </Button>
+          </div>
 
-                  {parents.length === 0 ? (
-                    <div className="rounded-lg border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
-                      暂无上级控股公司 / 股东记录
+          <Tabs>
+            <TabList aria-label="企业详情">
+              <Tab>股权与关联 ({parents.length + children.length})</Tab>
+              <Tab>ICP 备案 ({icps.length})</Tab>
+              <Tab>企业档案</Tab>
+            </TabList>
+            <TabPanels>
+              <TabPanel className="!px-0">
+                <div className="flex flex-col gap-6">
+                  <section>
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="vl-heading flex items-center gap-1">
+                        <ArrowUpRight size={16} />
+                        上级控股公司 / 股东 ({parents.length})
+                      </h3>
+                      {canWrite && (
+                        <Button kind="ghost" size="sm" renderIcon={LinkIcon} onClick={() => onAddRelation(ent.id, 'parent')}>
+                          添加上级控股
+                        </Button>
+                      )}
                     </div>
-                  ) : (
-                    <div className="space-y-1.5">
-                      {parents.map((r) => (
-                        <div
-                          key={r.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-xs"
-                        >
-                          <div className="min-w-0 flex-1 space-y-0.5">
-                            <button
-                              type="button"
-                              onClick={() => onSelectEnterprise(r.parent_id)}
-                              className="truncate text-left font-medium text-foreground hover:text-primary cursor-pointer"
-                            >
-                              {r.parent_name || `企业 #${r.parent_id}`}
-                            </button>
-                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-                              <Badge variant="secondary" className="text-[10px]">
-                                {REL_LABELS[r.relation_type] || r.relation_type}
-                                {r.holding_ratio > 0 ? ` ${r.holding_ratio}%` : ''}
-                              </Badge>
-                              {r.invest_amount && <span>出资 {r.invest_amount}</span>}
-                              {r.notes && <span className="truncate">{r.notes}</span>}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-1">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-7 px-2 text-[11px] text-primary"
-                              onClick={() => {
-                                onSetGraphRoot(r.parent_id)
-                                onOpenChange(false)
-                              }}
-                            >
-                              设为中心
-                            </Button>
-                            {canWrite && (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                                title="解除该关联"
-                                onClick={() => onDeleteRelation(r.id)}
-                              >
-                                <Unlink className="h-3.5 w-3.5" />
-                              </Button>
-                            )}
-                          </div>
-                        </div>
-                      ))}
+                    {relationList(parents, 'parent', '暂无上级控股公司 / 股东记录')}
+                  </section>
+
+                  <section>
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="vl-heading flex items-center gap-1">
+                        <ArrowDownRight size={16} />
+                        下级子公司 / 对外投资 / 关联企业 ({children.length})
+                      </h3>
+                      {canWrite && (
+                        <Button kind="ghost" size="sm" renderIcon={LinkIcon} onClick={() => onAddRelation(ent.id, 'child')}>
+                          添加下级子公司
+                        </Button>
+                      )}
                     </div>
-                  )}
+                    {relationList(children, 'child', '暂无下级子公司或对外投资记录')}
+                  </section>
                 </div>
+              </TabPanel>
 
-                {/* Downstream subsidiaries / investments / affiliates */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-600 dark:text-sky-400">
-                      <ArrowDownRight className="h-3.5 w-3.5" />
-                      下级子公司 / 对外投资 / 关联企业 ({children.length})
-                    </div>
-                    {canWrite && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-7 text-xs"
-                        onClick={() => onAddRelation(ent.id, 'child')}
-                      >
-                        <Link2 className="h-3 w-3" /> 添加下级子公司
-                      </Button>
-                    )}
-                  </div>
-
-                  {children.length === 0 ? (
-                    <div className="rounded-lg border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
-                      暂无下级子公司或对外投资记录
-                    </div>
-                  ) : (
-                    <div className="space-y-1.5">
-                      {children.map((r) => (
-                        <div
-                          key={r.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-xs"
-                        >
-                          <div className="min-w-0 flex-1 space-y-0.5">
-                            <button
-                              type="button"
-                              onClick={() => onSelectEnterprise(r.child_id)}
-                              className="truncate text-left font-medium text-foreground hover:text-primary cursor-pointer"
-                            >
-                              {r.child_name || `企业 #${r.child_id}`}
-                            </button>
-                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-                              <Badge variant="secondary" className="text-[10px]">
-                                {REL_LABELS[r.relation_type] || r.relation_type}
-                                {r.holding_ratio > 0 ? ` ${r.holding_ratio}%` : ''}
-                              </Badge>
-                              {r.invest_amount && <span>出资 {r.invest_amount}</span>}
-                              {r.notes && <span className="truncate">{r.notes}</span>}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-1">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-7 px-2 text-[11px] text-primary"
-                              onClick={() => {
-                                onSetGraphRoot(r.child_id)
-                                onOpenChange(false)
-                              }}
-                            >
-                              设为中心
-                            </Button>
-                            {canWrite && (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                                title="解除该关联"
-                                onClick={() => onDeleteRelation(r.id)}
-                              >
-                                <Unlink className="h-3.5 w-3.5" />
-                              </Button>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </TabsContent>
-
-              <TabsContent value="icp" className="mt-4 space-y-2">
+              <TabPanel className="!px-0">
                 {icps.length === 0 ? (
-                  <div className="rounded-lg border border-dashed py-10 text-center text-xs text-muted-foreground">
-                    暂无关联的 ICP 备案记录，可在「ICP 备案」页面反查或导入
-                  </div>
+                  <div className="vl-empty">暂无关联的 ICP 备案记录，可在「ICP 备案」页面反查或导入</div>
                 ) : (
-                  <div className="space-y-1.5">
+                  <ul className="m-0 list-none p-0">
                     {icps.map((r) => (
-                      <div
-                        key={r.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2.5 text-xs"
-                      >
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="flex items-center gap-1.5">
-                            <Globe className="h-3.5 w-3.5 text-primary" />
-                            <span className="font-mono font-semibold text-primary">{r.domain}</span>
-                            <Badge variant="secondary" className="text-[10px]">
-                              {SOURCE_LABELS[r.source] || r.source}
-                            </Badge>
+                      <li key={r.id} className="vl-row flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-sm">{r.domain}</span>
+                            <Tag type="gray" size="sm">{SOURCE_LABELS[r.source] || r.source}</Tag>
                           </div>
-                          <div className="text-[11px] text-muted-foreground">
+                          <div className="text-xs text-secondary">
                             {r.service_license || r.main_license || '-'}
                             {r.site_name ? ` · ${r.site_name}` : ''}
                             {r.audit_time ? ` · ${r.audit_time}` : ''}
                           </div>
                         </div>
                         <Button
-                          variant="ghost"
+                          kind="ghost"
                           size="sm"
-                          className="h-7 px-2 text-xs text-primary"
+                          renderIcon={Radar}
                           onClick={() =>
                             navigate('/', {
                               state: {
@@ -329,16 +234,16 @@ export function EnterpriseDetailSheet({
                             })
                           }
                         >
-                          <Radar className="h-3.5 w-3.5" /> 测绘
+                          测绘
                         </Button>
-                      </div>
+                      </li>
                     ))}
-                  </div>
+                  </ul>
                 )}
-              </TabsContent>
+              </TabPanel>
 
-              <TabsContent value="profile" className="mt-4">
-                <div className="grid grid-cols-1 gap-3 rounded-lg border bg-muted/20 p-4 text-xs sm:grid-cols-2">
+              <TabPanel className="!px-0">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <ProfileItem label="企业名称" value={ent.name} />
                   <ProfileItem label="统一社会信用代码" value={ent.credit_code} mono />
                   <ProfileItem label="法定代表人" value={ent.legal_person} />
@@ -355,22 +260,20 @@ export function EnterpriseDetailSheet({
                     <ProfileItem label="备注" value={ent.notes} />
                   </div>
                 </div>
-              </TabsContent>
-            </Tabs>
-          )}
+              </TabPanel>
+            </TabPanels>
+          </Tabs>
         </div>
-      </SheetContent>
-    </Sheet>
+      )}
+    </SidePanel>
   )
 }
 
 function ProfileItem({ label, value, mono }: { label: string; value?: string; mono?: boolean }) {
   return (
-    <div className="space-y-0.5">
-      <div className="text-[11px] text-muted-foreground">{label}</div>
-      <div className={mono ? 'font-mono text-foreground break-all' : 'text-foreground break-words'}>
-        {value || '-'}
-      </div>
+    <div>
+      <div className="vl-stat-label">{label}</div>
+      <div className={mono ? 'font-mono text-sm break-all' : 'text-sm break-words'}>{value || '-'}</div>
     </div>
   )
 }

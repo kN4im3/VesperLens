@@ -1,16 +1,17 @@
-import { Copy, ExternalLink, Globe, Server, Shield, Terminal } from 'lucide-react'
-import { toast } from 'sonner'
+import { Button, CodeSnippet, Link, Tab, TabList, TabPanel, TabPanels, Tabs, Tag } from '@carbon/react'
+import { Copy } from '@carbon/icons-react'
+import { toast } from '@/lib/toast'
 import type { Asset } from '@/types'
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { ProviderTag } from '@/components/common/ProviderTag'
+import { SidePanel } from '@/components/common/SidePanel'
 
 interface AssetDetailSheetProps {
   asset: Asset | null
   open: boolean
   onOpenChange: (open: boolean) => void
 }
+
+const ENGINE_NAMES: Record<string, string> = { quake: '360 Quake', fofa: 'FOFA', zoomeye: 'ZoomEye' }
 
 export function AssetDetailSheet({ asset, open, onOpenChange }: AssetDetailSheetProps) {
   if (!asset) return null
@@ -19,64 +20,46 @@ export function AssetDetailSheet({ asset, open, onOpenChange }: AssetDetailSheet
     navigator.clipboard.writeText(text)
     toast.success(`已复制 ${label}`)
   }
+  const rawJSON = JSON.stringify(asset.raw_data ?? asset, null, 2)
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent>
-        <SheetHeader>
-          <div className="flex flex-wrap items-center gap-2 pr-8">
-            <SheetTitle className="font-mono text-base">
-              {asset.ip}:{asset.port}
-            </SheetTitle>
-            {asset.sources.map((src) => (
-              <Badge
-                key={src}
-                variant={src === 'quake' ? 'quake' : src === 'fofa' ? 'fofa' : 'zoomeye'}
-              >
-                {src === 'quake' ? '360 Quake' : src === 'fofa' ? 'FOFA' : 'ZoomEye'}
-              </Badge>
-            ))}
-            {asset.status_code > 0 && (
-              <Badge variant={asset.status_code < 400 ? 'success' : 'warning'}>
-                HTTP {asset.status_code}
-              </Badge>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-muted-foreground">
-            {asset.title && <span className="font-medium text-foreground">{asset.title}</span>}
-            {asset.url && (
-              <a
-                href={asset.url}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 text-primary hover:underline"
-              >
-                {asset.url}
-                <ExternalLink className="h-3 w-3" />
-              </a>
-            )}
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-6 px-2 text-xs"
-              onClick={() => copyText(`${asset.ip}:${asset.port}`, 'IP:Port')}
-            >
-              <Copy className="h-3 w-3" /> 复制地址
-            </Button>
-          </div>
-        </SheetHeader>
+    <SidePanel open={open} onClose={() => onOpenChange(false)} title={`${asset.ip}:${asset.port}`} label="资产详情">
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center gap-2">
+          {asset.sources.map((src) => (
+            <ProviderTag key={src} provider={src} label={ENGINE_NAMES[src] ?? src} />
+          ))}
+          {asset.status_code > 0 && (
+            <Tag type={asset.status_code < 400 ? 'green' : 'warm-gray'} size="sm">
+              HTTP {asset.status_code}
+            </Tag>
+          )}
+          <Button
+            kind="ghost"
+            size="sm"
+            renderIcon={Copy}
+            onClick={() => copyText(`${asset.ip}:${asset.port}`, 'IP:Port')}
+          >
+            复制地址
+          </Button>
+        </div>
+        {asset.title && <div>{asset.title}</div>}
+        {asset.url && (
+          <Link href={asset.url} target="_blank" rel="noreferrer" className="break-all">
+            {asset.url}
+          </Link>
+        )}
 
-        <div className="flex-1 overflow-auto p-4 sm:p-6">
-          <Tabs defaultValue="overview">
-            <TabsList className="w-full justify-start overflow-x-auto">
-              <TabsTrigger value="overview">资产概览</TabsTrigger>
-              <TabsTrigger value="banner">Banner / Header</TabsTrigger>
-              <TabsTrigger value="ssl">SSL 证书</TabsTrigger>
-              <TabsTrigger value="raw">原始 JSON</TabsTrigger>
-            </TabsList>
-
-            <TabsContent value="overview" className="space-y-5">
-              <div className="grid grid-cols-1 gap-3 rounded-lg border bg-muted/20 p-4 text-sm sm:grid-cols-2">
+        <Tabs>
+          <TabList aria-label="资产详情">
+            <Tab>资产概览</Tab>
+            <Tab>Banner / Header</Tab>
+            <Tab>SSL 证书</Tab>
+            <Tab>原始 JSON</Tab>
+          </TabList>
+          <TabPanels>
+            <TabPanel className="!px-0">
+              <dl className="m-0 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <InfoItem label="IP 地址" value={asset.ip} mono />
                 <InfoItem label="端口 / 传输层" value={`${asset.port} / ${asset.transport || 'tcp'}`} mono />
                 <InfoItem label="域名 / Host" value={asset.domain || asset.host || '-'} mono />
@@ -92,118 +75,69 @@ export function AssetDetailSheet({ asset, open, onOpenChange }: AssetDetailSheet
                 <InfoItem label="归属组织 (Org)" value={asset.org || '-'} />
                 <InfoItem label="ICP 备案" value={asset.icp || '-'} />
                 <InfoItem label="测绘更新时间" value={asset.updated_at || '-'} mono />
-              </div>
+              </dl>
 
               {asset.components && asset.components.length > 0 && (
-                <div className="space-y-2">
-                  <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                    <Server className="h-3.5 w-3.5" /> 识别组件与指纹 ({asset.components.length})
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
+                <div className="mt-6">
+                  <div className="vl-stat-label mb-2">识别组件与指纹 ({asset.components.length})</div>
+                  <div className="flex flex-wrap gap-1">
                     {asset.components.map((comp) => (
-                      <Badge key={comp} variant="secondary">
+                      <Tag key={comp} type="gray" size="sm">
                         {comp}
-                      </Badge>
+                      </Tag>
                     ))}
                   </div>
                 </div>
               )}
-            </TabsContent>
+            </TabPanel>
 
-            <TabsContent value="banner" className="space-y-4">
-              {asset.headers && (
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-                      <Globe className="h-3.5 w-3.5" /> HTTP 响应头
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-6 text-xs"
-                      onClick={() => copyText(asset.headers, 'HTTP Headers')}
-                    >
-                      <Copy className="h-3 w-3" /> 复制
-                    </Button>
-                  </div>
-                  <pre className="max-h-60 overflow-auto rounded-lg border bg-background/80 p-3 font-mono text-xs whitespace-pre-wrap break-all">
-                    {asset.headers}
-                  </pre>
-                </div>
-              )}
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-                    <Terminal className="h-3.5 w-3.5" /> 服务 Banner / 响应内容
-                  </span>
-                  {asset.banner && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-6 text-xs"
-                      onClick={() => copyText(asset.banner, 'Banner')}
-                    >
-                      <Copy className="h-3 w-3" /> 复制
-                    </Button>
-                  )}
-                </div>
-                <pre className="max-h-96 overflow-auto rounded-lg border bg-background/80 p-3 font-mono text-xs whitespace-pre-wrap break-all">
-                  {asset.banner || '无 Banner 数据'}
-                </pre>
+            <TabPanel className="!px-0">
+              <div className="flex flex-col gap-4">
+                {asset.headers && <Block label="HTTP 响应头" text={asset.headers} />}
+                <Block label="服务 Banner / 响应内容" text={asset.banner} empty="无 Banner 数据" />
               </div>
-            </TabsContent>
+            </TabPanel>
 
-            <TabsContent value="ssl" className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-                  <Shield className="h-3.5 w-3.5" /> SSL / TLS 证书信息
-                </span>
-                {asset.ssl && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-6 text-xs"
-                    onClick={() => copyText(asset.ssl, 'SSL 信息')}
-                  >
-                    <Copy className="h-3 w-3" /> 复制
-                  </Button>
-                )}
-              </div>
-              <pre className="max-h-[520px] overflow-auto rounded-lg border bg-background/80 p-3 font-mono text-xs whitespace-pre-wrap break-all">
-                {asset.ssl || '该资产未采集到 SSL/TLS 证书信息'}
-              </pre>
-            </TabsContent>
+            <TabPanel className="!px-0">
+              <Block label="SSL / TLS 证书信息" text={asset.ssl} empty="该资产未采集到 SSL/TLS 证书信息" />
+            </TabPanel>
 
-            <TabsContent value="raw" className="space-y-2">
-              <div className="flex justify-end">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-7 text-xs"
-                  onClick={() => copyText(JSON.stringify(asset.raw_data ?? asset, null, 2), '原始 JSON')}
-                >
-                  <Copy className="h-3 w-3" /> 复制 JSON
-                </Button>
-              </div>
-              <pre className="max-h-[520px] overflow-auto rounded-lg border bg-background/80 p-3 font-mono text-xs whitespace-pre-wrap break-all">
-                {JSON.stringify(asset.raw_data ?? asset, null, 2)}
-              </pre>
-            </TabsContent>
-          </Tabs>
-        </div>
-      </SheetContent>
-    </Sheet>
+            <TabPanel className="!px-0">
+              <Block label="原始 JSON" text={rawJSON} />
+            </TabPanel>
+          </TabPanels>
+        </Tabs>
+      </div>
+    </SidePanel>
+  )
+}
+
+/** A captured text blob (banner, headers, certificate): remote content, rendered as plain text only. */
+function Block({ label, text, empty }: { label: string; text?: string; empty?: string }) {
+  if (!text) return <div className="text-secondary">{empty}</div>
+  return (
+    <div>
+      <div className="vl-stat-label mb-2">{label}</div>
+      <CodeSnippet
+        type="multi"
+        wrapText
+        maxCollapsedNumberOfRows={20}
+        feedback="已复制"
+        copyButtonDescription={`复制${label}`}
+        showMoreText="展开全部"
+        showLessText="收起"
+      >
+        {text}
+      </CodeSnippet>
+    </div>
   )
 }
 
 function InfoItem({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
-    <div className="space-y-0.5">
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className={mono ? 'font-mono text-xs break-all' : 'text-xs break-all font-medium'}>
-        {value}
-      </div>
+    <div className="min-w-0">
+      <dt className="vl-stat-label">{label}</dt>
+      <dd className={mono ? 'm-0 break-all font-mono' : 'm-0 break-all'}>{value}</dd>
     </div>
   )
 }

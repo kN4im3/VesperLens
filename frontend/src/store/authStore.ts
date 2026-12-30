@@ -1,16 +1,12 @@
 import { create } from 'zustand'
 import type { User } from '@/types'
-import {
-  applyThemeConfig,
-  DEFAULT_THEME_CONFIG,
-  type ThemeConfig,
-} from '@/lib/theme'
+import { applyThemeMode, DEFAULT_THEME_MODE, isThemeMode, type ResolvedTheme, type ThemeMode } from '@/lib/theme'
 
 interface AuthState {
   token: string | null
   user: User | null
-  themeConfig: ThemeConfig
-  theme: 'dark' | 'light' // resolved effective theme
+  themeMode: ThemeMode
+  theme: ResolvedTheme // resolved effective theme
   setAuth: (token: string, user: User) => void
   setUser: (user: User) => void
   /**
@@ -21,8 +17,7 @@ interface AuthState {
    */
   replaceSession: (expectedToken: string | null, token: string) => boolean
   logout: () => void
-  setThemeConfig: (patch: Partial<ThemeConfig>) => void
-  resetThemeConfig: () => void
+  setThemeMode: (mode: ThemeMode) => void
   toggleTheme: () => void
 }
 
@@ -47,26 +42,30 @@ function loadInitialUser(): User | null {
   }
 }
 
-function loadInitialThemeConfig(): ThemeConfig {
+// Earlier versions stored a whole theme object under the same key; only its mode is still meaningful.
+function loadInitialThemeMode(): ThemeMode {
   try {
     const raw = readWithLegacy(THEME_CONFIG_KEY, LEGACY_THEME_CONFIG_KEY)
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<ThemeConfig>
-      return { ...DEFAULT_THEME_CONFIG, ...parsed }
-    }
+    const mode: unknown = raw ? (JSON.parse(raw) as { mode?: unknown }).mode : undefined
+    if (isThemeMode(mode)) return mode
   } catch {
     // ignore invalid storage
   }
-  return DEFAULT_THEME_CONFIG
+  return DEFAULT_THEME_MODE
 }
 
-const initialThemeConfig = loadInitialThemeConfig()
-const initialResolved = applyThemeConfig(initialThemeConfig)
+function saveThemeMode(mode: ThemeMode) {
+  localStorage.setItem(THEME_CONFIG_KEY, JSON.stringify({ mode }))
+  return applyThemeMode(mode)
+}
+
+const initialThemeMode = loadInitialThemeMode()
+const initialResolved = applyThemeMode(initialThemeMode)
 
 export const useAuthStore = create<AuthState>((set, get) => ({
   token: readWithLegacy(TOKEN_KEY, LEGACY_TOKEN_KEY),
   user: loadInitialUser(),
-  themeConfig: initialThemeConfig,
+  themeMode: initialThemeMode,
   theme: initialResolved,
 
   setAuth: (token, user) => {
@@ -103,27 +102,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ token: null, user: null })
   },
 
-  setThemeConfig: (patch) =>
-    set((state) => {
-      const next: ThemeConfig = { ...state.themeConfig, ...patch }
-      localStorage.setItem(THEME_CONFIG_KEY, JSON.stringify(next))
-      const resolved = applyThemeConfig(next)
-      return { themeConfig: next, theme: resolved }
-    }),
-
-  resetThemeConfig: () =>
-    set(() => {
-      localStorage.setItem(THEME_CONFIG_KEY, JSON.stringify(DEFAULT_THEME_CONFIG))
-      const resolved = applyThemeConfig(DEFAULT_THEME_CONFIG)
-      return { themeConfig: DEFAULT_THEME_CONFIG, theme: resolved }
-    }),
+  setThemeMode: (mode) => set({ themeMode: mode, theme: saveThemeMode(mode) }),
 
   toggleTheme: () =>
     set((state) => {
-      const nextMode = state.theme === 'dark' ? 'light' : 'dark'
-      const next: ThemeConfig = { ...state.themeConfig, mode: nextMode }
-      localStorage.setItem(THEME_CONFIG_KEY, JSON.stringify(next))
-      const resolved = applyThemeConfig(next)
-      return { themeConfig: next, theme: resolved }
+      const next: ThemeMode = state.theme === 'dark' ? 'light' : 'dark'
+      return { themeMode: next, theme: saveThemeMode(next) }
     }),
 }))

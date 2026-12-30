@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { Toaster } from 'sonner'
 import { api, ApiError } from '@/lib/api'
 import { useAuthStore } from '@/store/authStore'
+import { Toaster } from '@/lib/toast'
 import { AppLayout } from '@/components/layout/AppLayout'
 import { ForcePasswordChange } from '@/components/ForcePasswordChange'
 import { LoginPage } from '@/pages/LoginPage'
@@ -58,7 +58,7 @@ function ProtectedRoute({
 }
 
 function SessionHydrator() {
-  const { token, setUser, logout, themeConfig, setThemeConfig } = useAuthStore()
+  const { token, setUser, logout, themeMode, setThemeMode } = useAuthStore()
   const prevTokenRef = useRef<string | null>(token)
 
   useEffect(() => {
@@ -84,19 +84,17 @@ function SessionHydrator() {
   }, [token, setUser, logout])
 
   useEffect(() => {
-    if (themeConfig.mode !== 'system' || !window.matchMedia) return
+    if (themeMode !== 'system' || !window.matchMedia) return
     const mq = window.matchMedia('(prefers-color-scheme: dark)')
-    const onChange = () => setThemeConfig({ mode: 'system' })
+    const onChange = () => setThemeMode('system')
     mq.addEventListener('change', onChange)
     return () => mq.removeEventListener('change', onChange)
-  }, [themeConfig.mode, setThemeConfig])
+  }, [themeMode, setThemeMode])
 
   return null
 }
 
 export default function App() {
-  const theme = useAuthStore((s) => s.theme)
-
   return (
     <QueryClientProvider client={queryClient}>
       <SessionHydrator />
@@ -139,7 +137,7 @@ export default function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
-      <Toaster richColors position="top-right" theme={theme} />
+      <Toaster />
     </QueryClientProvider>
   )
 }

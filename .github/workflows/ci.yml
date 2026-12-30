@@ -95,6 +95,9 @@ jobs:
     name: Frontend (typecheck, build)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      # @carbon/react ships an install-time telemetry collector (@ibm/telemetry-js); keep it off.
+      IBM_TELEMETRY_DISABLED: "true"
     defaults:
       run:
         working-directory: frontend

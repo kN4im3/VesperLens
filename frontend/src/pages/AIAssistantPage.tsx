@@ -2,33 +2,43 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Bot,
+  Button,
+  CodeSnippet,
+  ContentSwitcher,
+  InlineLoading,
+  InlineNotification,
+  Select,
+  SelectItem,
+  Switch,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  Tag,
+  TextArea,
+  Tile,
+} from '@carbon/react'
+import {
+  Add,
   ChevronDown,
   ChevronRight,
-  Copy,
-  ExternalLink,
-  Loader2,
-  MessageSquarePlus,
-  PanelLeft,
+  Launch,
   Send,
-  Sparkles,
-  Trash2,
-  User as UserIcon,
-  Wand2,
-  Wrench,
-  Zap,
-  X,
-} from 'lucide-react'
-import { toast } from 'sonner'
+  SidePanelOpen,
+  Tools,
+  TrashCan,
+} from '@carbon/icons-react'
+import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
 import { cn, formatRelativeTime } from '@/lib/utils'
 import { useAuthStore } from '@/store/authStore'
 import { useSyncedEngineSelection } from '@/components/common/EngineSelector'
 import { AssetDetailSheet } from '@/components/search/AssetDetailSheet'
 import type { AIMessage, AIToolTrace, Asset } from '@/types'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Card, CardContent } from '@/components/ui/card'
+import { ProviderTag } from '@/components/common/ProviderTag'
+import { SidePanel } from '@/components/common/SidePanel'
 
 const STARTER_PROMPTS = [
   '查中国境内 443 端口运行 Nginx 且标题包含管理后台的资产',
@@ -43,17 +53,14 @@ function renderInlineFormatted(text: string, keyPrefix: string) {
     const key = `${keyPrefix}-${idx}`
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return (
-        <strong key={key} className="font-semibold text-foreground">
+        <strong key={key} className="font-semibold">
           {part.slice(2, -2)}
         </strong>
       )
     }
     if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
       return (
-        <code
-          key={key}
-          className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground"
-        >
+        <code key={key} className="vl-inline-code">
           {part.slice(1, -1)}
         </code>
       )
@@ -85,31 +92,26 @@ function SafeMarkdownContent({ content }: { content: string }) {
     return result
   }, [content])
 
-  const copyCode = (code: string) => {
-    navigator.clipboard.writeText(code)
-    toast.success('已复制代码')
-  }
-
   return (
     <div className="space-y-2 text-sm leading-relaxed break-words">
       {blocks.map((block, bIdx) => {
         if (block.type === 'code') {
           return (
-            <div key={bIdx} className="overflow-hidden rounded-md border bg-muted/60">
-              <div className="flex items-center justify-between border-b bg-muted px-2.5 py-1 text-[11px] text-muted-foreground">
-                <span className="font-mono">{block.lang || 'text'}</span>
-                <button
-                  type="button"
-                  onClick={() => copyCode(block.body)}
-                  className="inline-flex items-center gap-1 hover:text-foreground cursor-pointer"
-                >
-                  <Copy className="h-3 w-3" />
-                  复制
-                </button>
-              </div>
-              <pre className="overflow-x-auto p-2.5 font-mono text-xs leading-5">
-                <code>{block.body}</code>
-              </pre>
+            <div key={bIdx}>
+              <div className="vl-stat-label font-mono">{block.lang || 'text'}</div>
+              <CodeSnippet
+                type="multi"
+                minCollapsedNumberOfRows={1}
+                wrapText
+                copyText={block.body}
+                onClick={() => toast.success('已复制代码')}
+                aria-label="复制代码"
+                feedback="已复制"
+                showMoreText="展开"
+                showLessText="收起"
+              >
+                {block.body}
+              </CodeSnippet>
             </div>
           )
         }
@@ -122,7 +124,7 @@ function SafeMarkdownContent({ content }: { content: string }) {
               if (!trimmed) return <div key={lIdx} className="h-1" />
               if (trimmed.startsWith('### ')) {
                 return (
-                  <div key={lIdx} className="pt-1 text-xs font-semibold text-foreground">
+                  <div key={lIdx} className="pt-1 font-semibold">
                     {renderInlineFormatted(trimmed.slice(4), `${bIdx}-${lIdx}`)}
                   </div>
                 )
@@ -130,7 +132,7 @@ function SafeMarkdownContent({ content }: { content: string }) {
               if (trimmed.startsWith('## ') || trimmed.startsWith('# ')) {
                 const heading = trimmed.replace(/^#+\s+/, '')
                 return (
-                  <div key={lIdx} className="pt-1 text-sm font-semibold text-foreground">
+                  <div key={lIdx} className="pt-1 text-base font-semibold">
                     {renderInlineFormatted(heading, `${bIdx}-${lIdx}`)}
                   </div>
                 )
@@ -138,7 +140,7 @@ function SafeMarkdownContent({ content }: { content: string }) {
               if (/^[-*•]\s+/.test(trimmed)) {
                 return (
                   <div key={lIdx} className="flex items-start gap-2 pl-1">
-                    <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-primary/70" />
+                    <span className="vl-bullet" />
                     <span className="flex-1">
                       {renderInlineFormatted(trimmed.replace(/^[-*•]\s+/, ''), `${bIdx}-${lIdx}`)}
                     </span>
@@ -149,7 +151,7 @@ function SafeMarkdownContent({ content }: { content: string }) {
                 const numMatch = trimmed.match(/^(\d+\.)\s+(.*)$/)
                 return (
                   <div key={lIdx} className="flex items-start gap-1.5 pl-1">
-                    <span className="shrink-0 font-mono text-xs text-muted-foreground">
+                    <span className="shrink-0 font-mono text-secondary">
                       {numMatch?.[1]}
                     </span>
                     <span className="flex-1">
@@ -174,52 +176,41 @@ function ToolTraceList({ traces }: { traces: AIToolTrace[] }) {
   if (traces.length === 0) return null
 
   return (
-    <div className="mb-2 rounded-md border bg-muted/30 p-2">
+    <div className="vl-trace mb-3">
       <button
         type="button"
+        className="vl-list-button flex w-full items-center justify-between gap-2"
+        aria-expanded={expanded}
         onClick={() => setExpanded((v) => !v)}
-        className="flex w-full items-center justify-between gap-2 text-left text-[11px] font-medium text-muted-foreground hover:text-foreground cursor-pointer"
       >
-        <span className="inline-flex items-center gap-1.5">
-          <Wrench className="h-3 w-3 text-primary" />
+        <span className="flex items-center gap-2 text-xs text-secondary">
+          <Tools size={16} />
           已调用 {traces.length} 项工具
         </span>
-        {expanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+        {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
       </button>
 
-      <div className="mt-1.5 flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap gap-1 px-3 pb-2">
         {traces.map((t, i) => (
-          <Badge
+          <Tag
             key={i}
-            variant={
-              t.status === 'error'
-                ? 'destructive'
-                : t.status === 'fallback'
-                ? 'warning'
-                : t.from_cache
-                ? 'outline'
-                : 'default'
-            }
-            className="gap-1 text-[10px] font-normal"
+            size="sm"
+            type={t.status === 'error' ? 'red' : t.status === 'fallback' ? 'warm-gray' : t.from_cache ? 'outline' : 'blue'}
             title={t.summary}
           >
-            <span>{t.label}</span>
-            {typeof t.count === 'number' && t.count > 0 && <span>· {t.count} 条</span>}
-            {t.status === 'ok' && t.name === 'search_assets' && (
-              <span>· {t.from_cache ? '缓存' : '实时'}</span>
-            )}
-            {typeof t.duration_ms === 'number' && t.duration_ms > 0 && (
-              <span className="opacity-75">({t.duration_ms}ms)</span>
-            )}
-          </Badge>
+            {t.label}
+            {typeof t.count === 'number' && t.count > 0 ? ` · ${t.count} 条` : ''}
+            {t.status === 'ok' && t.name === 'search_assets' ? ` · ${t.from_cache ? '缓存' : '实时'}` : ''}
+            {typeof t.duration_ms === 'number' && t.duration_ms > 0 ? ` (${t.duration_ms}ms)` : ''}
+          </Tag>
         ))}
       </div>
 
       {expanded && (
-        <div className="mt-2 space-y-1 border-t pt-2 text-[11px] text-muted-foreground">
+        <div className="px-3 pb-2 text-xs text-secondary">
           {traces.map((t, i) => (
             <div key={i} className="flex items-start gap-2">
-              <span className="shrink-0 font-mono text-foreground">{t.name}:</span>
+              <span className="shrink-0 font-mono">{t.name}:</span>
               <span className="break-all">{t.summary}</span>
             </div>
           ))}
@@ -300,7 +291,7 @@ export function AIAssistantPage() {
 
   // Auto-scroll to latest message
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' })
+    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
   }, [messages.length])
 
   const loadConversation = async (id: number) => {
@@ -443,188 +434,134 @@ export function AIAssistantPage() {
   }
 
   const sidebarContent = (
-    <div className="flex h-full flex-col gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <Button onClick={handleNewChat} size="sm" className="w-full justify-center gap-1.5">
-          <MessageSquarePlus className="h-4 w-4" />
-          新建对话
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-8 w-8 shrink-0 md:hidden"
-          onClick={() => setHistoryDrawerOpen(false)}
-        >
-          <X className="h-4 w-4" />
-        </Button>
-      </div>
+    <div className="flex h-full min-h-0 flex-col">
+      <Button className="!w-full !max-w-full" size="md" renderIcon={Add} onClick={handleNewChat}>
+        新建对话
+      </Button>
 
-      <div className="flex-1 space-y-1 overflow-y-auto pr-0.5">
+      <div className="min-h-0 flex-1 overflow-y-auto">
         {conversations.length === 0 ? (
-          <div className="px-2 py-8 text-center text-xs text-muted-foreground">
-            暂无历史对话
-          </div>
+          <div className="vl-empty">暂无历史对话</div>
         ) : (
-          conversations.map((conv) => (
-            <div
-              key={conv.id}
-              onClick={() => loadConversation(conv.id)}
-              className={cn(
-                'group flex cursor-pointer items-start justify-between gap-2 rounded-md border px-2.5 py-2 text-xs transition-colors',
-                activeConvId === conv.id
-                  ? 'border-primary/40 bg-primary/10 text-foreground'
-                  : 'border-transparent hover:bg-accent/70 text-muted-foreground hover:text-foreground'
-              )}
-            >
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="truncate font-medium text-foreground">{conv.title}</div>
-                <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-                  <Badge variant="outline" className="h-4 px-1 text-[9px]">
-                    {conv.mode === 'syntax' ? '语法' : '查询'}
-                  </Badge>
-                  <span>{formatRelativeTime(conv.updated_at)}</span>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  deleteConvMutation.mutate(conv.id)
-                }}
-                title="删除对话"
-                className="rounded p-1 text-muted-foreground opacity-70 hover:bg-destructive/10 hover:text-destructive hover:opacity-100 md:opacity-0 md:group-hover:opacity-100 cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          ))
+          <ul className="m-0 list-none p-0">
+            {conversations.map((conv) => (
+              <li key={conv.id} className={cn('vl-list-item', activeConvId === conv.id && 'vl-list-item--active')}>
+                <button
+                  type="button"
+                  className="vl-list-button"
+                  aria-current={activeConvId === conv.id ? 'true' : undefined}
+                  onClick={() => loadConversation(conv.id)}
+                >
+                  <span className="block truncate">{conv.title}</span>
+                  <span className="block truncate text-xs text-secondary">
+                    {conv.mode === 'syntax' ? '语法' : '查询'} · {formatRelativeTime(conv.updated_at)}
+                  </span>
+                </button>
+                <Button
+                  kind="danger--ghost"
+                  size="sm"
+                  hasIconOnly
+                  renderIcon={TrashCan}
+                  iconDescription="删除对话"
+                  tooltipPosition="left"
+                  onClick={() => deleteConvMutation.mutate(conv.id)}
+                />
+              </li>
+            ))}
+          </ul>
         )}
       </div>
     </div>
   )
 
   return (
-    <div className="flex h-[calc(100vh-8.5rem)] min-h-[560px] gap-4">
-      {/* Desktop Conversation Sidebar */}
-      <aside className="hidden w-64 shrink-0 rounded-xl border bg-card p-3 md:flex md:flex-col">
+    <div className="vl-chat">
+      {/* Desktop conversation list */}
+      <aside className="vl-panel hidden w-64 shrink-0 md:flex md:flex-col">{sidebarContent}</aside>
+
+      {/* Mobile conversation drawer */}
+      <SidePanel open={historyDrawerOpen} onClose={() => setHistoryDrawerOpen(false)} title="对话历史">
         {sidebarContent}
-      </aside>
+      </SidePanel>
 
-      {/* Mobile Conversation Drawer */}
-      {historyDrawerOpen && (
-        <div className="fixed inset-0 z-50 flex md:hidden">
-          <div
-            className="fixed inset-0 bg-black/50"
-            onClick={() => setHistoryDrawerOpen(false)}
-          />
-          <aside className="relative z-10 flex h-full w-72 max-w-[82vw] flex-col border-r bg-card p-3 shadow-xl">
-            {sidebarContent}
-          </aside>
-        </div>
-      )}
-
-      {/* Main Chat Area */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card">
-        {/* Top Control Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b px-3 py-2.5 sm:px-4">
+      <div className="vl-panel flex min-w-0 flex-1 flex-col overflow-hidden">
+        {/* Top control bar */}
+        <div className="vl-panel-header flex-wrap">
           <div className="flex flex-wrap items-center gap-2">
             <Button
-              variant="outline"
-              size="icon"
-              className="h-8 w-8 md:hidden"
+              className="md:!hidden"
+              kind="ghost"
+              size="sm"
+              hasIconOnly
+              renderIcon={SidePanelOpen}
+              iconDescription="对话历史"
+              tooltipAlignment="start"
               onClick={() => setHistoryDrawerOpen(true)}
-              title="对话历史"
-            >
-              <PanelLeft className="h-4 w-4" />
-            </Button>
-
-            <div className="flex items-center gap-1.5">
-              <Bot className="h-4 w-4 text-primary" />
-              <select
+            />
+            <div className="w-56">
+              <Select
+                id="ai-model"
+                size="sm"
+                labelText="大模型"
+                hideLabel
                 value={selectedLLMId ?? ''}
-                onChange={(e) => setSelectedLLMId(e.target.value ? Number(e.target.value) : undefined)}
                 disabled={enabledLLMs.length === 0}
-                className="h-8 max-w-[200px] rounded-md border bg-background px-2 text-xs font-medium"
+                onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
+                  setSelectedLLMId(e.target.value ? Number(e.target.value) : undefined)
+                }
               >
                 {enabledLLMs.length === 0 ? (
-                  <option value="">暂无可用模型</option>
+                  <SelectItem value="" text="暂无可用模型" />
                 ) : (
-                  enabledLLMs.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name} ({m.model})
-                    </option>
-                  ))
+                  enabledLLMs.map((m) => <SelectItem key={m.id} value={m.id} text={`${m.name} (${m.model})`} />)
                 )}
-              </select>
+              </Select>
             </div>
 
             {enabledIds.length > 0 && (
-              <Badge variant="outline" className="hidden h-6 gap-1 text-[10px] sm:inline-flex">
-                <Sparkles className="h-3 w-3 text-primary" />
+              <Tag type="outline" size="sm" className="!hidden sm:!inline-flex">
                 引擎：{selectedProviders.length > 0 ? selectedProviders.join(', ') : enabledIds.join(', ')}
-              </Badge>
+              </Tag>
             )}
           </div>
 
-          {/* Mode Toggle (1.A) */}
-          <div className="inline-flex rounded-md border bg-muted/40 p-0.5 text-xs">
-            <button
-              type="button"
-              onClick={() => setMode('agent')}
-              className={cn(
-                'inline-flex items-center gap-1 rounded px-2.5 py-1 font-medium transition-colors cursor-pointer',
-                mode === 'agent'
-                  ? 'bg-background text-foreground shadow-xs'
-                  : 'text-muted-foreground hover:text-foreground'
-              )}
-              title="自动调用测绘与企业工具（缓存优先，单次最多返回 20 条）"
+          <div className="w-64">
+            <ContentSwitcher
+              size="sm"
+              selectedIndex={mode === 'agent' ? 0 : 1}
+              onChange={({ name }: { name?: string | number }) => setMode(name as 'agent' | 'syntax')}
             >
-              <Zap className="h-3.5 w-3.5 text-primary" />
-              直接帮我查
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('syntax')}
-              className={cn(
-                'inline-flex items-center gap-1 rounded px-2.5 py-1 font-medium transition-colors cursor-pointer',
-                mode === 'syntax'
-                  ? 'bg-background text-foreground shadow-xs'
-                  : 'text-muted-foreground hover:text-foreground'
-              )}
-              title="仅调用语法翻译工具生成三引擎语句，消耗 0 测绘积分"
-            >
-              <Wand2 className="h-3.5 w-3.5" />
-              仅生成语法
-              <span className="hidden text-[10px] text-muted-foreground sm:inline">0 积分</span>
-            </button>
+              <Switch name="agent" text="直接帮我查" title="自动调用测绘与企业工具（缓存优先，单次最多返回 20 条）" />
+              <Switch name="syntax" text="仅生成语法" title="仅调用语法翻译工具生成三引擎语句，消耗 0 测绘积分" />
+            </ContentSwitcher>
           </div>
         </div>
 
-        {/* Messages Area */}
-        <div className="flex-1 space-y-4 overflow-y-auto px-3 py-4 sm:px-5">
+        {/* Messages */}
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4" role="log" aria-label="对话内容">
           {enabledLLMs.length === 0 && (
-            <Card className="border-amber-500/40 bg-amber-500/10">
-              <CardContent className="flex flex-wrap items-center justify-between gap-3 p-3 text-xs">
-                <span>
-                  尚未配置或启用任何大模型。{isAdmin ? '请先添加并启用至少一个模型厂商。' : '请联系管理员在「大模型配置」中添加模型。'}
-                </span>
-                {isAdmin && (
-                  <Button asChild size="sm" variant="outline" className="h-7 text-xs">
-                    <Link to="/llm">前往大模型配置</Link>
-                  </Button>
-                )}
-              </CardContent>
-            </Card>
+            <div className="flex flex-wrap items-center gap-2">
+              <InlineNotification
+                kind="warning"
+                lowContrast
+                hideCloseButton
+                className="!m-0 !max-w-full flex-1"
+                title="尚未配置或启用任何大模型。"
+                subtitle={isAdmin ? '请先添加并启用至少一个模型厂商。' : '请联系管理员在「大模型配置」中添加模型。'}
+              />
+              {isAdmin && (
+                <Button as={Link} to="/llm" kind="tertiary" size="sm">
+                  前往大模型配置
+                </Button>
+              )}
+            </div>
           )}
 
           {messages.length === 0 && !chatMutation.isPending ? (
-            <div className="flex h-full flex-col items-center justify-center gap-5 py-8">
-              <div className="space-y-1.5 text-center">
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-                  <Bot className="h-6 w-6" />
-                </div>
-                <h2 className="text-lg font-semibold">VesperLens AI 助手</h2>
-                <p className="max-w-md text-xs text-muted-foreground">
+            <div className="my-auto flex flex-col items-center gap-6 py-6">
+              <div className="text-center">
+                <h2 className="vl-title">VesperLens AI 助手</h2>
+                <p className="vl-description max-w-md">
                   {mode === 'agent'
                     ? '当前为「直接帮我查」模式：自动调用资产测绘（缓存优先、单次上限 20 条）、企业情报、ICP 备案与平台积分工具。'
                     : '当前为「仅生成语法」模式：不发起实时资产请求，0 积分生成三引擎查询语法并支持一键跳转资产测绘。'}
@@ -636,9 +573,9 @@ export function AIAssistantPage() {
                   <button
                     key={prompt}
                     type="button"
-                    onClick={() => handleSend(prompt)}
+                    className="vl-prompt"
                     disabled={enabledLLMs.length === 0}
-                    className="rounded-lg border bg-muted/25 p-3 text-left text-xs text-foreground transition-colors hover:border-primary/40 hover:bg-primary/5 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                    onClick={() => handleSend(prompt)}
                   >
                     {prompt}
                   </button>
@@ -649,177 +586,134 @@ export function AIAssistantPage() {
             messages.map((msg) => {
               const isUser = msg.role === 'user'
               return (
-                <div
-                  key={msg.id}
-                  className={cn('flex gap-2.5 sm:gap-3', isUser ? 'justify-end' : 'justify-start')}
-                >
-                  {!isUser && (
-                    <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-                      <Bot className="h-4 w-4" />
-                    </div>
-                  )}
-
+                <div key={msg.id} className={cn('flex', isUser ? 'justify-end' : 'justify-start')}>
                   <div
-                    className={cn(
-                      'min-w-0 max-w-[90%] rounded-xl px-3.5 py-2.5 sm:max-w-[82%]',
-                      isUser
-                        ? 'bg-primary text-primary-foreground'
-                        : 'border bg-background text-foreground'
-                    )}
+                    className={cn('vl-message', isUser ? 'vl-message--user' : 'vl-message--assistant')}
+                    data-role={msg.role}
                   >
+                    <span className="cds--visually-hidden">{isUser ? '我' : 'AI 助手'}：</span>
                     {isUser ? (
-                      <div className="whitespace-pre-wrap text-sm leading-relaxed break-words">
-                        {msg.content}
-                      </div>
+                      <div className="whitespace-pre-wrap break-words">{msg.content}</div>
                     ) : (
                       <div>
-                        {msg.tool_calls && msg.tool_calls.length > 0 && (
-                          <ToolTraceList traces={msg.tool_calls} />
-                        )}
+                        {msg.tool_calls && msg.tool_calls.length > 0 && <ToolTraceList traces={msg.tool_calls} />}
 
                         <SafeMarkdownContent content={msg.content} />
 
                         {msg.assets_preview && msg.assets_preview.length > 0 && (
-                          <div className="mt-3 overflow-hidden rounded-lg border">
-                            <div className="flex items-center justify-between border-b bg-muted/40 px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground">
-                              <span>资产预览（共 {msg.assets_preview.length} 条，点击查看详情）</span>
+                          <div className="mt-3">
+                            <div className="vl-stat-label mb-1">
+                              资产预览（共 {msg.assets_preview.length} 条，点击查看详情）
                             </div>
-                            <div className="overflow-x-auto">
-                              <table className="w-full text-left text-xs">
-                                <thead className="border-b bg-muted/20 text-[11px] text-muted-foreground">
-                                  <tr>
-                                    <th className="px-2.5 py-1.5 font-medium">IP:端口</th>
-                                    <th className="px-2.5 py-1.5 font-medium">域名 / 标题</th>
-                                    <th className="px-2.5 py-1.5 font-medium">服务 / 组件</th>
-                                    <th className="px-2.5 py-1.5 font-medium">来源</th>
-                                  </tr>
-                                </thead>
-                                <tbody className="divide-y">
+                            <div className="vl-table-wrap">
+                              <Table size="sm" aria-label="资产预览">
+                                <TableHead>
+                                  <TableRow>
+                                    {['IP:端口', '域名 / 标题', '服务 / 组件', '来源'].map((h) => (
+                                      <TableHeader key={h}>{h}</TableHeader>
+                                    ))}
+                                  </TableRow>
+                                </TableHead>
+                                <TableBody>
                                   {msg.assets_preview.map((a, idx) => (
-                                    <tr
+                                    <TableRow
                                       key={a.id || `${a.ip}:${a.port}-${idx}`}
+                                      className="vl-clickable"
+                                      tabIndex={0}
                                       onClick={() => setDetailAsset(a)}
-                                      className="cursor-pointer transition-colors hover:bg-accent/60"
+                                      onKeyDown={(e: React.KeyboardEvent) => {
+                                        if (e.key === 'Enter') setDetailAsset(a)
+                                      }}
                                     >
-                                      <td className="whitespace-nowrap px-2.5 py-1.5 font-mono text-[11px]">
+                                      <TableCell className="whitespace-nowrap font-mono">
                                         {a.ip}:{a.port}
-                                      </td>
-                                      <td className="max-w-[220px] truncate px-2.5 py-1.5 text-[11px]">
+                                      </TableCell>
+                                      <TableCell className="max-w-[220px] truncate">
                                         {a.title || a.domain || a.url || '-'}
-                                      </td>
-                                      <td className="max-w-[140px] truncate px-2.5 py-1.5 text-[11px] text-muted-foreground">
+                                      </TableCell>
+                                      <TableCell className="max-w-[140px] truncate">
                                         {[a.service, a.product].filter(Boolean).join(' / ') || '-'}
-                                      </td>
-                                      <td className="whitespace-nowrap px-2.5 py-1.5">
+                                      </TableCell>
+                                      <TableCell>
                                         <div className="flex gap-1">
                                           {(a.sources || []).map((src) => (
-                                            <Badge
-                                              key={src}
-                                              variant={
-                                                src === 'quake'
-                                                  ? 'quake'
-                                                  : src === 'fofa'
-                                                  ? 'fofa'
-                                                  : 'zoomeye'
-                                              }
-                                              className="h-4 px-1 text-[9px]"
-                                            >
-                                              {src}
-                                            </Badge>
+                                            <ProviderTag key={src} provider={src} />
                                           ))}
                                         </div>
-                                      </td>
-                                    </tr>
+                                      </TableCell>
+                                    </TableRow>
                                   ))}
-                                </tbody>
-                              </table>
+                                </TableBody>
+                              </Table>
                             </div>
                           </div>
                         )}
 
                         {msg.structured_query && (
-                          <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-2.5">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-7 gap-1.5 text-xs"
-                              onClick={() => openInSearchPage(msg)}
-                            >
-                              <ExternalLink className="h-3.5 w-3.5 text-primary" />
+                          <div className="mt-3">
+                            <Button kind="tertiary" size="sm" renderIcon={Launch} onClick={() => openInSearchPage(msg)}>
                               在资产测绘中打开 / 全量导出
                             </Button>
                           </div>
                         )}
 
                         {(msg.provider_name || msg.model_used) && (
-                          <div className="mt-2 text-[10px] text-muted-foreground">
+                          <div className="mt-2 text-xs text-helper">
                             {[msg.provider_name, msg.model_used].filter(Boolean).join(' · ')}
                           </div>
                         )}
                       </div>
                     )}
                   </div>
-
-                  {isUser && (
-                    <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
-                      <UserIcon className="h-4 w-4" />
-                    </div>
-                  )}
                 </div>
               )
             })
           )}
 
           {chatMutation.isPending && (
-            <div className="flex items-start gap-2.5">
-              <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-                <Bot className="h-4 w-4" />
-              </div>
-              <div className="inline-flex items-center gap-2 rounded-xl border bg-background px-3.5 py-2.5 text-xs text-muted-foreground">
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-                AI 正在思考并调用工具...
-              </div>
-            </div>
+            <Tile className="self-start">
+              <InlineLoading description="AI 正在思考并调用工具..." />
+            </Tile>
           )}
 
           <div ref={endRef} />
         </div>
 
-        {/* Bottom Composer */}
-        <div className="border-t bg-muted/15 p-3">
+        {/* Composer */}
+        <div className="vl-composer">
           <div className="flex items-end gap-2">
-            <textarea
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault()
-                  handleSend()
+            <div className="min-w-0 flex-1">
+              <TextArea
+                id="ai-input"
+                labelText="输入消息"
+                hideLabel
+                rows={2}
+                maxLength={8000}
+                value={input}
+                onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setInput(e.target.value)}
+                onKeyDown={(e: React.KeyboardEvent) => {
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault()
+                    handleSend()
+                  }
+                }}
+                placeholder={
+                  mode === 'agent'
+                    ? '输入测绘需求，例如：查上海 443 端口的 Nginx 服务...（Enter 发送，Shift+Enter 换行）'
+                    : '描述你想生成的测绘条件...（仅生成语法，0 积分）'
                 }
-              }}
-              rows={2}
-              maxLength={8000}
-              placeholder={
-                mode === 'agent'
-                  ? '输入测绘需求，例如：查上海 443 端口的 Nginx 服务...（Enter 发送，Shift+Enter 换行）'
-                  : '描述你想生成的测绘条件...（仅生成语法，0 积分）'
-              }
-              className="min-h-[44px] flex-1 resize-none rounded-md border border-input bg-background px-3 py-2 text-xs leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
-            />
+              />
+            </div>
             <Button
-              onClick={() => handleSend()}
+              size="lg"
+              renderIcon={Send}
               disabled={!input.trim() || chatMutation.isPending || enabledLLMs.length === 0}
-              className="h-[44px] shrink-0 gap-1.5 px-4"
+              onClick={() => handleSend()}
             >
-              {chatMutation.isPending ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Send className="h-4 w-4" />
-              )}
-              <span className="hidden sm:inline">发送</span>
+              发送
             </Button>
           </div>
-          <div className="mt-1.5 flex items-center justify-between text-[10px] text-muted-foreground">
+          <div className="mt-2 flex items-center justify-between gap-2 text-xs text-helper">
             <span>
               {mode === 'agent'
                 ? '缓存优先策略已启用，查询结果上限 20 条/次，遵循当前账号 RBAC 与日限额。'
