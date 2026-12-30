@@ -850,7 +850,7 @@ export function QueryWorkspace({
             >
               收藏查询
             </Button>
-            {canExport && !result && (
+            {canExport && (
               <Button
                 kind="ghost"
                 size="sm"
