@@ -1,3 +1,4 @@
+import { Logo } from '@/components/common/Logo'
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps, type ComponentType } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -161,7 +162,10 @@ export function AppLayout() {
             onClick={() => setMenuOpen((v) => !v)}
           />
           <HeaderName as={Link} to="/dashboard" prefix="">
-            VesperLens
+            <span className="vl-brand">
+              <Logo />
+              <span className="vl-brand-text">VesperLens</span>
+            </span>
           </HeaderName>
           <HeaderNavigation aria-label="主导航">
             {navLinks.map((item) => (
