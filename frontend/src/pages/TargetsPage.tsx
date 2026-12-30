@@ -1,0 +1,534 @@
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  Button,
+  ContentSwitcher,
+  FileUploaderDropContainer,
+  InlineLoading,
+  InlineNotification,
+  Search,
+  Select,
+  SelectItem,
+  Switch,
+  TextInput,
+} from '@carbon/react'
+import { Add, Catalog, Download, Upload } from '@carbon/icons-react'
+import { Link } from 'react-router-dom'
+import { toast } from '@/lib/toast'
+import { api } from '@/lib/api'
+import { cn } from '@/lib/utils'
+import { PaginationBar } from '@/components/common/PaginationBar'
+import { EnterpriseDetailSheet } from '@/components/enterprise/EnterpriseDetailSheet'
+import { TargetDetail, type TargetView } from '@/components/targets/TargetDetail'
+import type { Enterprise, EnterpriseImportResult } from '@/types'
+import { useAuthStore } from '@/store/authStore'
+import { FormModal } from '@/components/common/FormModal'
+
+export function TargetsPage() {
+  const qc = useQueryClient()
+  const user = useAuthStore((s) => s.user)
+  const canWrite = user?.role === 'admin' || user?.role === 'analyst'
+  // The selected enterprise, its open tab and "start aggregating" live in the URL so they can be linked to.
+  const [params, setParams] = useSearchParams()
+
+  const [searchQ, setSearchQ] = useState('')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
+
+  // Enterprise detail drawer state
+  const [detailEnterpriseId, setDetailEnterpriseId] = useState<number | null>(null)
+  const [detailOpen, setDetailOpen] = useState(false)
+
+  // Create / Edit Enterprise Dialog
+  const [entDialogOpen, setEntDialogOpen] = useState(false)
+  const [editingEnt, setEditingEnt] = useState<Enterprise | null>(null)
+  const [entForm, setEntForm] = useState({
+    name: '',
+    credit_code: '',
+    legal_person: '',
+    reg_capital: '',
+    status: '存续',
+    industry: '',
+    region: '',
+    website: '',
+    tags: '',
+    notes: '',
+  })
+
+  // Import Excel/CSV Dialog
+  const [importOpen, setImportOpen] = useState(false)
+  const [importResult, setImportResult] = useState<EnterpriseImportResult | null>(null)
+
+  // Relation dialog
+  const [relOpen, setRelOpen] = useState(false)
+  const [relMode, setRelMode] = useState<'child' | 'parent'>('child')
+  const [relParentId, setRelParentId] = useState<number>(0)
+  const [relChildId, setRelChildId] = useState<number>(0)
+  const [relType, setRelType] = useState<'investment' | 'branch' | 'affiliate'>('investment')
+  const [relRatio, setRelRatio] = useState<string>('100')
+  const [relAmount, setRelAmount] = useState('')
+
+  const { data: enterprisesPage, isLoading } = useQuery({
+    queryKey: ['enterprises-paged', searchQ, page, pageSize],
+    queryFn: () => api.listEnterprisesPaged({ q: searchQ, page, page_size: pageSize }),
+  })
+  const enterprises = enterprisesPage?.items ?? []
+  const totalEnterprises = enterprisesPage?.total ?? 0
+  const totalPages = Math.max(1, Math.ceil(totalEnterprises / (enterprisesPage?.page_size || pageSize)))
+
+  useEffect(() => {
+    if (enterprisesPage && page > totalPages) {
+      setPage(totalPages)
+    }
+  }, [enterprisesPage, page, totalPages])
+
+  const { data: allEnterprises } = useQuery({
+    queryKey: ['enterprises', ''],
+    queryFn: () => api.listEnterprises(''),
+  })
+
+  const requestedId = Number(params.get('id') || 0)
+  const selected =
+    allEnterprises?.find((e) => e.id === requestedId) ?? (allEnterprises ? allEnterprises[0] : undefined)
+  const view = (['graph', 'icp', 'assets'].includes(params.get('view') || '') ? params.get('view') : 'graph') as TargetView
+
+  const select = (id: number, extra: Record<string, string> = {}) => setParams({ id: String(id), ...extra })
+  const setView = (next: TargetView) => {
+    if (selected) setParams({ id: String(selected.id), view: next }, { replace: true })
+  }
+
+  const openCreateEnt = () => {
+    setEditingEnt(null)
+    setEntForm({
+      name: '',
+      credit_code: '',
+      legal_person: '',
+      reg_capital: '',
+      status: '存续',
+      industry: '',
+      region: '',
+      website: '',
+      tags: '',
+      notes: '',
+    })
+    setEntDialogOpen(true)
+  }
+
+  const openEditEnt = (e: Enterprise) => {
+    setEditingEnt(e)
+    setEntForm({
+      name: e.name,
+      credit_code: e.credit_code,
+      legal_person: e.legal_person,
+      reg_capital: e.reg_capital,
+      status: e.status || '存续',
+      industry: e.industry,
+      region: e.region,
+      website: e.website,
+      tags: e.tags,
+      notes: e.notes,
+    })
+    setEntDialogOpen(true)
+  }
+
+  const openAddRelationModal = (targetId: number, direction: 'child' | 'parent' = 'child') => {
+    const pool = allEnterprises ?? enterprises
+    const otherId = pool.find((x) => x.id !== targetId)?.id || 0
+    setRelMode(direction)
+    if (direction === 'parent') {
+      setRelParentId(otherId)
+      setRelChildId(targetId)
+    } else {
+      setRelParentId(targetId)
+      setRelChildId(otherId)
+    }
+    setRelType('investment')
+    setRelRatio('100')
+    setRelAmount('')
+    setRelOpen(true)
+  }
+
+  const openEnterpriseDetail = (id: number) => {
+    setDetailEnterpriseId(id)
+    setDetailOpen(true)
+  }
+
+  const saveEntMutation = useMutation({
+    mutationFn: () =>
+      editingEnt
+        ? api.updateEnterprise(editingEnt.id, entForm)
+        : api.createEnterprise(entForm),
+    onSuccess: (saved) => {
+      if (!editingEnt) select(saved.id)
+      toast.success(editingEnt ? '已更新企业档案' : '已新建企业档案')
+      setEntDialogOpen(false)
+      qc.invalidateQueries({ queryKey: ['enterprises'] })
+      qc.invalidateQueries({ queryKey: ['enterprises-paged'] })
+      qc.invalidateQueries({ queryKey: ['equity-graph'] })
+      qc.invalidateQueries({ queryKey: ['enterprise-detail'] })
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const deleteEntMutation = useMutation({
+    mutationFn: api.deleteEnterprise,
+    onSuccess: (_, id) => {
+      toast.success('已删除企业档案')
+      // Drop it from the list at once so another one is selected, and never ask for it again.
+      qc.setQueryData<Enterprise[]>(['enterprises', ''], (list) => list?.filter((e) => e.id !== id))
+      qc.invalidateQueries({ queryKey: ['enterprises'] })
+      qc.invalidateQueries({ queryKey: ['enterprises-paged'] })
+      qc.invalidateQueries({ queryKey: ['equity-graph'], predicate: (q) => q.queryKey[1] !== id })
+      qc.invalidateQueries({ queryKey: ['enterprise-detail'], predicate: (q) => q.queryKey[1] !== id })
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const importMutation = useMutation({
+    mutationFn: (file: File) => api.importEnterprises(file),
+    onSuccess: (res) => {
+      setImportResult(res)
+      toast.success(`导入完成：企业 +${res.enterprises_created} / 关系 +${res.relations_created} / ICP +${res.icp_created}`)
+      qc.invalidateQueries({ queryKey: ['enterprises'] })
+      qc.invalidateQueries({ queryKey: ['enterprises-paged'] })
+      qc.invalidateQueries({ queryKey: ['icp-records'] })
+      qc.invalidateQueries({ queryKey: ['equity-graph'] })
+      qc.invalidateQueries({ queryKey: ['enterprise-detail'] })
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const createRelMutation = useMutation({
+    mutationFn: () =>
+      api.createEnterpriseRelation(relParentId, {
+        child_id: relChildId,
+        relation_type: relType,
+        holding_ratio: parseFloat(relRatio) || 0,
+        invest_amount: relAmount,
+      }),
+    onSuccess: () => {
+      toast.success('已添加股权关系')
+      setRelOpen(false)
+      qc.invalidateQueries({ queryKey: ['enterprises'] })
+      qc.invalidateQueries({ queryKey: ['enterprises-paged'] })
+      qc.invalidateQueries({ queryKey: ['equity-graph'] })
+      qc.invalidateQueries({ queryKey: ['enterprise-detail'] })
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const deleteRelMutation = useMutation({
+    mutationFn: api.deleteEnterpriseRelation,
+    onSuccess: () => {
+      toast.success('已移除股权关联')
+      qc.invalidateQueries({ queryKey: ['enterprises'] })
+      qc.invalidateQueries({ queryKey: ['enterprises-paged'] })
+      qc.invalidateQueries({ queryKey: ['equity-graph'] })
+      qc.invalidateQueries({ queryKey: ['enterprise-detail'] })
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const openImport = () => {
+    setImportResult(null)
+    setImportOpen(true)
+  }
+  const rootChoices = allEnterprises ?? enterprises
+
+  return (
+    <div className="vl-page">
+      <div className="vl-page-header">
+        <h1 className="vl-title">目标企业</h1>
+        <div className="vl-actions">
+          <Button as={Link} to="/targets/icp" kind="ghost" size="md" renderIcon={Catalog}>
+            全部备案记录
+          </Button>
+          <Button kind="ghost" size="md" renderIcon={Download} onClick={() => api.downloadEnterpriseTemplate()}>
+            下载模板
+          </Button>
+          {canWrite && (
+            <>
+              <Button kind="tertiary" size="md" renderIcon={Upload} onClick={openImport}>
+                导入 ENScan / Excel
+              </Button>
+              <Button size="md" renderIcon={Add} onClick={openCreateEnt}>
+                新建企业
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="vl-split">
+        <aside className="vl-split-side" aria-label="企业列表">
+          <Search
+            id="ent-search"
+            size="lg"
+            labelText="搜索企业"
+            closeButtonLabelText="清空搜索"
+            value={searchQ}
+            onChange={(e) => {
+              setSearchQ(e.target.value)
+              setPage(1)
+            }}
+            placeholder="名称、信用代码、法人、标签"
+          />
+          <ul className="vl-pick-list">
+            {enterprises.map((e) => (
+              <li key={e.id}>
+                <button
+                  type="button"
+                  className={cn('vl-navitem', selected?.id === e.id && 'vl-navitem--active')}
+                  aria-current={selected?.id === e.id ? 'true' : undefined}
+                  onClick={() => select(e.id)}
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate">{e.name}</span>
+                    <span className="block truncate text-xs text-helper">
+                      子公司 {e.subsidiary_count} · 备案 {e.icp_count} · 资产 {e.asset_count}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {enterprises.length === 0 && <div className="vl-empty">{isLoading ? '加载中...' : '暂无企业档案'}</div>}
+          {totalEnterprises > pageSize && (
+            <PaginationBar
+              page={page}
+              pageSize={enterprisesPage?.page_size || pageSize}
+              total={totalEnterprises}
+              onPageChange={setPage}
+              disabled={isLoading}
+            />
+          )}
+        </aside>
+
+        <div className="vl-split-main">
+          {selected ? (
+            <TargetDetail
+              key={selected.id}
+              enterprise={selected}
+              canWrite={canWrite}
+              view={view}
+              onViewChange={setView}
+              startAggregating={params.get('aggregate') === '1'}
+              onAggregateOpened={() => setParams({ id: String(selected.id), view }, { replace: true })}
+              onSelect={(id) => select(id)}
+              onAggregate={(id) => select(id, { aggregate: '1' })}
+              onOpenDetail={openEnterpriseDetail}
+              onEdit={() => openEditEnt(selected)}
+              onDelete={() => deleteEntMutation.mutate(selected.id)}
+              onImport={openImport}
+              onAddRelation={openAddRelationModal}
+              onDeleteRelation={(relationId) => deleteRelMutation.mutate(relationId)}
+            />
+          ) : (
+            <div className="vl-panel vl-empty">
+              {allEnterprises ? '暂无企业档案，请点击「新建企业」或「导入 ENScan / Excel」开始' : '加载中...'}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <FormModal
+        open={entDialogOpen}
+        onClose={() => setEntDialogOpen(false)}
+        title={editingEnt ? '编辑企业档案' : '新建企业档案'}
+        size="md"
+        onSubmit={() => saveEntMutation.mutate()}
+        submitText="保存"
+        submitDisabled={saveEntMutation.isPending}
+      >
+          <TextInput
+            id="ent-name"
+            labelText="企业名称 *"
+            required
+            placeholder="请输入工商登记企业全称"
+            value={entForm.name}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEntForm({ ...entForm, name: e.target.value })}
+          />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <TextInput
+            id="ent-code"
+            labelText="统一社会信用代码"
+            value={entForm.credit_code}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEntForm({ ...entForm, credit_code: e.target.value })}
+          />
+          <TextInput
+            id="ent-legal"
+            labelText="法定代表人"
+            value={entForm.legal_person}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEntForm({ ...entForm, legal_person: e.target.value })}
+          />
+          <TextInput
+            id="ent-capital"
+            labelText="注册资本"
+            value={entForm.reg_capital}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEntForm({ ...entForm, reg_capital: e.target.value })}
+          />
+          <TextInput
+            id="ent-status"
+            labelText="经营状态"
+            value={entForm.status}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEntForm({ ...entForm, status: e.target.value })}
+          />
+          <TextInput
+            id="ent-region"
+            labelText="所属地区"
+            value={entForm.region}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEntForm({ ...entForm, region: e.target.value })}
+          />
+          <TextInput
+            id="ent-website"
+            labelText="官网域名"
+            placeholder="example.com"
+            value={entForm.website}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEntForm({ ...entForm, website: e.target.value })}
+          />
+        </div>
+          <TextInput
+            id="ent-tags"
+            labelText="标签 / 备注"
+            placeholder="如：主目标, 核心子公司"
+            value={entForm.tags}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEntForm({ ...entForm, tags: e.target.value })}
+          />
+      </FormModal>
+
+      <FormModal
+        open={relOpen}
+        onClose={() => setRelOpen(false)}
+        title="添加企业股权 / 关联关系"
+        description="建立母公司与子公司之间的持股比例或分支关系，系统会自动防止环形持股死循环。"
+        size="md"
+        onSubmit={() => createRelMutation.mutate()}
+        submitText="确认关联"
+        submitDisabled={createRelMutation.isPending || relChildId === 0}
+      >
+        <ContentSwitcher
+          size="md"
+          selectedIndex={relMode === 'child' ? 0 : 1}
+          onChange={({ name }: { name?: string | number }) => {
+            if (name !== relMode) {
+              setRelMode(name as 'child' | 'parent')
+              setRelParentId(relChildId)
+              setRelChildId(relParentId)
+            }
+          }}
+        >
+          <Switch name="child" text="添加下级子公司 / 关联" />
+          <Switch name="parent" text="添加上级控股公司 / 股东" />
+        </ContentSwitcher>
+        <Select
+          id="rel-parent"
+          labelText={relMode === 'parent' ? '上级控股公司 / 股东（投资方）' : '母公司 / 投资方'}
+          value={relParentId}
+          onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setRelParentId(Number(e.target.value))}
+        >
+          <SelectItem value={0} text="请选择投资方..." />
+          {rootChoices
+            .filter((e) => e.id !== relChildId || relMode === 'child')
+            .map((e) => (
+              <SelectItem key={e.id} value={e.id} text={e.name} />
+            ))}
+        </Select>
+        <Select
+          id="rel-child"
+          labelText={relMode === 'parent' ? '当前企业（被投资方）' : '子公司 / 被投资方'}
+          value={relChildId}
+          onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setRelChildId(Number(e.target.value))}
+        >
+          <SelectItem value={0} text="请选择子公司..." />
+          {rootChoices
+            .filter((e) => e.id !== relParentId)
+            .map((e) => (
+              <SelectItem key={e.id} value={e.id} text={e.name} />
+            ))}
+        </Select>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <Select
+            id="rel-type"
+            labelText="关系类型"
+            value={relType}
+            onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
+              setRelType(e.target.value as 'investment' | 'branch' | 'affiliate')
+            }
+          >
+            <SelectItem value="investment" text="对外投资" />
+            <SelectItem value="branch" text="分支机构" />
+            <SelectItem value="affiliate" text="关联企业" />
+          </Select>
+          <TextInput
+            id="rel-ratio"
+            labelText="持股比例 (%)"
+            type="number"
+            min={0}
+            max={100}
+            step="0.1"
+            value={relRatio}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setRelRatio(e.target.value)}
+          />
+          <TextInput
+            id="rel-amount"
+            labelText="认缴出资"
+            value={relAmount}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setRelAmount(e.target.value)}
+            placeholder="如 1000万"
+          />
+        </div>
+      </FormModal>
+
+      <FormModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        title="导入 ENScan / Excel / CSV"
+        description="兼容 ENScan_GO 导出的多 Sheet Excel（企业信息 / 对外投资 / 控股企业 / 分支机构 / ICP备案）及平台标准导入模板。"
+        cancelText="关闭"
+      >
+        <FileUploaderDropContainer
+          labelText="点击选择或拖入 .xlsx / .csv 文件"
+          accept={['.xlsx', '.csv']}
+          disabled={importMutation.isPending}
+          onAddFiles={(_, { addedFiles }) => {
+            const file = addedFiles[0]
+            if (file) importMutation.mutate(file)
+          }}
+        />
+        <div>
+          <Button kind="ghost" size="sm" renderIcon={Download} onClick={() => api.downloadEnterpriseTemplate()}>
+            下载标准模板
+          </Button>
+        </div>
+        {importMutation.isPending && <InlineLoading description="正在解析并入库，请稍候..." />}
+        {importResult && (
+          <InlineNotification
+            kind="success"
+            lowContrast
+            hideCloseButton
+            title="导入完成"
+            subtitle={`新增企业 ${importResult.enterprises_created} 家 · 股权关系 ${importResult.relations_created} 条 · ICP 备案 ${importResult.icp_created} 条${
+              importResult.sheets_processed?.length ? `；已处理工作表：${importResult.sheets_processed.join('、')}` : ''
+            }`}
+          />
+        )}
+      </FormModal>
+
+      <EnterpriseDetailSheet
+        enterpriseId={detailEnterpriseId}
+        open={detailOpen}
+        canWrite={canWrite}
+        onOpenChange={setDetailOpen}
+        onSelectEnterprise={(id) => setDetailEnterpriseId(id)}
+        onSetGraphRoot={(id) => select(id, { view: 'graph' })}
+        onAggregate={(id) => {
+          setDetailOpen(false)
+          select(id, { aggregate: '1' })
+        }}
+        onAddRelation={(targetId, direction) => openAddRelationModal(targetId, direction)}
+        onDeleteRelation={(relId) => deleteRelMutation.mutate(relId)}
+      />
+    </div>
+  )
+}

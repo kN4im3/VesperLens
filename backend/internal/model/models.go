@@ -190,6 +190,10 @@ type ExportTask struct {
 	ErrorMsg      string     `gorm:"type:text" json:"error_msg,omitempty"`
 	CreatedAt     time.Time  `gorm:"index" json:"created_at"`
 	FinishedAt    *time.Time `json:"finished_at"`
+	// RequestJSON is the request as submitted, so a retry keeps its limits (cache_only, force_live...).
+	RequestJSON string `gorm:"type:text" json:"-"`
+	// Retryable is false for tasks created before the request was recorded.
+	Retryable bool `gorm:"-" json:"retryable"`
 }
 
 // MonitorTask tracks scheduled asset discovery & change alerts.

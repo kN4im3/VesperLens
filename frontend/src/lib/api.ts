@@ -238,6 +238,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  retryExportTask: (id: number) => request<ExportTask>(`/export-tasks/${id}/retry`, { method: 'POST' }),
   downloadExportTask: (id: number, fallbackName: string) =>
     downloadFile(`/export-tasks/${id}/download`, fallbackName),
 
@@ -563,9 +564,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  exportICP: (format: 'xlsx' | 'csv', q = '', source = '') => {
+  exportICP: (format: 'xlsx' | 'csv', q = '', source = '', enterpriseId = 0) => {
     const qs = new URLSearchParams({ format })
     if (q) qs.set('q', q)
+    if (enterpriseId) qs.set('enterprise_id', String(enterpriseId))
     if (source && source !== 'all') qs.set('source', source)
     return downloadFile(`/icp/export?${qs.toString()}`, `vesperlens-icp.${format}`)
   },

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -21,7 +21,6 @@ import { PaginationBar } from '@/components/common/PaginationBar'
 import { useAuthStore } from '@/store/authStore'
 import type { ICPLookupResponse } from '@/types'
 import { FormModal } from '@/components/common/FormModal'
-import { PageHeader } from '@/components/common/PageHeader'
 import { ProviderTag } from '@/components/common/ProviderTag'
 import { SimpleTable } from '@/components/common/SimpleTable'
 
@@ -32,7 +31,10 @@ const SOURCE_LABELS: Record<string, string> = {
   icp_api: '外部接口',
 }
 
-export function ICPPage() {
+/** Filing records: the whole library, or those of one enterprise when `enterprise` is given. */
+export function IcpRecords({ enterprise }: { enterprise?: { id: number; name: string } }) {
+  const uid = useId()
+  const enterpriseId = enterprise?.id ?? 0
   const navigate = useNavigate()
   const qc = useQueryClient()
   const user = useAuthStore((s) => s.user)
@@ -44,7 +46,7 @@ export function ICPPage() {
   const [pageSize, setPageSize] = useState(20)
 
   // Lookup state
-  const [lookupKeyword, setLookupKeyword] = useState('')
+  const [lookupKeyword, setLookupKeyword] = useState(enterprise?.name ?? '')
   const [lookupMode, setLookupMode] = useState<'cyberspace' | 'api' | 'all'>('cyberspace')
   const [forceLive, setForceLive] = useState(false)
   const [lastLookup, setLastLookup] = useState<ICPLookupResponse | null>(null)
@@ -59,7 +61,7 @@ export function ICPPage() {
   // Manual create modal
   const [addOpen, setAddOpen] = useState(false)
   const [form, setForm] = useState({
-    company_name: '',
+    company_name: enterprise?.name ?? '',
     domain: '',
     main_license: '',
     service_license: '',
@@ -69,9 +71,10 @@ export function ICPPage() {
   })
 
   const { data: icpPage, isLoading } = useQuery({
-    queryKey: ['icp-records', filterQ, sourceFilter, page, pageSize],
+    queryKey: ['icp-records', enterpriseId, filterQ, sourceFilter, page, pageSize],
     queryFn: () =>
       api.listICPRecords({
+        enterprise_id: enterpriseId || undefined,
         q: filterQ,
         source: sourceFilter,
         page,
@@ -115,7 +118,7 @@ export function ICPPage() {
       toast.success('已添加 ICP 备案记录')
       setAddOpen(false)
       setForm({
-        company_name: '',
+        company_name: enterprise?.name ?? '',
         domain: '',
         main_license: '',
         service_license: '',
@@ -143,13 +146,12 @@ export function ICPPage() {
     (lookupMode === 'api' || lookupProviders.length > 0)
 
   const exportRecords = (format: 'xlsx' | 'csv') =>
-    api.exportICP(format, filterQ, sourceFilter).catch((e) => toast.error(e instanceof Error ? e.message : '导出失败'))
+    api.exportICP(format, filterQ, sourceFilter, enterpriseId).catch((e) => toast.error(e instanceof Error ? e.message : '导出失败'))
 
   return (
     <div className="vl-page">
-      <PageHeader title="ICP 备案" description="维护并反查目标单位的域名备案台账，支持测绘引擎联动反查、外部 ICP 接口及批量导入">
-        {canWrite && (
-          <>
+      {canWrite && (
+        <div className="vl-actions justify-end">
             <Button kind="ghost" size="md" renderIcon={Download} onClick={() => exportRecords('xlsx')}>
               导出 Excel
             </Button>
@@ -159,9 +161,8 @@ export function ICPPage() {
             <Button size="md" renderIcon={Add} onClick={() => setAddOpen(true)}>
               手工新增备案
             </Button>
-          </>
-        )}
-      </PageHeader>
+        </div>
+      )}
 
       {canWrite && (
         <section className="vl-panel">
@@ -187,7 +188,7 @@ export function ICPPage() {
             >
               <div className="min-w-[260px] flex-1">
                 <TextInput
-                  id="icp-keyword"
+                  id={`${uid}icp-keyword`}
                   labelText="查询关键词"
                   value={lookupKeyword}
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) => setLookupKeyword(e.target.value)}
@@ -196,7 +197,7 @@ export function ICPPage() {
               </div>
               <div className="w-56">
                 <Select
-                  id="icp-mode"
+                  id={`${uid}icp-mode`}
                   labelText="反查方式"
                   value={lookupMode}
                   onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
@@ -223,7 +224,7 @@ export function ICPPage() {
                   providersLoaded={providersLoaded}
                 />
                 <Toggle
-                  id="icp-force-live"
+                  id={`${uid}icp-force-live`}
                   size="sm"
                   labelText="刷新最新（跳过缓存）"
                   labelA="否"
@@ -260,7 +261,7 @@ export function ICPPage() {
 
                 {lastLookup.total === 0 && (
                   <div className="text-secondary">
-                    未从当前引擎提取到备案域名：测绘引擎仅覆盖已被扫描的在线 Web 资产；如需全量工信部 ICP 备案查询，可在「系统设置 → 外部 ICP 接口」配置专用备案 API 后选择「外部 ICP 接口」。
+                    未从当前引擎提取到备案域名：测绘引擎仅覆盖已被扫描的在线 Web 资产；如需全量工信部 ICP 备案查询，可在「设置 → 偏好与缓存 → 外部 ICP 接口」配置专用备案 API 后选择「外部 ICP 接口」。
                   </div>
                 )}
               </div>
@@ -273,7 +274,7 @@ export function ICPPage() {
         <div className="vl-panel-body flex flex-wrap items-end gap-2">
           <div className="min-w-[260px] flex-1">
             <Search
-              id="icp-filter"
+              id={`${uid}icp-filter`}
               size="md"
               labelText="筛选本地台账"
               closeButtonLabelText="清空筛选"
@@ -287,7 +288,7 @@ export function ICPPage() {
           </div>
           <div className="w-40">
             <Select
-              id="icp-source"
+              id={`${uid}icp-source`}
               labelText="来源"
               hideLabel
               value={sourceFilter}
@@ -309,7 +310,7 @@ export function ICPPage() {
           label="ICP 备案台账"
           headers={['域名', '主办单位', '备案号', '网站名称', '来源 / 审核日期', '操作']}
           isEmpty={isLoading || records.length === 0}
-          empty={isLoading ? '加载中...' : '暂无 ICP 备案记录，可使用上方「反查并入库」或在「企业清单」导入表格'}
+          empty={isLoading ? '加载中...' : '暂无 ICP 备案记录，可使用上方「反查并入库」或在「目标企业」导入表格'}
         >
           {records.map((r) => (
             <TableRow key={r.id}>
@@ -389,7 +390,7 @@ export function ICPPage() {
       >
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <TextInput
-            id="icp-domain"
+            id={`${uid}icp-domain`}
             labelText="域名 *"
             required
             placeholder="example.com"
@@ -397,34 +398,34 @@ export function ICPPage() {
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, domain: e.target.value })}
           />
           <TextInput
-            id="icp-company"
+            id={`${uid}icp-company`}
             labelText="主办单位名称"
             placeholder="自动匹配企业清单"
             value={form.company_name}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, company_name: e.target.value })}
           />
           <TextInput
-            id="icp-main"
+            id={`${uid}icp-main`}
             labelText="主体备案号"
             placeholder="京ICP备2024000001号"
             value={form.main_license}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, main_license: e.target.value })}
           />
           <TextInput
-            id="icp-service"
+            id={`${uid}icp-service`}
             labelText="网站备案/许可证号"
             placeholder="京ICP备2024000001号-1"
             value={form.service_license}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, service_license: e.target.value })}
           />
           <TextInput
-            id="icp-site"
+            id={`${uid}icp-site`}
             labelText="网站名称"
             value={form.site_name}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, site_name: e.target.value })}
           />
           <TextInput
-            id="icp-audit"
+            id={`${uid}icp-audit`}
             labelText="审核日期"
             placeholder="2025-01-01"
             value={form.audit_time}

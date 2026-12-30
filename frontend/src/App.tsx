@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { api, ApiError } from '@/lib/api'
 import { useAuthStore } from '@/store/authStore'
+import { useUiStore } from '@/store/uiStore'
 import { Toaster } from '@/lib/toast'
 import { AppLayout } from '@/components/layout/AppLayout'
 import { ForcePasswordChange } from '@/components/ForcePasswordChange'
@@ -10,23 +11,42 @@ import { LoginPage } from '@/pages/LoginPage'
 import { lazyPage } from '@/lib/lazyPage'
 
 // Route-level code splitting: each page is downloaded the first time it is visited.
+// The query workspace ("/") and the assistant panel are loaded by the shell, which keeps them mounted.
 const DashboardPage = lazyPage(() => import('@/pages/DashboardPage'), 'DashboardPage')
-const SearchPage = lazyPage(() => import('@/pages/SearchPage'), 'SearchPage')
-const BatchSearchPage = lazyPage(() => import('@/pages/BatchSearchPage'), 'BatchSearchPage')
-const ProjectsPage = lazyPage(() => import('@/pages/ProjectsPage'), 'ProjectsPage')
-const MonitorsPage = lazyPage(() => import('@/pages/MonitorsPage'), 'MonitorsPage')
-const ToolboxPage = lazyPage(() => import('@/pages/ToolboxPage'), 'ToolboxPage')
-const HistoryPage = lazyPage(() => import('@/pages/HistoryPage'), 'HistoryPage')
-const CreditsPage = lazyPage(() => import('@/pages/CreditsPage'), 'CreditsPage')
-const EnterprisesPage = lazyPage(() => import('@/pages/EnterprisesPage'), 'EnterprisesPage')
-const ICPPage = lazyPage(() => import('@/pages/ICPPage'), 'ICPPage')
-const EnterpriseAggregatePage = lazyPage(() => import('@/pages/EnterpriseAggregatePage'), 'EnterpriseAggregatePage')
-const ProvidersPage = lazyPage(() => import('@/pages/ProvidersPage'), 'ProvidersPage')
-const LLMProvidersPage = lazyPage(() => import('@/pages/LLMProvidersPage'), 'LLMProvidersPage')
-const AIAssistantPage = lazyPage(() => import('@/pages/AIAssistantPage'), 'AIAssistantPage')
-const UsersPage = lazyPage(() => import('@/pages/UsersPage'), 'UsersPage')
+const TargetsPage = lazyPage(() => import('@/pages/TargetsPage'), 'TargetsPage')
+const IcpLibraryPage = lazyPage(() => import('@/pages/IcpLibraryPage'), 'IcpLibraryPage')
+const AssetsPage = lazyPage(() => import('@/pages/AssetsPage'), 'AssetsPage')
+const RecordsPage = lazyPage(() => import('@/pages/RecordsPage'), 'RecordsPage')
 const SettingsPage = lazyPage(() => import('@/pages/SettingsPage'), 'SettingsPage')
-const APITokensPage = lazyPage(() => import('@/pages/APITokensPage'), 'APITokensPage')
+
+/** Addresses of the previous layout, kept working for bookmarks and links in old messages. */
+const MOVED: Record<string, string> = {
+  batch: '/?mode=batch',
+  toolbox: '/?tools=1',
+  projects: '/assets',
+  monitors: '/assets/monitors',
+  history: '/records/history',
+  credits: '/records/credits',
+  enterprises: '/targets',
+  icp: '/targets/icp',
+  providers: '/settings/providers',
+  llm: '/settings/llm',
+  users: '/settings/users',
+  'api-tokens': '/settings/tokens',
+}
+
+/** The assistant is a panel now: open it over the search page. */
+function OpenAssistant() {
+  const openAi = useUiStore((s) => s.openAi)
+  const prompt = (useLocation().state as { prompt?: string } | null)?.prompt
+  useEffect(() => openAi(prompt), [openAi, prompt])
+  return <Navigate to="/" replace />
+}
+
+function OldAggregate() {
+  const id = new URLSearchParams(useLocation().search).get('enterpriseId')
+  return <Navigate to={id ? `/targets?id=${id}&aggregate=1` : '/targets'} replace />
+}
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -37,22 +57,13 @@ const queryClient = new QueryClient({
   },
 })
 
-function ProtectedRoute({
-  children,
-  adminOnly = false,
-}: {
-  children: React.ReactNode
-  adminOnly?: boolean
-}) {
+function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { token, user } = useAuthStore()
   if (!token) {
     return <Navigate to="/login" replace />
   }
   if (user?.must_change_password) {
     return <ForcePasswordChange />
-  }
-  if (adminOnly && user?.role !== 'admin') {
-    return <Navigate to="/" replace />
   }
   return <>{children}</>
 }
@@ -109,30 +120,18 @@ export default function App() {
               </ProtectedRoute>
             }
           >
-            <Route index element={<SearchPage />} />
-            <Route path="ai" element={<AIAssistantPage />} />
+            <Route index element={null} />
             <Route path="dashboard" element={<DashboardPage />} />
-            <Route path="batch" element={<BatchSearchPage />} />
-            <Route path="projects" element={<ProjectsPage />} />
-            <Route path="monitors" element={<MonitorsPage />} />
-            <Route path="toolbox" element={<ToolboxPage />} />
-            <Route path="history" element={<HistoryPage />} />
-            <Route path="credits" element={<CreditsPage />} />
-            <Route path="enterprises" element={<EnterprisesPage />} />
-            <Route path="icp" element={<ICPPage />} />
-            <Route path="enterprise-agg" element={<EnterpriseAggregatePage />} />
-            <Route path="providers" element={<ProvidersPage />} />
-            <Route path="llm" element={<LLMProvidersPage />} />
-            <Route
-              path="users"
-              element={
-                <ProtectedRoute adminOnly>
-                  <UsersPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route path="settings" element={<SettingsPage />} />
-            <Route path="api-tokens" element={<APITokensPage />} />
+            <Route path="targets" element={<TargetsPage />} />
+            <Route path="targets/icp" element={<IcpLibraryPage />} />
+            <Route path="assets/:view?" element={<AssetsPage />} />
+            <Route path="records/:tab?" element={<RecordsPage />} />
+            <Route path="settings/:section?" element={<SettingsPage />} />
+            <Route path="ai" element={<OpenAssistant />} />
+            <Route path="enterprise-agg" element={<OldAggregate />} />
+            {Object.entries(MOVED).map(([path, to]) => (
+              <Route key={path} path={path} element={<Navigate to={to} replace />} />
+            ))}
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

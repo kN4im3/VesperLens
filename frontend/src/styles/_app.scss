@@ -26,29 +26,19 @@
     @include breakpoint(md) {
       padding: 1.5rem 2rem 3rem;
     }
+  }
 
+  // The docked assistant takes its own column on wide screens and covers the page on narrow ones.
+  .vl-content--ai {
     @include breakpoint(lg) {
-      margin-inline-start: 16rem;
+      margin-inline-end: 24rem;
     }
   }
 
-  .vl-content--rail {
-    @include breakpoint(lg) {
-      margin-inline-start: 3rem;
-    }
-  }
-
-  .vl-nav-heading {
-    @include type.type-style('label-01');
-
-    padding: 1rem 1rem 0.25rem;
-    color: var(--cds-text-helper);
-    white-space: nowrap;
-    overflow: hidden;
-  }
-
-  .vl-nav-rail:not(:hover):not(:focus-within) .vl-nav-heading {
-    visibility: hidden;
+  // `display` on a class would otherwise beat the hidden attribute.
+  .vl-page[hidden],
+  .vl-ai[hidden] {
+    display: none;
   }
 
   // ---- page chrome -------------------------------------------------------
@@ -225,9 +215,9 @@
   }
 }
 
-// The header panel is 16rem wide by default, too narrow for the engine account details.
+// The header panel is 16rem wide by default, too narrow for the alert list.
 @layer components {
-  .cds--header-panel--expanded.vl-quota-panel {
+  .cds--header-panel--expanded.vl-alerts-panel {
     width: min(22rem, 100vw);
     overflow-y: auto;
   }
@@ -355,17 +345,40 @@
   }
 }
 
-// AI assistant.
+// AI assistant: a panel docked to the right of every page.
 @layer components {
-  .vl-chat {
+  .vl-ai {
+    position: fixed;
+    z-index: 7000;
+    inset-block: 3rem 0;
+    inset-inline-end: 0;
     display: flex;
-    gap: 1rem;
-    height: calc(100dvh - 7rem);
-    min-height: 480px;
+    flex-direction: column;
+    width: min(24rem, 100vw);
+    background: var(--cds-layer-01);
+    border-inline-start: 1px solid var(--cds-border-subtle-01);
+  }
 
-    @include breakpoint(md) {
-      height: calc(100dvh - 9.625rem);
-    }
+  .vl-ai-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.5rem 0.5rem 0.5rem 1rem;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .vl-ai-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .vl-ai .cds--select-input,
+  .vl-ai .cds--text-area {
+    background-color: var(--cds-field-02);
   }
 
   .vl-message {
@@ -434,6 +447,207 @@
     padding: 0.75rem;
     border-block-start: 1px solid var(--cds-border-subtle-01);
   }
+  .vl-preview {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    background: var(--cds-layer-01);
+  }
+}
+
+// A row that goes somewhere: menu entries, palette results, alert and asset shortcuts.
+@layer components {
+  .vl-navitem {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    width: 100%;
+    min-height: 2.5rem;
+    padding: 0.5rem 1rem;
+    border: 0;
+    border-inline-start: 3px solid transparent;
+    background: none;
+    color: var(--cds-text-primary);
+    font-size: 0.875rem;
+    text-align: start;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .vl-navitem:hover {
+    background: var(--cds-layer-hover-01);
+    color: var(--cds-text-primary);
+  }
+
+  .vl-navitem:focus-visible {
+    outline: 2px solid var(--cds-focus);
+    outline-offset: -2px;
+  }
+
+  .vl-navitem--active,
+  .vl-navitem--active:hover {
+    border-inline-start-color: var(--cds-border-interactive);
+    background: var(--cds-layer-selected-01);
+  }
+
+  .vl-commands {
+    max-height: 22rem;
+    margin: 0.5rem 0 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+
+  .vl-nav-group {
+    @include type.type-style('label-01');
+
+    display: block;
+    padding: 1rem 1rem 0.25rem;
+    color: var(--cds-text-helper);
+  }
+}
+
+// A page with its own left column: a list to pick from, or the settings sections.
+@layer components {
+  .vl-split {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+    min-width: 0;
+
+    @include breakpoint(lg) {
+      flex-direction: row;
+      align-items: flex-start;
+    }
+  }
+
+  .vl-split-side {
+    flex-shrink: 0;
+    background: var(--cds-layer-01);
+
+    @include breakpoint(lg) {
+      width: 16rem;
+      position: sticky;
+      top: 4rem;
+      max-height: calc(100dvh - 5rem);
+      overflow-y: auto;
+    }
+  }
+
+  .vl-split-main {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .vl-settings-nav {
+    display: flex;
+    overflow-x: auto;
+
+    .vl-nav-group {
+      display: none;
+    }
+
+    .vl-navitem {
+      flex-shrink: 0;
+      width: auto;
+      border-inline-start: 0;
+      border-block-end: 3px solid transparent;
+      white-space: nowrap;
+    }
+
+    .vl-navitem--active {
+      border-block-end-color: var(--cds-border-interactive);
+    }
+
+    @include breakpoint(lg) {
+      display: block;
+      padding-block-end: 0.5rem;
+      overflow-x: visible;
+
+      .vl-nav-group {
+        display: block;
+      }
+
+      .vl-navitem {
+        width: 100%;
+        border-block-end: 0;
+        border-inline-start: 3px solid transparent;
+        white-space: normal;
+      }
+
+      .vl-navitem--active {
+        border-inline-start-color: var(--cds-border-interactive);
+      }
+    }
+  }
+}
+
+// The query workspace.
+@layer components {
+  .vl-query-tabs {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .vl-query-tabs > .cds--tabs {
+    min-width: 0;
+  }
+
+  .vl-batch {
+    position: sticky;
+    z-index: 2;
+    top: 3rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1px;
+    background: var(--cds-background-brand);
+    color: var(--cds-text-on-color);
+  }
+
+  .vl-batch-count {
+    flex: 1;
+    min-width: 8rem;
+    padding: 0 1rem;
+    font-size: 0.875rem;
+  }
+
+  .vl-row-active > td {
+    background: var(--cds-layer-selected-01) !important;
+  }
+
+  .vl-detail {
+    position: sticky;
+    top: 4rem;
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    gap: 1rem;
+    width: 26rem;
+    max-height: calc(100dvh - 5rem);
+    padding: 1rem;
+    overflow-y: auto;
+    background: var(--cds-layer-01);
+  }
+
+  // With the assistant docked as well there is less room to share.
+  .vl-content--ai .vl-detail {
+    width: 21rem;
+  }
+
+  .vl-detail .cds--snippet {
+    background: var(--cds-layer-02);
+  }
+
+  .vl-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+    gap: 1rem;
+    margin: 0;
+  }
 }
 
 @layer components {
@@ -467,10 +681,17 @@
   }
 }
 
+// The list a page picks its subject from.
 @layer components {
-  // Keep the two-level breadcrumb on one line on narrow screens too.
-  .vl-content .cds--breadcrumb {
-    display: flex;
-    flex-wrap: nowrap;
+  .vl-pick-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    max-height: 16rem;
+    overflow-y: auto;
+
+    @include breakpoint(lg) {
+      max-height: none;
+    }
   }
 }

@@ -45,7 +45,7 @@ go build -ldflags "-s -w -X main.version=$(git describe --tags --always)" -o ves
 
 ## 创建令牌
 
-登录平台 → 用户菜单 → **API Token** → 创建。建议：名称写清楚用途（如 `claude-code-laptop`）、有效期尽量短、**不要**勾选「允许实时查询」（除非你确实要让 Agent 花积分）。令牌只显示一次。
+登录平台 → **设置 → API Token 与 MCP**（右上角账号菜单也可进入）→ 新建令牌。建议：名称写清楚用途（如 `claude-code-laptop`）、有效期尽量短、**不要**勾选「允许实时查询」（除非你确实要让 Agent 花积分）。令牌只显示一次。
 
 ## 配置客户端
 

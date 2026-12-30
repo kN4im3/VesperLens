@@ -12,9 +12,8 @@ import {
   Tile,
 } from '@carbon/react'
 import { api } from '@/lib/api'
-import { formatDateTime } from '@/lib/utils'
+import { cn, formatDateTime } from '@/lib/utils'
 import { useAuthStore } from '@/store/authStore'
-import { PageHeader } from '@/components/common/PageHeader'
 import { PaginationBar } from '@/components/common/PaginationBar'
 import { ProviderTag } from '@/components/common/ProviderTag'
 import { SimpleTable } from '@/components/common/SimpleTable'
@@ -39,7 +38,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   fofa: 'FOFA',
 }
 
-export function CreditsPage() {
+export function CreditLedger() {
   const user = useAuthStore((s) => s.user)
   const isAdmin = user?.role === 'admin'
 
@@ -77,11 +76,6 @@ export function CreditsPage() {
 
   return (
     <div className="vl-page">
-      <PageHeader
-        title="积分明细"
-        description="统计每次测绘查询、批量任务、后台导出、监控告警与企业聚合的平台积分消耗及本地缓存节省情况"
-      />
-
       <div className="vl-stats">
         <Tile>
           <div className="vl-stat-label">今日消耗积分</div>
@@ -136,7 +130,7 @@ export function CreditsPage() {
             </div>
           </div>
           <div className="vl-panel-body flex h-36 items-stretch gap-1">
-            {summary.daily_trend.map((pt) => {
+            {summary.daily_trend.map((pt, index) => {
               const billedPct = Math.round((pt.credits / maxTrendVal) * 100)
               const savedPct = Math.round((pt.saved_credits / maxTrendVal) * 100)
               return (
@@ -155,7 +149,14 @@ export function CreditsPage() {
                       style={{ height: `${Math.max(pt.saved_credits > 0 ? 4 : 0, savedPct)}%` }}
                     />
                   </div>
-                  <span className="text-xs text-helper">{pt.date.slice(5)}</span>
+                  <span
+                    className={cn(
+                      'whitespace-nowrap text-xs text-helper',
+                      (summary.daily_trend.length - 1 - index) % 3 !== 0 && 'invisible sm:visible'
+                    )}
+                  >
+                    {pt.date.slice(5)}
+                  </span>
                 </div>
               )
             })}

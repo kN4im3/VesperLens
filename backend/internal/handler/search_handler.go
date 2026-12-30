@@ -99,6 +99,22 @@ func (h *SearchHandler) ListExportTasks(c *gin.Context) {
 	OK(c, tasks)
 }
 
+func (h *SearchHandler) RetryExportTask(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		Fail(c, http.StatusBadRequest, "无效的任务 ID")
+		return
+	}
+	user := middleware.CurrentUser(c)
+	task, err := h.exportTaskSvc.RetryTask(user, uint(id))
+	if err != nil {
+		Fail(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	h.authSvc.RecordAudit(user, "export.task.create", task.Provider, fmt.Sprintf("重新发起导出任务 #%d (%s, 目标 %d 条)", id, task.Format, task.TargetCount), c.ClientIP())
+	OK(c, task)
+}
+
 func (h *SearchHandler) DownloadExportTask(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil || id <= 0 {

@@ -224,6 +224,8 @@ export interface ExportTask {
   error_msg?: string
   created_at: string
   finished_at?: string | null
+  /** The server kept the original request, so it can submit it again. */
+  retryable?: boolean
 }
 
 export interface Project {

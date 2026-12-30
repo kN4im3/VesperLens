@@ -1,21 +1,16 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Button,
   CodeSnippet,
   ContentSwitcher,
+  IconButton,
   InlineLoading,
   InlineNotification,
   Select,
   SelectItem,
   Switch,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
   Tag,
   TextArea,
   Tile,
@@ -24,9 +19,10 @@ import {
   Add,
   ChevronDown,
   ChevronRight,
+  Close,
   Launch,
+  RecentlyViewed,
   Send,
-  SidePanelOpen,
   Tools,
   TrashCan,
 } from '@carbon/icons-react'
@@ -38,7 +34,7 @@ import { useSyncedEngineSelection } from '@/components/common/EngineSelector'
 import { AssetDetailSheet } from '@/components/search/AssetDetailSheet'
 import type { AIMessage, AIToolTrace, Asset } from '@/types'
 import { ProviderTag } from '@/components/common/ProviderTag'
-import { SidePanel } from '@/components/common/SidePanel'
+import { useUiStore } from '@/store/uiStore'
 
 const STARTER_PROMPTS = [
   '查中国境内 443 端口运行 Nginx 且标题包含管理后台的资产',
@@ -220,9 +216,9 @@ function ToolTraceList({ traces }: { traces: AIToolTrace[] }) {
   )
 }
 
-export function AIAssistantPage() {
+export function AssistantPanel() {
   const navigate = useNavigate()
-  const location = useLocation()
+  const { aiOpen, aiPrompt, consumeAiPrompt, closeAi } = useUiStore()
   const qc = useQueryClient()
   const user = useAuthStore((s) => s.user)
   const isAdmin = user?.role === 'admin'
@@ -249,7 +245,7 @@ export function AIAssistantPage() {
   const [activeConvId, setActiveConvId] = useState<number | null>(null)
   const [messages, setMessages] = useState<AIMessage[]>([])
   const [input, setInput] = useState('')
-  const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const [detailAsset, setDetailAsset] = useState<Asset | null>(null)
   const endRef = useRef<HTMLDivElement | null>(null)
   const sessionNonceRef = useRef(0)
@@ -280,19 +276,23 @@ export function AIAssistantPage() {
     }
   }, [enabledLLMs, selectedLLMId])
 
-  // Prefill prompt when arriving from SearchPage
+  // Text handed over by the search page or the command palette.
   useEffect(() => {
-    const st = location.state as { prompt?: string } | null
-    if (st?.prompt) {
-      setInput(`帮我分析或查询：${st.prompt}`)
-      window.history.replaceState({}, '')
+    if (aiPrompt) {
+      setHistoryOpen(false)
+      setInput(`帮我分析或查询：${aiPrompt}`)
+      consumeAiPrompt()
     }
-  }, [location.state])
+  }, [aiPrompt, consumeAiPrompt])
+
+  useEffect(() => {
+    if (aiOpen) document.getElementById('ai-input')?.focus({ preventScroll: true })
+  }, [aiOpen])
 
   // Auto-scroll to latest message
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-  }, [messages.length])
+  }, [messages.length, aiOpen, historyOpen])
 
   const loadConversation = async (id: number) => {
     const reqNonce = ++sessionNonceRef.current
@@ -311,7 +311,7 @@ export function AIAssistantPage() {
       ) {
         setSelectedLLMId(detail.conversation.llm_provider_id)
       }
-      setHistoryDrawerOpen(false)
+      setHistoryOpen(false)
     } catch (err) {
       if (sessionNonceRef.current === reqNonce) {
         toast.error(err instanceof Error ? err.message : '加载对话失败')
@@ -324,7 +324,7 @@ export function AIAssistantPage() {
     activeConvIdRef.current = null
     setActiveConvId(null)
     setMessages([])
-    setHistoryDrawerOpen(false)
+    setHistoryOpen(false)
   }
 
   const deleteConvMutation = useMutation({
@@ -377,7 +377,7 @@ export function AIAssistantPage() {
           resp.assistant_message,
         ])
       } else if (sameUser) {
-        toast.info('原对话回复已生成，可在左侧历史记录中查看')
+        toast.info('原对话回复已生成，可在对话历史中查看')
       }
     },
     onError: (err, vars) => {
@@ -397,7 +397,7 @@ export function AIAssistantPage() {
     const text = (overrideText ?? input).trim()
     if (!text || chatMutation.isPending) return
     if (enabledLLMs.length === 0) {
-      toast.error('尚未配置可用的大模型，请先前往「大模型配置」启用')
+      toast.error('尚未配置可用的大模型，请先到「设置 → 大模型」启用')
       return
     }
     // Show the message in the conversation and empty the composer right away; the answer follows when ready.
@@ -433,110 +433,103 @@ export function AIAssistantPage() {
     })
   }
 
-  const sidebarContent = (
-    <div className="flex h-full min-h-0 flex-col">
-      <Button className="!w-full !max-w-full" size="md" renderIcon={Add} onClick={handleNewChat}>
-        新建对话
-      </Button>
-
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {conversations.length === 0 ? (
-          <div className="vl-empty">暂无历史对话</div>
-        ) : (
-          <ul className="m-0 list-none p-0">
-            {conversations.map((conv) => (
-              <li key={conv.id} className={cn('vl-list-item', activeConvId === conv.id && 'vl-list-item--active')}>
-                <button
-                  type="button"
-                  className="vl-list-button"
-                  aria-current={activeConvId === conv.id ? 'true' : undefined}
-                  onClick={() => loadConversation(conv.id)}
-                >
-                  <span className="block truncate">{conv.title}</span>
-                  <span className="block truncate text-xs text-secondary">
-                    {conv.mode === 'syntax' ? '语法' : '查询'} · {formatRelativeTime(conv.updated_at)}
-                  </span>
-                </button>
-                <Button
-                  kind="danger--ghost"
-                  size="sm"
-                  hasIconOnly
-                  renderIcon={TrashCan}
-                  iconDescription="删除对话"
-                  tooltipPosition="left"
-                  onClick={() => deleteConvMutation.mutate(conv.id)}
-                />
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+  const historyList = (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      {conversations.length === 0 ? (
+        <div className="vl-empty">暂无历史对话</div>
+      ) : (
+        <ul className="m-0 list-none p-0">
+          {conversations.map((conv) => (
+            <li key={conv.id} className={cn('vl-list-item', activeConvId === conv.id && 'vl-list-item--active')}>
+              <button
+                type="button"
+                className="vl-list-button"
+                aria-current={activeConvId === conv.id ? 'true' : undefined}
+                onClick={() => loadConversation(conv.id)}
+              >
+                <span className="block truncate">{conv.title}</span>
+                <span className="block truncate text-xs text-secondary">
+                  {conv.mode === 'syntax' ? '语法' : '查询'} · {formatRelativeTime(conv.updated_at)}
+                </span>
+              </button>
+              <Button
+                kind="danger--ghost"
+                size="sm"
+                hasIconOnly
+                renderIcon={TrashCan}
+                iconDescription="删除对话"
+                tooltipPosition="left"
+                onClick={() => deleteConvMutation.mutate(conv.id)}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 
   return (
-    <div className="vl-chat">
-      {/* Desktop conversation list */}
-      <aside className="vl-panel hidden w-64 shrink-0 md:flex md:flex-col">{sidebarContent}</aside>
-
-      {/* Mobile conversation drawer */}
-      <SidePanel open={historyDrawerOpen} onClose={() => setHistoryDrawerOpen(false)} title="对话历史">
-        {sidebarContent}
-      </SidePanel>
-
-      <div className="vl-panel flex min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Top control bar */}
-        <div className="vl-panel-header flex-wrap">
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              className="md:!hidden"
-              kind="ghost"
-              size="sm"
-              hasIconOnly
-              renderIcon={SidePanelOpen}
-              iconDescription="对话历史"
-              tooltipAlignment="start"
-              onClick={() => setHistoryDrawerOpen(true)}
-            />
-            <div className="w-56">
-              <Select
-                id="ai-model"
-                size="sm"
-                labelText="大模型"
-                hideLabel
-                value={selectedLLMId ?? ''}
-                disabled={enabledLLMs.length === 0}
-                onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
-                  setSelectedLLMId(e.target.value ? Number(e.target.value) : undefined)
-                }
-              >
-                {enabledLLMs.length === 0 ? (
-                  <SelectItem value="" text="暂无可用模型" />
-                ) : (
-                  enabledLLMs.map((m) => <SelectItem key={m.id} value={m.id} text={`${m.name} (${m.model})`} />)
-                )}
-              </Select>
-            </div>
-
-            {enabledIds.length > 0 && (
-              <Tag type="outline" size="sm" className="!hidden sm:!inline-flex">
-                引擎：{selectedProviders.length > 0 ? selectedProviders.join(', ') : enabledIds.join(', ')}
-              </Tag>
-            )}
-          </div>
-
-          <div className="w-64">
-            <ContentSwitcher
-              size="sm"
-              selectedIndex={mode === 'agent' ? 0 : 1}
-              onChange={({ name }: { name?: string | number }) => setMode(name as 'agent' | 'syntax')}
-            >
-              <Switch name="agent" text="直接帮我查" title="自动调用测绘与企业工具（缓存优先，单次最多返回 20 条）" />
-              <Switch name="syntax" text="仅生成语法" title="仅调用语法翻译工具生成三引擎语句，消耗 0 测绘积分" />
-            </ContentSwitcher>
-          </div>
+    <aside className="vl-ai" aria-label="AI 助手" hidden={!aiOpen}>
+      <div className="vl-ai-header">
+        <h2 className="vl-heading">AI 助手</h2>
+        <div className="flex">
+          <IconButton kind="ghost" size="sm" label="新建对话" align="bottom" onClick={handleNewChat}>
+            <Add />
+          </IconButton>
+          <IconButton
+            kind="ghost"
+            size="sm"
+            label="对话历史"
+            align="bottom"
+            isSelected={historyOpen}
+            aria-pressed={historyOpen}
+            onClick={() => setHistoryOpen((v) => !v)}
+          >
+            <RecentlyViewed />
+          </IconButton>
+          <IconButton kind="ghost" size="sm" label="收起助手" align="bottom-right" onClick={closeAi}>
+            <Close />
+          </IconButton>
         </div>
+      </div>
 
+      <div className="vl-ai-controls">
+        <Select
+          id="ai-model"
+          size="sm"
+          labelText="大模型"
+          hideLabel
+          value={selectedLLMId ?? ''}
+          disabled={enabledLLMs.length === 0}
+          onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
+            setSelectedLLMId(e.target.value ? Number(e.target.value) : undefined)
+          }
+        >
+          {enabledLLMs.length === 0 ? (
+            <SelectItem value="" text="暂无可用模型" />
+          ) : (
+            enabledLLMs.map((m) => <SelectItem key={m.id} value={m.id} text={`${m.name} (${m.model})`} />)
+          )}
+        </Select>
+        <ContentSwitcher
+          size="sm"
+          selectedIndex={mode === 'agent' ? 0 : 1}
+          onChange={({ name }: { name?: string | number }) => setMode(name as 'agent' | 'syntax')}
+        >
+          <Switch name="agent" text="直接帮我查" title="自动调用测绘与企业工具（缓存优先，单次最多返回 20 条）" />
+          <Switch name="syntax" text="仅生成语法" title="仅调用语法翻译工具生成三引擎语句，消耗 0 测绘积分" />
+        </ContentSwitcher>
+        {enabledIds.length > 0 && (
+          <span className="text-xs text-helper">
+            引擎：{selectedProviders.length > 0 ? selectedProviders.join(', ') : enabledIds.join(', ')}
+          </span>
+        )}
+      </div>
+
+      {historyOpen ? (
+        historyList
+      ) : (
+        <>
         {/* Messages */}
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4" role="log" aria-label="对话内容">
           {enabledLLMs.length === 0 && (
@@ -547,11 +540,11 @@ export function AIAssistantPage() {
                 hideCloseButton
                 className="!m-0 !max-w-full flex-1"
                 title="尚未配置或启用任何大模型。"
-                subtitle={isAdmin ? '请先添加并启用至少一个模型厂商。' : '请联系管理员在「大模型配置」中添加模型。'}
+                subtitle={isAdmin ? '请先添加并启用至少一个模型厂商。' : '请联系管理员在「设置 → 大模型」中添加模型。'}
               />
               {isAdmin && (
-                <Button as={Link} to="/llm" kind="tertiary" size="sm">
-                  前往大模型配置
+                <Button as={Link} to="/settings/llm" kind="tertiary" size="sm">
+                  配置大模型
                 </Button>
               )}
             </div>
@@ -561,14 +554,14 @@ export function AIAssistantPage() {
             <div className="my-auto flex flex-col items-center gap-6 py-6">
               <div className="text-center">
                 <h2 className="vl-title">VesperLens AI 助手</h2>
-                <p className="vl-description max-w-md">
+                <p className="vl-description">
                   {mode === 'agent'
                     ? '当前为「直接帮我查」模式：自动调用资产测绘（缓存优先、单次上限 20 条）、企业情报、ICP 备案与平台积分工具。'
                     : '当前为「仅生成语法」模式：不发起实时资产请求，0 积分生成三引擎查询语法并支持一键跳转资产测绘。'}
                 </p>
               </div>
 
-              <div className="grid w-full max-w-2xl gap-2 sm:grid-cols-2">
+              <div className="grid w-full gap-2">
                 {STARTER_PROMPTS.map((prompt) => (
                   <button
                     key={prompt}
@@ -605,54 +598,35 @@ export function AIAssistantPage() {
                             <div className="vl-stat-label mb-1">
                               资产预览（共 {msg.assets_preview.length} 条，点击查看详情）
                             </div>
-                            <div className="vl-table-wrap">
-                              <Table size="sm" aria-label="资产预览">
-                                <TableHead>
-                                  <TableRow>
-                                    {['IP:端口', '域名 / 标题', '服务 / 组件', '来源'].map((h) => (
-                                      <TableHeader key={h}>{h}</TableHeader>
-                                    ))}
-                                  </TableRow>
-                                </TableHead>
-                                <TableBody>
-                                  {msg.assets_preview.map((a, idx) => (
-                                    <TableRow
-                                      key={a.id || `${a.ip}:${a.port}-${idx}`}
-                                      className="vl-clickable"
-                                      tabIndex={0}
-                                      onClick={() => setDetailAsset(a)}
-                                      onKeyDown={(e: React.KeyboardEvent) => {
-                                        if (e.key === 'Enter') setDetailAsset(a)
-                                      }}
-                                    >
-                                      <TableCell className="whitespace-nowrap font-mono">
+                            <ul className="vl-preview">
+                              {msg.assets_preview.map((a, idx) => (
+                                <li key={a.id || `${a.ip}:${a.port}-${idx}`}>
+                                  <button type="button" className="vl-navitem" onClick={() => setDetailAsset(a)}>
+                                    <span className="min-w-0">
+                                      <span className="block truncate font-mono">
                                         {a.ip}:{a.port}
-                                      </TableCell>
-                                      <TableCell className="max-w-[220px] truncate">
+                                      </span>
+                                      <span className="block truncate text-xs text-secondary">
                                         {a.title || a.domain || a.url || '-'}
-                                      </TableCell>
-                                      <TableCell className="max-w-[140px] truncate">
-                                        {[a.service, a.product].filter(Boolean).join(' / ') || '-'}
-                                      </TableCell>
-                                      <TableCell>
-                                        <div className="flex gap-1">
-                                          {(a.sources || []).map((src) => (
-                                            <ProviderTag key={src} provider={src} />
-                                          ))}
-                                        </div>
-                                      </TableCell>
-                                    </TableRow>
-                                  ))}
-                                </TableBody>
-                              </Table>
-                            </div>
+                                        {a.product ? ` · ${a.product}` : ''}
+                                      </span>
+                                    </span>
+                                    <span className="flex shrink-0 gap-1">
+                                      {(a.sources || []).map((src) => (
+                                        <ProviderTag key={src} provider={src} />
+                                      ))}
+                                    </span>
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
                           </div>
                         )}
 
                         {msg.structured_query && (
                           <div className="mt-3">
                             <Button kind="tertiary" size="sm" renderIcon={Launch} onClick={() => openInSearchPage(msg)}>
-                              在资产测绘中打开 / 全量导出
+                              在测绘中打开 / 全量导出
                             </Button>
                           </div>
                         )}
@@ -686,6 +660,7 @@ export function AIAssistantPage() {
               <TextArea
                 id="ai-input"
                 labelText="输入消息"
+                autoComplete="off"
                 hideLabel
                 rows={2}
                 maxLength={8000}
@@ -722,7 +697,8 @@ export function AIAssistantPage() {
             <span className="font-mono">{input.length}/8000</span>
           </div>
         </div>
-      </div>
+        </>
+      )}
 
       <AssetDetailSheet
         asset={detailAsset}
@@ -731,6 +707,6 @@ export function AIAssistantPage() {
           if (!open) setDetailAsset(null)
         }}
       />
-    </div>
+    </aside>
   )
 }

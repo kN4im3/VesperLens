@@ -126,6 +126,8 @@ interface EngineSelectorProps {
   providersLoaded: boolean
   compact?: boolean
   showSelectAll?: boolean
+  /** Remaining credits per engine, shown next to its name. */
+  credits?: Partial<Record<ProviderId, string>>
 }
 
 export function EngineSelector({
@@ -136,6 +138,7 @@ export function EngineSelector({
   providersLoaded,
   compact = false,
   showSelectAll = false,
+  credits,
 }: EngineSelectorProps) {
   const enabledIds = ALL_PROVIDER_IDS.filter((id) => !providersLoaded || enabledMap[id])
   const uid = useId()
@@ -144,7 +147,8 @@ export function EngineSelector({
     <div role="group" aria-label="测绘引擎" className="vl-engines flex flex-wrap items-center gap-x-4 gap-y-2">
       {ENGINE_META.map((p) => {
         const disabled = providersLoaded && !enabledMap[p.id]
-        const text = compact ? p.short : p.label
+        const name = compact ? p.short : p.label
+        const text = credits?.[p.id] ? `${name} · ${credits[p.id]}` : name
         return (
           <Checkbox
             key={p.id}

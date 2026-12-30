@@ -36,18 +36,20 @@ VesperLens unifies **360 Quake (API v3)**, **ZoomEye (API v2)**, and **FOFA (API
 
 ## Screenshots
 
-### Dashboard
-Displays 7-day query trends (live vs. cached), engine usage breakdown, asset triage status, live engine quotas, and recent monitoring alerts.
+The web UI is in Chinese; menu names below are given in English with the on-screen label in parentheses where it helps.
 
-![Dashboard](./docs/screenshots/dashboard.png)
+### Workbench
+Start a query straight away; below it is what needs attention (change alerts, assets awaiting review, exports ready to download), with live engine quotas and the 7-day query trend alongside.
+
+![Workbench](./docs/screenshots/dashboard.png)
 
 ### Asset Search Workspace
-Search-engine-style unified query bar, concurrent multi-engine aggregation and deduplication, exact pagination, facet filtering, detail drawer, async full export, and a one-click **AI Search** shortcut.
+Search-engine-style unified query bar, concurrent multi-engine aggregation and deduplication, exact pagination and facet filtering. Several queries stay open as tabs, single and batch search share the page, details open in a side panel, selected rows can be added to a project or exported, and history, saved queries and tools open as drawers.
 
 ![Asset Search Workspace](./docs/screenshots/search.png)
 
 ### AI Assistant
-Supports both **Direct Query** mode (Cache-First tool calling, collapsible trace badges, inline asset preview) and **Syntax Only** mode (0 credits), with one-click handoff to Asset Search.
+A side panel opened from the top bar on any page. It supports both **Direct Query** mode (Cache-First tool calling, collapsible trace badges, inline asset preview) and **Syntax Only** mode (0 credits), with one-click handoff to Asset Search.
 
 ![AI Assistant](./docs/screenshots/ai-assistant.png)
 
@@ -57,7 +59,7 @@ Ships with 12 mainstream vendor presets (OpenAI, DeepSeek, Qwen, Zhipu GLM, Kimi
 ![LLM Configuration](./docs/screenshots/llm-providers.png)
 
 ### Enterprise Intelligence & Bidirectional Equity Graph
-Manage target organizations, bulk import ENScan / Excel spreadsheets, and explore interactive bidirectional equity graphs (parent holdings, subsidiaries, and branches).
+Pick a target organization on the left to see its equity relations, ICP domains and aggregated assets; bulk import ENScan / Excel spreadsheets and explore interactive bidirectional equity graphs (parent holdings, subsidiaries, and branches).
 
 ![Enterprise Intelligence & Bidirectional Equity Graph](./docs/screenshots/enterprises.png)
 
@@ -66,13 +68,13 @@ Configure multiple API keys per engine with automatic rotation and failover (enc
 
 ![Search Engines Configuration](./docs/screenshots/providers.png)
 
-### System Settings
-Includes the light / dark / follow-system theme switch (Carbon's default White and Gray 100 themes), global HTTP/SOCKS5 outbound proxy, cache guardrails, and security audit logs.
+### Settings
+Grouped into personal (API tokens, preferences and cache) and platform (search engines, LLMs, users, audit log) sections. Includes the light / dark / follow-system theme switch (Carbon's default White and Gray 100 themes), global HTTP/SOCKS5 outbound proxy, cache guardrails, and security audit logs.
 
-![System Settings](./docs/screenshots/settings.png)
+![Settings](./docs/screenshots/settings.png)
 
 ### Login & Mobile Responsive Layout
-Adaptive UI for desktop, tablet, and mobile viewports (`< 768px` slide-out navigation drawer and compact quota popover).
+Adaptive UI for desktop, tablet, and mobile viewports: on narrow screens the top navigation moves behind a menu button and the settings sections become a row that scrolls sideways.
 
 | Login | Mobile View |
 | :---: | :---: |
@@ -91,14 +93,14 @@ Adaptive UI for desktop, tablet, and mobile viewports (`< 768px` slide-out navig
   - **Syntax Only (`syntax`) mode**: Exposes only the syntax translator (**0 credits**) and emits a one-click jump action to Asset Search.
   - Built-in presets for 12 vendors: **OpenAI, DeepSeek, Qwen (DashScope), Zhipu GLM, Kimi / Moonshot, Volcengine Doubao (Ark), Google Gemini, Anthropic Claude (native `/v1/messages`), OpenRouter, SiliconFlow, Ollama (local), and Custom OpenAI-compatible / vLLM / OneAPI**
   - API keys are encrypted with **AES-256-GCM + AAD**, HTTP redirects are disabled on LLM requests to prevent credential leakage, and private/local LLM URLs remain blocked unless `VESPERLENS_ALLOW_PRIVATE_LLM=true` is explicitly set
-  - Persistent per-user conversation sidebar with user-scoped client cache isolation, session-bound response handling, collapsible tool traces, safe JSX Markdown rendering, inline asset preview table, and detail drawer
+  - Persistent per-user conversation history with user-scoped client cache isolation, session-bound response handling, collapsible tool traces, safe JSX Markdown rendering, inline asset preview table, and detail drawer
 - **Enterprise Intelligence & ICP Filing**
   - Enterprise inventory with multi-sheet Excel / ENScan bulk import, automatic parent-company inference, and data-source column cleanup
   - **Interactive bidirectional SVG equity graph** (upstream shareholders, downstream subsidiaries, and both) with enterprise detail drawer
   - ICP filing management, multi-source cyberspace lookup, and asset aggregation/export across the enterprise tree
 - **Credit Ledger & Cache-First Protection**
   - **Cache-First PostgreSQL query cache** avoids burning credits on repeated queries within TTL
-  - Dedicated **Credit Ledger** page tracks consumption and cache savings by engine and scenario, alongside per-user daily live query limits
+  - A **Credit Ledger** tab under Records (记录 → 积分流水) tracks consumption and cache savings by engine and scenario, alongside per-user daily live query limits
 - **Agent & Script Integration (Personal API Tokens + MCP)**
   - Per-user `vl_…` API tokens (hashed at rest, read-only route allowlist, cache-only by default, revoked with the account) for scripts and local agents
   - Official-SDK **MCP server** (`vesperlens-mcp`) plus a ready-made **Skill**, so Claude Code / Claude Desktop / Cursor can query assets, enterprise graphs and ICP records at 0 credits, with every result marked as untrusted data — see [AI Agent Integration](#ai-agent-integration-mcp--skill)
@@ -127,9 +129,9 @@ Adaptive UI for desktop, tablet, and mobile viewports (`< 768px` slide-out navig
 3. **Sign in and set your own password**:
    Open `http://127.0.0.1:8088` (or your reverse-proxied domain) and log in with the admin credentials from `.env`. If the account still uses a publicly documented default password, the platform requires you to set a new one before anything else; you can change it again any time from the top-right user menu.
 4. **Configure mapping engine API keys**:
-   Go to **Platform Management → Search Engines**, add API keys for 360 Quake / ZoomEye / FOFA (one key per line for pooling), enable the engines, and run a connectivity test.
+   Go to **Settings → Search Engines** (设置 → 测绘引擎), add API keys for 360 Quake / ZoomEye / FOFA (one key per line for pooling), enable the engines, and run a connectivity test.
 5. **(Optional) Configure an LLM and enable the AI Assistant**:
-   Go to **Platform Management → LLM Configuration**, pick a vendor preset, save and test connectivity, then open **Core Mapping → AI Assistant**.
+   Go to **Settings → LLMs** (设置 → 大模型), pick a vendor preset, save and test connectivity, then open the **AI Assistant** from the icon in the top bar.
 6. **(Optional) Use the platform from your local AI agent (Claude Code, etc.)**:
    Create a personal API token and install `vesperlens-mcp` — see [AI Agent Integration](#ai-agent-integration-mcp--skill).
 
@@ -148,7 +150,7 @@ Adaptive UI for desktop, tablet, and mobile viewports (`< 768px` slide-out navig
 
 ### Personal API Tokens (for scripts and local agents)
 
-Every user can create personal access tokens under **user menu → API Token** (`vl_…`, shown once, 1–365 days, up to 10 active). A token acts as its owner — the owner's role and daily live-query limit still apply — but is deliberately narrow:
+Every user can create personal access tokens under **Settings → API Token & MCP** (设置 → API Token 与 MCP, also in the account menu) (`vl_…`, shown once, 1–365 days, up to 10 active). A token acts as its owner — the owner's role and daily live-query limit still apply — but is deliberately narrow:
 
 - **Read/query endpoints only**: search, field & preset lookups, query translation, enterprise list/graph/assets, ICP records, export tasks, history, projects, credit summary. Account, token, user, settings, provider, LLM and AI-chat endpoints (and every write endpoint) are refused with `403`.
 - **Cache-only by default**: unless the token was created with *Allow live queries*, searches and exports are served from the local cache and never call an upstream engine (0 credits). An uncached query returns an empty result with an explanatory warning.
@@ -172,7 +174,7 @@ The server needs no changes beyond being reachable over **https** (and being a v
 
 **Quick setup (Claude Code)**
 
-1. **Create a token** on the platform: user menu → **API Token**. Keep *Allow live queries* off unless you really want the agent to spend engine credits.
+1. **Create a token** on the platform: **Settings → API Token & MCP** (设置 → API Token 与 MCP). Keep *Allow live queries* off unless you really want the agent to spend engine credits.
 2. **Get the program**: download the archive for your system from the project's [Releases](https://github.com/kN4im3/VesperLens/releases) page (entries named `vesperlens-mcp x.y.z`), verify it against `SHA256SUMS`, and put `vesperlens-mcp` on your `PATH` (e.g. `/usr/local/bin`). Or build it: `cd mcp && go build -o vesperlens-mcp .`
 3. **Register it**:
    ```bash

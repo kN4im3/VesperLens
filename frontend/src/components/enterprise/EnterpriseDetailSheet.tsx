@@ -39,6 +39,7 @@ export interface EnterpriseDetailSheetProps {
   onSetGraphRoot: (id: number) => void
   onAddRelation: (targetId: number, direction: 'child' | 'parent') => void
   onDeleteRelation: (relId: number) => void
+  onAggregate: (id: number) => void
 }
 
 export function EnterpriseDetailSheet({
@@ -50,6 +51,7 @@ export function EnterpriseDetailSheet({
   onSetGraphRoot,
   onAddRelation,
   onDeleteRelation,
+  onAggregate,
 }: EnterpriseDetailSheetProps) {
   const navigate = useNavigate()
 
@@ -146,7 +148,7 @@ export function EnterpriseDetailSheet({
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => navigate(`/enterprise-agg?enterpriseId=${ent.id}`)}>
+            <Button size="sm" onClick={() => onAggregate(ent.id)}>
               聚合测绘
             </Button>
             <Button
@@ -205,7 +207,7 @@ export function EnterpriseDetailSheet({
 
               <TabPanel className="!px-0">
                 {icps.length === 0 ? (
-                  <div className="vl-empty">暂无关联的 ICP 备案记录，可在「ICP 备案」页面反查或导入</div>
+                  <div className="vl-empty">暂无关联的 ICP 备案记录，可在「备案域名」标签反查或导入</div>
                 ) : (
                   <ul className="m-0 list-none p-0">
                     {icps.map((r) => (
