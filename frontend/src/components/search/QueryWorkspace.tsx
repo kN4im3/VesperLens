@@ -794,8 +794,7 @@ export function QueryWorkspace({
               <SelectItem value="web" text="Web 资产 (web)" />
             </Select>
           )}
-          {/* With results on screen the pager below the table offers the same choice. */}
-          {!result && <Select
+          <Select
             id={`${uid}pagesize`}
             inline
             size="sm"
@@ -806,7 +805,7 @@ export function QueryWorkspace({
             {pageSizes.map((n) => (
               <SelectItem key={n} value={n} text={String(n)} />
             ))}
-          </Select>}
+          </Select>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
