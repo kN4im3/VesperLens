@@ -1,5 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
-  <circle cx="14" cy="14" r="11" stroke="#4589ff" stroke-width="3"/>
-  <path d="M22 22l7 7" stroke="#4589ff" stroke-width="3.5" stroke-linecap="round"/>
-  <path d="M14 7.5c.7 4.2 2.3 5.8 6.5 6.5-4.2.7-5.8 2.3-6.5 6.5-.7-4.2-2.3-5.8-6.5-6.5 4.2-.7 5.8-2.3 6.5-6.5z" fill="#4589ff"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-82 0 1271 1271"><style>.slate{fill:#51647b}.blue{fill:#0644f5}.navy-1{fill:#122848}.navy-2{fill:#1b3155}.navy-3{fill:#192f51}@media (prefers-color-scheme:dark){.slate{fill:#7d8fab}.blue{fill:#3d6eff}.navy-1{fill:#e0e6f1}.navy-2{fill:#c3cee2}.navy-3{fill:#d1daea}}</style><path class="slate" d="M4 312L545 0L545 258L4 569z"/><path class="blue" d="M562 0L1107 302L1107 641L562 329z"/><path class="navy-1" d="M0 606L290 433L290 1119L0 941z"/><path class="navy-2" d="M812 491L1093 650L812 837z"/><path class="slate" d="M1107 678L1107 941L877 1074L670 959z"/><path class="navy-3" d="M312 785L856 1096L552 1271L312 1132z"/></svg>

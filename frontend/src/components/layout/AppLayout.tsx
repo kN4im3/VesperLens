@@ -1,4 +1,4 @@
-import { Logo } from '@/components/common/Logo'
+import { LogoMark, Wordmark } from '@/components/common/Logo'
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps, type ComponentType } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -163,8 +163,8 @@ export function AppLayout() {
           />
           <HeaderName as={Link} to="/dashboard" prefix="">
             <span className="vl-brand">
-              <Logo />
-              <span className="vl-brand-text">VesperLens</span>
+              <LogoMark />
+              <Wordmark />
             </span>
           </HeaderName>
           <HeaderNavigation aria-label="主导航">

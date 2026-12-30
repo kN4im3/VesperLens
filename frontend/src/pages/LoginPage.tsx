@@ -1,4 +1,4 @@
-import { Logo } from '@/components/common/Logo'
+import { LogoMark, Wordmark } from '@/components/common/Logo'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button, PasswordInput, TextInput, Tile } from '@carbon/react'
@@ -44,13 +44,11 @@ export function LoginPage() {
       </div>
 
       <Tile className="w-full max-w-[24rem]">
-        <h1 className="vl-title flex items-center gap-3">
-          <span className="text-interactive flex">
-            <Logo size={32} />
-          </span>
-          VesperLens
+        <h1 className="vl-title flex flex-col items-center gap-3">
+          <LogoMark height={72} />
+          <Wordmark height={32} />
         </h1>
-        <p className="vl-description mb-6">网络空间资产测绘平台 · 账号登录</p>
+        <p className="vl-description mb-6 text-center">网络空间资产测绘平台 · 账号登录</p>
         <form onSubmit={handleSubmit} className="vl-panel flex flex-col gap-4">
           <TextInput
             id="username"
