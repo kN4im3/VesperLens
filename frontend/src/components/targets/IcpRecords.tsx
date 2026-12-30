@@ -1,17 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  Button,
-  Select,
-  SelectItem,
-  TableCell,
-  TableRow,
-  Tag,
-  TextInput,
-  Toggle,
-  Search,
-} from '@carbon/react'
+import { Button, Select, SelectItem, TableCell, TableRow, Tag, TextInput, Search, Checkbox } from '@carbon/react'
 import { Add, Download, Radar, Search as SearchIcon, TrashCan } from '@carbon/icons-react'
 import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
@@ -151,20 +141,6 @@ export function IcpRecords({ enterprise }: { enterprise?: { id: number; name: st
   return (
     <div className="vl-page">
       {canWrite && (
-        <div className="vl-actions justify-end">
-            <Button kind="ghost" size="md" renderIcon={Download} onClick={() => exportRecords('xlsx')}>
-              导出 Excel
-            </Button>
-            <Button kind="ghost" size="md" onClick={() => exportRecords('csv')}>
-              导出 CSV
-            </Button>
-            <Button size="md" renderIcon={Add} onClick={() => setAddOpen(true)}>
-              手工新增备案
-            </Button>
-        </div>
-      )}
-
-      {canWrite && (
         <section className="vl-panel">
           <div className="vl-panel-header">
             <div>
@@ -223,15 +199,14 @@ export function IcpRecords({ enterprise }: { enterprise?: { id: number; name: st
                   enabledMap={enabledMap}
                   providersLoaded={providersLoaded}
                 />
-                <Toggle
-                  id={`${uid}icp-force-live`}
-                  size="sm"
-                  labelText="刷新最新（跳过缓存）"
-                  labelA="否"
-                  labelB="是"
-                  toggled={forceLive}
-                  onToggle={setForceLive}
-                />
+                <div className="vl-engines">
+                  <Checkbox
+                    id={`${uid}icp-force-live`}
+                    labelText="刷新最新（跳过缓存）"
+                    checked={forceLive}
+                    onChange={(_, { checked }) => setForceLive(checked)}
+                  />
+                </div>
               </div>
             )}
 
@@ -271,6 +246,22 @@ export function IcpRecords({ enterprise }: { enterprise?: { id: number; name: st
       )}
 
       <section className="vl-panel">
+        <div className="vl-panel-header">
+          <h2 className="vl-heading">备案台账 ({totalRecords.toLocaleString()})</h2>
+          {canWrite && (
+            <div className="vl-actions">
+              <Button kind="ghost" size="sm" renderIcon={Download} onClick={() => exportRecords('xlsx')}>
+                导出 Excel
+              </Button>
+              <Button kind="ghost" size="sm" onClick={() => exportRecords('csv')}>
+                导出 CSV
+              </Button>
+              <Button size="sm" renderIcon={Add} onClick={() => setAddOpen(true)}>
+                手工新增备案
+              </Button>
+            </div>
+          )}
+        </div>
         <div className="vl-panel-body flex flex-wrap items-end gap-2">
           <div className="min-w-[260px] flex-1">
             <Search
@@ -303,7 +294,6 @@ export function IcpRecords({ enterprise }: { enterprise?: { id: number; name: st
               ))}
             </Select>
           </div>
-          <span className="pb-3 text-xs text-secondary">共 {totalRecords.toLocaleString()} 条记录</span>
         </div>
 
         <SimpleTable

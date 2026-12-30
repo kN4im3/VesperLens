@@ -1,3 +1,4 @@
+import { engineName } from '@/components/common/ProviderTag'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -793,7 +794,8 @@ export function QueryWorkspace({
               <SelectItem value="web" text="Web 资产 (web)" />
             </Select>
           )}
-          <Select
+          {/* With results on screen the pager below the table offers the same choice. */}
+          {!result && <Select
             id={`${uid}pagesize`}
             inline
             size="sm"
@@ -804,13 +806,14 @@ export function QueryWorkspace({
             {pageSizes.map((n) => (
               <SelectItem key={n} value={n} text={String(n)} />
             ))}
-          </Select>
+          </Select>}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1">
+          <div className="vl-flush-start flex flex-wrap items-center gap-1">
             <Button
-              kind={advancedOpen ? 'tertiary' : 'ghost'}
+              className={advancedOpen ? 'vl-toggled' : undefined}
+              kind="ghost"
               size="sm"
               renderIcon={Filter}
               aria-expanded={advancedOpen}
@@ -819,7 +822,8 @@ export function QueryWorkspace({
               高级筛选{activeFieldCount > 0 ? ` (${activeFieldCount})` : ''}
             </Button>
             <Button
-              kind={syntaxOpen ? 'tertiary' : 'ghost'}
+              className={syntaxOpen ? 'vl-toggled' : undefined}
+              kind="ghost"
               size="sm"
               aria-expanded={syntaxOpen}
               onClick={() => setSyntaxOpen((v) => !v)}
@@ -836,7 +840,7 @@ export function QueryWorkspace({
               AI 帮我查
             </Button>
           </div>
-          <div className="flex flex-wrap items-center gap-1">
+          <div className="vl-flush-end flex flex-wrap items-center gap-1">
             <Button
               kind="ghost"
               size="sm"
@@ -846,7 +850,7 @@ export function QueryWorkspace({
             >
               收藏查询
             </Button>
-            {canExport && (
+            {canExport && !result && (
               <Button
                 kind="ghost"
                 size="sm"
@@ -936,9 +940,9 @@ export function QueryWorkspace({
                 <span
                   key={ps.provider}
                   title={ps.error ? ps.error : `命中 ${ps.total.toLocaleString()} 条`}
-                  className={cn('font-mono', ps.error ? 'text-error' : 'text-secondary')}
+                  className={cn('tabular-nums', ps.error ? 'text-error' : 'text-secondary')}
                 >
-                  {ps.provider}: {ps.error ? '失败' : `${ps.total.toLocaleString()} 条`}
+                  {engineName(ps.provider)} {ps.error ? '失败' : `${ps.total.toLocaleString()} 条`}
                 </span>
               ))}
             </div>

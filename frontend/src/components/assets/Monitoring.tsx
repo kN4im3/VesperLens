@@ -215,24 +215,15 @@ export function Monitoring({ view }: { view: MonitorView }) {
 
   return (
     <div className="vl-page">
-      {canEdit && view !== 'alerts' && (
-        <div className="vl-actions justify-end">
-          {view === 'channels' ? (
-            <Button size="md" renderIcon={Add} onClick={() => setChannelOpen(true)}>
-              添加渠道
-            </Button>
-          ) : (
-            <Button size="md" renderIcon={NotificationNew} onClick={() => setCreateOpen(true)}>
-              新建监控
-            </Button>
-          )}
-        </div>
-      )}
-
       {view === 'channels' && (
         <section className="vl-panel">
           <div className="vl-panel-header">
             <h2 className="vl-heading">通知渠道 ({channels?.length ?? 0})</h2>
+            {canEdit && (
+              <Button size="sm" renderIcon={Add} onClick={() => setChannelOpen(true)}>
+                添加渠道
+              </Button>
+            )}
           </div>
           <SimpleTable
             label="通知渠道"
@@ -283,6 +274,11 @@ export function Monitoring({ view }: { view: MonitorView }) {
         <section className="vl-panel">
           <div className="vl-panel-header">
             <h2 className="vl-heading">巡检监控列表 ({tasks?.length ?? 0})</h2>
+            {canEdit && (
+              <Button size="sm" renderIcon={NotificationNew} onClick={() => setCreateOpen(true)}>
+                新建监控
+              </Button>
+            )}
           </div>
           <SimpleTable
             label="巡检监控列表"

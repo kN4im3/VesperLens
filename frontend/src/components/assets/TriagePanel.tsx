@@ -49,7 +49,7 @@ export function TriagePanel({
     <div className="vl-page">
       <div className="vl-page-header">
         <div>
-          <h2 className="vl-title">逐条核查</h2>
+          <h2 className="vl-subtitle">逐条核查</h2>
           <p className="vl-description">{project.name}</p>
         </div>
         <Button kind="ghost" size="md" onClick={onExit}>
@@ -83,7 +83,7 @@ export function TriagePanel({
       ) : (
         <section className="vl-panel vl-panel-body flex flex-col gap-4">
           <div>
-            <h3 className="vl-title break-all font-mono">
+            <h3 className="vl-subtitle break-all font-mono">
               {current.ip}:{current.port}
             </h3>
             {current.url && (

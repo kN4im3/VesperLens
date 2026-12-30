@@ -451,7 +451,7 @@ export function EquityGraphCanvas({
                       x={12 + (LABEL_COL_W - 12) / 2}
                       y={layer.y + NODE_H / 2 + 4}
                       textAnchor="middle"
-                      fontSize={11}
+                      fontSize={12}
                       fontWeight={600}
                       fill={accent}
                     >
@@ -503,7 +503,7 @@ export function EquityGraphCanvas({
                       x={geom.labelX}
                       y={geom.labelY + 3.5}
                       textAnchor="middle"
-                      fontSize={10}
+                      fontSize={11}
                       fontWeight={500}
                       fill={style.stroke}
                     >
@@ -560,7 +560,7 @@ export function EquityGraphCanvas({
                     <text
                       x={12}
                       y={28}
-                      fontSize={13}
+                      fontSize={14}
                       fontWeight={600}
                       fill="var(--cds-text-primary)"
                     >
@@ -578,7 +578,7 @@ export function EquityGraphCanvas({
                       x={NODE_W - 31}
                       y={27.5}
                       textAnchor="middle"
-                      fontSize={9.5}
+                      fontSize={11}
                       fill="var(--cds-text-secondary)"
                     >
                       {truncateText(node.status || '存续', 4)}
@@ -586,7 +586,7 @@ export function EquityGraphCanvas({
                     <text
                       x={12}
                       y={50}
-                      fontSize={10.5}
+                      fontSize={12}
                       fill="var(--cds-text-secondary)"
                       className="font-mono"
                     >
@@ -603,7 +603,7 @@ export function EquityGraphCanvas({
                     <text
                       x={12}
                       y={86}
-                      fontSize={10.5}
+                      fontSize={12}
                       fill="var(--cds-text-secondary)"
                     >
                       {`控股 ${node.parent_count ?? 0} · 子 ${node.subsidiary_count ?? 0} · ICP ${node.icp_count} · 资产 ${node.asset_count}`}

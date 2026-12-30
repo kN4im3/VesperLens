@@ -1,3 +1,4 @@
+import { engineName } from '@/components/common/ProviderTag'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQueries, useQuery } from '@tanstack/react-query'
@@ -169,8 +170,9 @@ export function DashboardPage() {
         )}
       </form>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <section className="vl-panel lg:col-span-2">
+      <div className="grid gap-4 lg:grid-cols-3">
+        <div className="flex min-w-0 flex-col gap-4 lg:col-span-2">
+        <section className="vl-panel">
           <div className="vl-panel-header">
             <h2 className="vl-heading">待处理</h2>
             <div className="w-80 max-w-full">
@@ -205,38 +207,7 @@ export function DashboardPage() {
           )}
         </section>
 
-        <div className="flex min-w-0 flex-col gap-6">
-          <section className="vl-panel">
-            <div className="vl-panel-header">
-              <h2 className="vl-heading">引擎配额</h2>
-              <Button
-                kind="ghost"
-                size="sm"
-                renderIcon={Renew}
-                disabled={quotas.isFetching}
-                onClick={() => quotas.refetch().then(() => toast.success('已刷新平台配额'))}
-              >
-                {quotas.isFetching ? '刷新中...' : '刷新'}
-              </Button>
-            </div>
-            <Accordion>
-              {(quotas.data ?? []).map((q) => (
-                <AccordionItem key={q.provider} title={<QuotaTitle q={q} />}>
-                  <QuotaDetail q={q} />
-                </AccordionItem>
-              ))}
-            </Accordion>
-            <div className="flex flex-wrap justify-between gap-2 p-4 text-xs">
-              <Link to="/records/credits" className="cds--link">
-                积分流水
-              </Link>
-              <Link to="/settings/providers" className="cds--link">
-                引擎配置
-              </Link>
-            </div>
-          </section>
-
-          <section className="vl-panel">
+          <section className="vl-panel flex-1">
             <div className="vl-panel-header">
               <h2 className="vl-heading">近 7 日查询</h2>
               <div className="flex items-center gap-3 text-xs text-secondary">
@@ -281,13 +252,54 @@ export function DashboardPage() {
                 台账 {summary?.total_project_assets ?? 0} 条资产 / {summary?.total_projects ?? 0} 个项目 · 监控{' '}
                 {summary?.active_monitors ?? 0} 个运行中 · 累计告警 {summary?.total_alerts ?? 0}
               </div>
+            </div>
+          </section>
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-4">
+          <section className="vl-panel">
+            <div className="vl-panel-header">
+              <h2 className="vl-heading">引擎配额</h2>
+              <Button
+                kind="ghost"
+                size="sm"
+                renderIcon={Renew}
+                disabled={quotas.isFetching}
+                onClick={() => quotas.refetch().then(() => toast.success('已刷新平台配额'))}
+              >
+                {quotas.isFetching ? '刷新中...' : '刷新'}
+              </Button>
+            </div>
+            <Accordion>
+              {(quotas.data ?? []).map((q) => (
+                <AccordionItem key={q.provider} title={<QuotaTitle q={q} />}>
+                  <QuotaDetail q={q} />
+                </AccordionItem>
+              ))}
+            </Accordion>
+            <div className="flex flex-wrap justify-between gap-2 p-4 text-xs">
+              <Link to="/records/credits" className="cds--link">
+                积分流水
+              </Link>
+              <Link to="/settings/providers" className="cds--link">
+                引擎配置
+              </Link>
+            </div>
+          </section>
+
+          <section className="vl-panel flex-1">
+            <div className="vl-panel-header">
+              <h2 className="vl-heading">引擎查询占比</h2>
+            </div>
+            <div className="vl-panel-body flex flex-col gap-4">
               {stats?.engine_breakdown?.map((item) => {
                 const total = stats.engine_breakdown.reduce((acc, x) => acc + x.value, 0) || 1
                 const pct = Math.round((item.value / total) * 100)
                 return (
-                  <ProgressBar key={item.name} size="small" label={item.name} helperText={`${item.value} 次 (${pct}%)`} value={pct} />
+                  <ProgressBar key={item.name} size="small" label={engineName(item.name)} helperText={`${item.value} 次 (${pct}%)`} value={pct} />
                 )
               })}
+              {!stats?.engine_breakdown?.length && <div className="text-xs text-secondary">暂无查询记录</div>}
             </div>
           </section>
         </div>

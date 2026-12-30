@@ -51,7 +51,7 @@ export function RecordsPage() {
         selectedIndex={index}
         onChange={({ selectedIndex }) => navigate(`/records/${TABS[selectedIndex].id}`)}
       >
-        <TabList aria-label="记录类型" contained>
+        <TabList aria-label="记录类型">
           {TABS.map((t) => (
             <Tab key={t.id}>{t.label}</Tab>
           ))}
@@ -64,7 +64,7 @@ export function RecordsPage() {
         <section className="vl-panel">
           <Search
             id="records-filter"
-            size="lg"
+            size="md"
             labelText="筛选记录"
             closeButtonLabelText="清空筛选"
             value={filter}

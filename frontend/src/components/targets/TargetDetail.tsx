@@ -326,7 +326,7 @@ export function TargetDetail({
     <div className="vl-page">
       <div className="vl-page-header">
         <div className="min-w-0">
-          <h2 className="vl-title break-words">{enterprise.name}</h2>
+          <h2 className="vl-subtitle break-words">{enterprise.name}</h2>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-secondary">
             <Tag type="outline" size="sm">{enterprise.status || '存续'}</Tag>
             {enterprise.credit_code && <span className="font-mono">{enterprise.credit_code}</span>}
@@ -454,7 +454,7 @@ export function TargetDetail({
         selectedIndex={['graph', 'icp', 'assets'].indexOf(view)}
         onChange={({ selectedIndex }) => setView((['graph', 'icp', 'assets'] as const)[selectedIndex])}
       >
-        <TabList aria-label="企业数据" contained>
+        <TabList aria-label="企业数据">
           <Tab>股权关系</Tab>
           <Tab>备案域名</Tab>
           <Tab>资产</Tab>

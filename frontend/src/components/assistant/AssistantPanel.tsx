@@ -555,7 +555,7 @@ export function AssistantPanel() {
           {messages.length === 0 && !chatMutation.isPending ? (
             <div className="my-auto flex flex-col items-center gap-6 py-6">
               <div className="text-center">
-                <h2 className="vl-title">VesperLens AI 助手</h2>
+                <h2 className="vl-subtitle">VesperLens AI 助手</h2>
                 <p className="vl-description">
                   {mode === 'agent'
                     ? '当前为「直接帮我查」模式：自动调用资产测绘（缓存优先、单次上限 20 条）、企业情报、ICP 备案与平台积分工具。'

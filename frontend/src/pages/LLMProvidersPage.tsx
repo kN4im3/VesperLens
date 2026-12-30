@@ -460,7 +460,7 @@ export function LLMProvidersPage() {
         </div>
 
         {currentPreset && currentPreset.suggested_models.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="text-secondary">推荐模型：</span>
             {currentPreset.suggested_models.map((m) => (
               <SelectableTag
@@ -474,6 +474,7 @@ export function LLMProvidersPage() {
           </div>
         )}
 
+        <div className="grid items-start gap-4 sm:grid-cols-2">
           <TextInput
             id="llm-url"
             labelText="Base URL"
@@ -505,6 +506,7 @@ export function LLMProvidersPage() {
           )}
           warnText="已修改接口地址：为避免旧 Key 被发送到新地址，请重新输入 API Key（或输入 __CLEAR__ 清空）。"
         />
+        </div>
 
         <div className="grid gap-4 sm:grid-cols-3">
           <TextInput

@@ -25,7 +25,7 @@ export function AssetsPage() {
         selectedIndex={index}
         onChange={({ selectedIndex }) => navigate(`/assets/${VIEWS[selectedIndex].id}`.replace(/\/$/, ''))}
       >
-        <TabList aria-label="资产视图" contained>
+        <TabList aria-label="资产视图">
           {VIEWS.map((v) => (
             <Tab key={v.label}>{v.label}</Tab>
           ))}

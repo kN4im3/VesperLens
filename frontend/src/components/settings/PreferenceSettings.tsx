@@ -70,7 +70,7 @@ export function PreferenceSettings() {
 
   return (
     <div className="vl-page">
-      <PageHeader title="偏好与缓存" />
+      <PageHeader title="偏好与缓存" description="界面主题、网络代理、查询缓存与条数限制。" />
 
       <section className="vl-panel">
         <div className="vl-panel-header">
@@ -131,7 +131,7 @@ export function PreferenceSettings() {
                 max={10080}
                 helperText="默认 1440 = 24h"
               />
-                  <div className="flex flex-wrap" role="group" aria-label="常用缓存时长">
+                  <div className="flex flex-wrap gap-2" role="group" aria-label="常用缓存时长">
                     {[
                       { label: '1h', val: '60' },
                       { label: '6h', val: '360' },

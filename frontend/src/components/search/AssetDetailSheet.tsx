@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Button, CodeSnippet, Link, Tab, TabList, TabPanel, TabPanels, Tabs, Tag } from '@carbon/react'
 import { Copy } from '@carbon/icons-react'
 import { toast } from '@/lib/toast'
+import { formatDateTime } from '@/lib/utils'
 import type { Asset } from '@/types'
 import { ProviderTag } from '@/components/common/ProviderTag'
 import { SidePanel } from '@/components/common/SidePanel'
@@ -11,8 +12,6 @@ interface AssetDetailSheetProps {
   open: boolean
   onOpenChange: (open: boolean) => void
 }
-
-const ENGINE_NAMES: Record<string, string> = { quake: '360 Quake', fofa: 'FOFA', zoomeye: 'ZoomEye' }
 
 export function AssetDetailSheet({ asset, open, onOpenChange }: AssetDetailSheetProps) {
   if (!asset) return null
@@ -36,7 +35,7 @@ export function AssetDetail({ asset, actions }: { asset: Asset; actions?: ReactN
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
         {asset.sources.map((src) => (
-          <ProviderTag key={src} provider={src} label={ENGINE_NAMES[src] ?? src} />
+          <ProviderTag key={src} provider={src} />
         ))}
         {asset.status_code > 0 && (
           <Tag type={asset.status_code < 400 ? 'green' : 'warm-gray'} size="sm">
@@ -81,7 +80,7 @@ export function AssetDetail({ asset, actions }: { asset: Asset; actions?: ReactN
               <InfoItem label="ASN" value={asset.asn ? `AS${asset.asn.replace(/^AS/i, '')}` : '-'} mono />
               <InfoItem label="归属组织 (Org)" value={asset.org || '-'} />
               <InfoItem label="ICP 备案" value={asset.icp || '-'} />
-              <InfoItem label="测绘更新时间" value={asset.updated_at || '-'} mono />
+              <InfoItem label="测绘更新时间" value={asset.updated_at ? formatDateTime(asset.updated_at) : '-'} />
             </dl>
 
             {asset.components && asset.components.length > 0 && (

@@ -226,7 +226,7 @@ export function Ledger() {
             <div className="vl-page-header">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <h2 className="vl-title break-words">{currentProject.name}</h2>
+                  <h2 className="vl-subtitle break-words">{currentProject.name}</h2>
                   {currentProject.archived && <Tag type="gray" size="sm">已归档（只读）</Tag>}
                 </div>
                 {currentProject.description && <p className="vl-description">{currentProject.description}</p>}

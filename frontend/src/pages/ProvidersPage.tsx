@@ -29,7 +29,7 @@ export function ProvidersPage() {
 
   return (
     <div className="vl-page">
-      <PageHeader title="测绘引擎" />
+      <PageHeader title="测绘引擎" description="配置各测绘引擎的接口地址与 API Key，查看连通状态和剩余积分。" />
 
       {!isAdmin && (
         <InlineNotification kind="info" lowContrast hideCloseButton title="仅管理员可修改 API Key 配置。" />
