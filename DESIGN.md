@@ -6,61 +6,39 @@ VesperLens is a team-oriented cyberspace asset mapping console supporting **360 
 
 ## 1. Visual Direction
 
-- **Aesthetic**: Precision technical workspace (Zinc neutral canvas + single customizable accent, default Indigo `#6366f1` dark / `#4f46e5` light).
+- **Design system**: [IBM Carbon](https://carbondesignsystem.com/) (`@carbon/react`, `@carbon/icons-react`) in its default style. No custom palette.
 - **Opening format**: Direct-to-workspace console. Every route opens straight into live data, controls, or forms — never marketing hero banners or pre-heading eyebrow tags.
-- **Surfaces**: Prefer `1px` hairline dividers (`divide-y divide-border/70`) and subtle tinted fills (`bg-muted/35`) inside cards instead of nesting bordered cards inside cards.
+- **Components first**: Use a Carbon component where one exists. Shared layout classes are prefixed `vl-` and live in `frontend/src/styles/_app.scss`; Tailwind utilities are for layout only.
 
 ---
 
-## 2. Color Tokens
+## 2. Themes and Color
 
-All runtime theme tokens are controlled via CSS variables on `:root` / `.dark` (see `frontend/src/index.css` & `frontend/src/lib/theme.ts`):
-
-| Token | Default Dark (Zinc) | Default Light (Zinc) | Usage |
-| :--- | :--- | :--- | :--- |
-| `--background` | `#09090b` | `#fafafa` | App canvas |
-| `--card` / `--popover` | `#111114` | `#ffffff` | Primary panels, opaque dropdowns & modals |
-| `--muted` | `#1a1a20` | `#f4f4f5` | Subtle tinted regions & segmented tracks |
-| `--border` | `#27272f` | `#e4e4e7` | Hairline structural separators |
-| `--foreground` | `#fafafa` | `#09090b` | Primary text |
-| `--muted-foreground` | `#a1a1aa` | `#71717a` | Secondary labels (WCAG AA compliant) |
-| `--primary` | `#6366f1` | `#4f46e5` | Primary CTA, active nav indicator, focus ring |
-
-Semantic source accents are reserved strictly for engine identification and status indicators:
-- **360 Quake**: Cyan (`cyan-400` / `cyan-500`)
-- **ZoomEye**: Violet (`violet-400` / `violet-500`)
-- **FOFA**: Amber (`amber-400` / `amber-500`)
-- **Status**: Emerald (online/cache/resolved), Amber (warning/pending), Rose (critical/error)
+- Light is Carbon **White**, dark is **Gray 100**, plus follow-system. The theme is a Carbon zone class (`cds--white` / `cds--g100`) on `<html>`.
+- Colors come from Carbon tokens (`var(--cds-…)`), never hex literals.
+- Engines and statuses are told apart with Carbon `Tag` colors, always together with a text label.
 
 ---
 
-## 3. Typography & Scale
+## 3. Typography
 
-- **Font families (max 2)**:
-  1. System UI sans (`-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", ...`) for all UI prose, headings, labels, and numeric counters.
-  2. Monospace (`font-mono`) **strictly** for technical literals: IP/CIDR, domains, ports, search syntax DSL, hashes, timestamps, and raw JSON.
-- **Numeric alignment**: Use `tabular-nums` for KPI counters, quotas, percentages, and pagination numbers rather than monospace.
-- **Size discipline**:
-  - Page `<h1>`: `20px` (`text-xl font-semibold tracking-tight`)
-  - Section / Card title: `15px–16px` (`text-base font-semibold`)
-  - Body / Table cells / Controls: `14px` (`text-sm`) or `13px` (`text-[13px]`)
-  - Compact metadata / Badges / Table headers: `12px` (`text-xs`) — avoid `< 12px` micro-text.
-- **Casing**: Sentence case everywhere. No `ALL CAPS` tracked-out labels or table headers.
+- IBM Plex Sans and IBM Plex Mono, self-hosted from `@ibm/plex-*` (no CDN calls).
+- Monospace only for technical literals: IP/CIDR, domains, ports, query syntax, hashes and raw JSON.
+- Sizes follow Carbon type styles; use `tabular-nums` for counters and quotas.
 
 ---
 
-## 4. Layout & Responsive Breakpoints
+## 4. Navigation and Layout
 
-- **Viewport**: Root shell uses `h-[100dvh]` for iOS Safari & mobile safety.
-- **Desktop (`>= 1024px`)**: Fixed collapsible sidebar (`240px` expanded / `68px` icon rail), single-line `56px` topbar (`relative z-30` opaque surface) with breadcrumbs, clickable engine quota popovers, quick dark/light toggle, and user menu.
-- **iPad (`768px–1023px`)**: Auto-compact icon sidebar rail by default, toggleable to full width; balanced 2-column dashboard grids; collapsible Facets drawer on SearchPage.
-- **Mobile (`< 768px`)**: Slide-over navigation drawer, compact topbar quota summary popover, horizontally scrollable tables (`min-w-[640px]`), and viewport-capped dialogs (`max-h-[90dvh]`).
+- **Top header** is the only global navigation: 工作台 / 测绘 / 目标企业 / 资产 / 记录 / 设置. Global actions on the right: command palette (⌘K / Ctrl+K), AI assistant, alerts, theme, account.
+- **Left column** only where a page picks a subject from a list: target enterprises, projects in the asset ledger, settings sections.
+- **Tabs** switch between views of one subject (assets, records, a target enterprise, open queries).
+- **Side panels**: the AI assistant docks on the right of any page; asset details dock beside the result table on wide screens and become a modal panel below 66rem.
+- **Narrow screens**: header links move behind the menu button, left columns stack above the content, the settings sections become one row that scrolls sideways, and tables scroll horizontally.
 
 ---
 
 ## 5. Motion & Interaction Rules
 
-- **Explicit properties only**: Never use `transition-all`. Use `transition-colors`, `transition-[width]`, `transition-[height]`, or `transition-transform`.
-- **Timing**: Brisk `150ms–200ms` with smooth ease-out (`cubic-bezier(0.22, 1, 0.36, 1)`).
-- **Accessibility**: Always respect `@media (prefers-reduced-motion: reduce)`.
-- **Actions**: One clear primary CTA per form/section; use segmented controls, tabs, or switches for mode and filter selection.
+- Keep Carbon's own motion; respect `@media (prefers-reduced-motion: reduce)`.
+- One clear primary action per form or section; use content switchers, tabs or toggles for mode and filter selection.

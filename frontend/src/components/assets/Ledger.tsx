@@ -1,8 +1,14 @@
 import { useEffect, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Button,
+  ContentSwitcher,
+  MenuButton,
+  MenuItem,
   Search,
+  Switch,
+  Toggle,
   Select,
   SelectItem,
   TableCell,
@@ -11,14 +17,14 @@ import {
   TextArea,
   TextInput,
 } from '@carbon/react'
-import { Archive, Download, Edit, FolderAdd, Launch, TrashCan, Undo } from '@carbon/icons-react'
+import { Archive, Edit, FolderAdd, Launch, TaskView, TrashCan, Undo } from '@carbon/icons-react'
 import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/store/authStore'
-import type { ProjectAsset } from '@/types'
+import type { Project, ProjectAsset } from '@/types'
 import { FormModal } from '@/components/common/FormModal'
-import { PageHeader } from '@/components/common/PageHeader'
+import { TriagePanel } from '@/components/assets/TriagePanel'
 import { SimpleTable } from '@/components/common/SimpleTable'
 
 const STATUS_OPTIONS = [
@@ -28,12 +34,15 @@ const STATUS_OPTIONS = [
   { value: 'ignored', label: '已加白' },
 ]
 
-export function ProjectsPage() {
+/** The asset ledger: projects on the left, the selected project's assets on the right. */
+export function Ledger() {
   const qc = useQueryClient()
   const user = useAuthStore((s) => s.user)
   const canEdit = user?.role === 'admin' || user?.role === 'analyst'
 
-  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const location = useLocation()
+  const seed = location.state as { projectId?: number; triage?: boolean } | null
+  const [selectedId, setSelectedId] = useState<number | null>(seed?.projectId ?? null)
   const [statusFilter, setStatusFilter] = useState('all')
   const [keyword, setKeyword] = useState('')
   const [createOpen, setCreateOpen] = useState(false)
@@ -42,23 +51,39 @@ export function ProjectsPage() {
   const [editingAsset, setEditingAsset] = useState<ProjectAsset | null>(null)
   const [editTags, setEditTags] = useState('')
   const [editNotes, setEditNotes] = useState('')
+  const [showArchived, setShowArchived] = useState(false)
+  const [triage, setTriage] = useState(Boolean(seed?.triage) && canEdit)
 
   const { data: projects } = useQuery({
     queryKey: ['projects'],
     queryFn: api.listProjects,
   })
 
+  const listed = projects?.filter((p) => showArchived || !p.archived) ?? []
+
   useEffect(() => {
-    if (!selectedId && projects && projects.length > 0) {
-      setSelectedId(projects[0].id)
+    if (!selectedId && listed.length > 0) {
+      setSelectedId(listed[0].id)
     }
-  }, [projects, selectedId])
+  }, [listed, selectedId])
 
   const { data: assets } = useQuery({
     queryKey: ['project-assets', selectedId, statusFilter, keyword],
     queryFn: () => api.listProjectAssets(selectedId!, statusFilter, keyword),
     enabled: Boolean(selectedId),
   })
+
+  // Counts per status come from the unfiltered list; the server returns at most 500 rows.
+  const { data: everything } = useQuery({
+    queryKey: ['project-assets', selectedId, 'all', ''],
+    queryFn: () => api.listProjectAssets(selectedId!, 'all', ''),
+    enabled: Boolean(selectedId),
+  })
+  const truncated = (everything?.length ?? 0) >= 500
+  const countOf = (status: string) =>
+    status === 'all' ? everything?.length ?? 0 : everything?.filter((a) => a.status === status).length ?? 0
+  const statusTabs = [{ value: 'all', label: '全部' }, ...STATUS_OPTIONS]
+  const pendingCount = countOf('pending')
 
   const createProj = useMutation({
     mutationFn: () => api.createProject({ name: projName, description: projDesc }),
@@ -75,8 +100,9 @@ export function ProjectsPage() {
 
   const deleteProj = useMutation({
     mutationFn: api.deleteProject,
-    onSuccess: () => {
+    onSuccess: (_, id) => {
       toast.success('项目已删除')
+      qc.setQueryData<Project[]>(['projects'], (list) => list?.filter((p) => p.id !== id))
       setSelectedId(null)
       qc.invalidateQueries({ queryKey: ['projects'] })
     },
@@ -97,6 +123,7 @@ export function ProjectsPage() {
       api.updateProjectAsset(selectedId!, assetId, payload),
     onSuccess: () => {
       toast.success('资产台账已更新')
+      qc.invalidateQueries({ queryKey: ['dashboard-stats'] })
       setEditingAsset(null)
       qc.invalidateQueries({ queryKey: ['project-assets', selectedId] })
     },
@@ -114,107 +141,148 @@ export function ProjectsPage() {
 
   const currentProject = projects?.find((p) => p.id === selectedId)
 
-  return (
-    <div className="vl-page">
-      <PageHeader title="资产台账">
-        {canEdit && (
-          <Button size="md" renderIcon={FolderAdd} onClick={() => setCreateOpen(true)}>
-            新建项目
-          </Button>
-        )}
-      </PageHeader>
+  const exportLedger = (format: 'xlsx' | 'csv' | 'ip_port') =>
+    api
+      .exportProjectAssets(currentProject!.id, format)
+      .catch((e) => toast.error(e instanceof Error ? e.message : '导出失败'))
 
-      <div className="grid items-start gap-4 lg:grid-cols-4">
-        <section className="vl-panel lg:col-span-1">
-          <div className="vl-panel-header">
-            <h2 className="vl-heading">资产项目 ({projects?.length ?? 0})</h2>
-          </div>
-          {!projects || projects.length === 0 ? (
-            <div className="vl-empty">暂无项目，点击右上角创建第一个资产项目</div>
-          ) : (
-            <ul className="m-0 list-none p-0">
-              {projects.map((p) => (
-                <li key={p.id} className={cn('vl-list-item', selectedId === p.id && 'vl-list-item--active')}>
-                  <button
-                    type="button"
-                    className="vl-list-button"
-                    aria-current={selectedId === p.id ? 'true' : undefined}
-                    onClick={() => setSelectedId(p.id)}
-                  >
-                    <span className="flex items-center gap-2">
-                      <span className="truncate">{p.name}</span>
-                      {p.archived && <Tag type="gray" size="sm">已归档</Tag>}
-                    </span>
-                    <span className="block truncate text-xs text-secondary">
+  return (
+    <div className="vl-split">
+      <aside className="vl-split-side" aria-label="资产项目">
+        <div className="flex items-center justify-between gap-2 py-2 pl-4 pr-2">
+          <h2 className="vl-heading">项目 ({listed.length})</h2>
+          {canEdit && (
+            <Button kind="ghost" size="sm" renderIcon={FolderAdd} onClick={() => setCreateOpen(true)}>
+              新建项目
+            </Button>
+          )}
+        </div>
+        {listed.length === 0 ? (
+          <div className="vl-empty">暂无项目</div>
+        ) : (
+          <ul className="vl-pick-list">
+            {listed.map((p) => (
+              <li key={p.id}>
+                <button
+                  type="button"
+                  className={cn('vl-navitem', selectedId === p.id && 'vl-navitem--active')}
+                  aria-current={selectedId === p.id ? 'true' : undefined}
+                  onClick={() => {
+                    setSelectedId(p.id)
+                    setTriage(false)
+                  }}
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate">{p.name}</span>
+                    <span className="block truncate text-xs text-helper">
                       {p.asset_count} 条资产 · {p.owner_name}
                     </span>
-                  </button>
-                  {canEdit && (
-                    <Button
-                      kind="danger--ghost"
-                      size="sm"
-                      hasIconOnly
-                      renderIcon={TrashCan}
-                      iconDescription={`删除项目 ${p.name}`}
-                      tooltipPosition="left"
-                      onClick={() => {
-                        if (confirm(`确认删除项目「${p.name}」及其中所有资产？`)) {
-                          deleteProj.mutate(p.id)
-                        }
-                      }}
-                    />
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+                  </span>
+                  {p.archived && <Tag type="gray" size="sm">已归档</Tag>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="px-4 py-2">
+          <Toggle
+            id="projects-archived"
+            size="sm"
+            labelText="显示已归档"
+            labelA="否"
+            labelB="是"
+            toggled={showArchived}
+            onToggle={(v: boolean) => {
+              setShowArchived(v)
+              if (!v && currentProject?.archived) setSelectedId(null)
+            }}
+          />
+        </div>
+      </aside>
 
-        <section className="vl-panel lg:col-span-3">
-          {currentProject ? (
-            <>
-              <div className="vl-panel-header">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h2 className="vl-heading">{currentProject.name}</h2>
-                    {currentProject.archived && <Tag type="gray" size="sm">已归档（只读）</Tag>}
-                  </div>
-                  {currentProject.description && (
-                    <p className="m-0 mt-1 text-xs text-secondary">{currentProject.description}</p>
-                  )}
+      <div className="vl-split-main">
+        {!currentProject ? (
+          <div className="vl-panel vl-empty">{canEdit ? '新建一个项目，或在左侧选择项目查看台账' : '暂无可查看的项目'}</div>
+        ) : triage ? (
+          // Wait for the assets, so the panel starts with the whole queue.
+          everything ? (
+          <TriagePanel
+            key={currentProject.id}
+            project={currentProject}
+            assets={everything?.filter((a) => a.status === 'pending') ?? []}
+            onExit={() => setTriage(false)}
+          />
+          ) : (
+            <div className="vl-panel vl-empty">加载中...</div>
+          )
+        ) : (
+          <div className="vl-page">
+            <div className="vl-page-header">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h2 className="vl-title break-words">{currentProject.name}</h2>
+                  {currentProject.archived && <Tag type="gray" size="sm">已归档（只读）</Tag>}
                 </div>
-                {canEdit && (
-                  <div className="vl-actions">
-                    {(user?.role === 'admin' || user?.id === currentProject.owner_id) && (
-                      <Button
-                        kind="ghost"
-                        size="sm"
-                        renderIcon={currentProject.archived ? Undo : Archive}
-                        disabled={archiveProj.isPending}
-                        onClick={() => archiveProj.mutate({ id: currentProject.id, archived: !currentProject.archived })}
-                      >
-                        {currentProject.archived ? '取消归档' : '归档项目'}
-                      </Button>
-                    )}
+                {currentProject.description && <p className="vl-description">{currentProject.description}</p>}
+              </div>
+              {canEdit && (
+                <div className="vl-actions">
+                  {(user?.role === 'admin' || user?.id === currentProject.owner_id) && (
                     <Button
                       kind="ghost"
-                      size="sm"
-                      renderIcon={Download}
-                      onClick={() => api.exportProjectAssets(currentProject.id, 'xlsx')}
+                      size="md"
+                      renderIcon={currentProject.archived ? Undo : Archive}
+                      disabled={archiveProj.isPending}
+                      onClick={() => archiveProj.mutate({ id: currentProject.id, archived: !currentProject.archived })}
                     >
-                      Excel (.xlsx)
+                      {currentProject.archived ? '取消归档' : '归档项目'}
                     </Button>
-                    <Button kind="ghost" size="sm" onClick={() => api.exportProjectAssets(currentProject.id, 'csv')}>
-                      CSV
+                  )}
+                  <Button
+                    kind="danger--ghost"
+                    size="md"
+                    hasIconOnly
+                    renderIcon={TrashCan}
+                    iconDescription={`删除项目 ${currentProject.name}`}
+                    onClick={() => {
+                      if (confirm(`确认删除项目「${currentProject.name}」及其中所有资产？`)) {
+                        deleteProj.mutate(currentProject.id)
+                      }
+                    }}
+                  />
+                  <MenuButton kind="tertiary" size="md" label="导出台账">
+                    <MenuItem label="Excel (.xlsx)" onClick={() => exportLedger('xlsx')} />
+                    <MenuItem label="CSV" onClick={() => exportLedger('csv')} />
+                    <MenuItem label="IP:Port" onClick={() => exportLedger('ip_port')} />
+                  </MenuButton>
+                  {!currentProject.archived && pendingCount > 0 && (
+                    <Button size="md" renderIcon={TaskView} onClick={() => setTriage(true)}>
+                      逐条核查 {pendingCount} 个
                     </Button>
-                    <Button kind="ghost" size="sm" onClick={() => api.exportProjectAssets(currentProject.id, 'ip_port')}>
-                      IP:Port
-                    </Button>
-                  </div>
-                )}
-              </div>
+                  )}
+                </div>
+              )}
+            </div>
 
-              <div className="vl-panel-body flex flex-wrap items-end gap-2">
+            <section className="vl-panel">
+              <div className="vl-panel-body flex flex-wrap items-center gap-2">
+                <div className="vl-table-wrap !w-auto max-w-full">
+                  <div style={{ width: '34rem' }}>
+                    <ContentSwitcher
+                      size="md"
+                      selectedIndex={statusTabs.findIndex((t) => t.value === statusFilter)}
+                      onChange={({ name }: { name?: string | number }) => setStatusFilter(String(name))}
+                    >
+                      {statusTabs.map((t) => (
+                        <Switch
+                          key={t.value}
+                          name={t.value}
+                          text={truncated ? t.label : `${t.label} ${countOf(t.value)}`}
+                        />
+                      ))}
+                    </ContentSwitcher>
+                  </div>
+                </div>
                 <div className="min-w-[200px] flex-1">
                   <Search
                     id="project-filter"
@@ -223,30 +291,15 @@ export function ProjectsPage() {
                     closeButtonLabelText="清空筛选"
                     value={keyword}
                     onChange={(e) => setKeyword(e.target.value)}
-                    placeholder="按 IP / 域名 / 标题 / 标签 / 备注筛选..."
+                    placeholder="按 IP / 域名 / 标题 / 标签 / 备注筛选"
                   />
                 </div>
-                <div className="w-44">
-                  <Select
-                    id="project-status"
-                    labelText="处置状态"
-                    hideLabel
-                    value={statusFilter}
-                    onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setStatusFilter(e.target.value)}
-                  >
-                    <SelectItem value="all" text="全部处置状态" />
-                    {STATUS_OPTIONS.map((o) => (
-                      <SelectItem key={o.value} value={o.value} text={o.label} />
-                    ))}
-                  </Select>
-                </div>
               </div>
-
               <SimpleTable
                 label="项目资产"
                 headers={['资产地址', '标题 / 服务', '处置状态', '标签 / 备注', '操作']}
                 isEmpty={!assets || assets.length === 0}
-                empty="该项目暂无匹配资产，可在「资产测绘」勾选资产点击「入库到项目」"
+                empty="该项目暂无匹配资产，可在「测绘」里勾选资产后点「加入项目」"
               >
                 {assets?.map((a) => (
                   <TableRow key={a.id}>
@@ -334,11 +387,9 @@ export function ProjectsPage() {
                   </TableRow>
                 ))}
               </SimpleTable>
-            </>
-          ) : (
-            <div className="vl-empty">请在左侧选择一个项目查看台账</div>
-          )}
-        </section>
+            </section>
+          </div>
+        )}
       </div>
 
       <FormModal

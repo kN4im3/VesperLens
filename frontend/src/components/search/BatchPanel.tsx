@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   Button,
@@ -18,11 +19,13 @@ import { EngineSelector, useSyncedEngineSelection } from '@/components/common/En
 import type { Asset, BatchSearchResponse } from '@/types'
 import { AssetDetailSheet } from '@/components/search/AssetDetailSheet'
 import { FormModal } from '@/components/common/FormModal'
-import { PageHeader } from '@/components/common/PageHeader'
 import { ProviderTag } from '@/components/common/ProviderTag'
 import { SimpleTable } from '@/components/common/SimpleTable'
 
-export function BatchSearchPage() {
+/** Many targets at once: the batch mode of the query workspace. */
+export function BatchPanel() {
+  const uid = useId()
+  const onPage = useLocation().pathname === '/'
   const {
     selected: selectedProviders,
     toggle: toggleProvider,
@@ -111,8 +114,6 @@ export function BatchSearchPage() {
 
   return (
     <div className="vl-page">
-      <PageHeader title="批量测绘" />
-
       <section className="vl-panel">
         <div className="vl-panel-header">
           <div>
@@ -138,7 +139,7 @@ export function BatchSearchPage() {
           />
 
           <TextArea
-            id="batch-targets"
+            id={`${uid}batch-targets`}
             labelText="测绘目标"
             value={rawTargets}
             onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setRawTargets(e.target.value)}
@@ -150,7 +151,7 @@ export function BatchSearchPage() {
           <div className="grid items-start gap-4 md:grid-cols-3">
             <div className="md:col-span-2">
               <TextInput
-                id="batch-filter"
+                id={`${uid}batch-filter`}
                 labelText='可选附加过滤条件（拼接在每个分片后，如 port:443 或 protocol="https"）'
                 value={extraFilter}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => setExtraFilter(e.target.value)}
@@ -159,7 +160,7 @@ export function BatchSearchPage() {
               />
             </div>
             <TextInput
-              id="batch-size"
+              id={`${uid}batch-size`}
               labelText="每分片最大返回条数"
               type="number"
               min={10}
@@ -290,17 +291,17 @@ export function BatchSearchPage() {
         </section>
       )}
 
-      <AssetDetailSheet asset={selectedAsset} open={Boolean(selectedAsset)} onOpenChange={(o) => !o && setSelectedAsset(null)} />
+      <AssetDetailSheet asset={selectedAsset} open={onPage && Boolean(selectedAsset)} onOpenChange={(o) => !o && setSelectedAsset(null)} />
 
       <FormModal
-        open={projectOpen}
+        open={onPage && projectOpen}
         onClose={() => setProjectOpen(false)}
         title="批量入库到资产项目"
         onSubmit={handleSaveToProject}
         submitText={`确认入库 (${result?.assets.length ?? 0} 条)`}
       >
         <Select
-          id="batch-project"
+          id={`${uid}batch-project`}
           labelText="目标项目"
           value={targetProjectId}
           onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setTargetProjectId(Number(e.target.value))}
@@ -310,7 +311,7 @@ export function BatchSearchPage() {
           ))}
         </Select>
         <TextInput
-          id="batch-tags"
+          id={`${uid}batch-tags`}
           labelText="统一标签"
           value={projectTags}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => setProjectTags(e.target.value)}

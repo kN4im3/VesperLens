@@ -54,3 +54,12 @@ export function RouteBoundary({ children }: { children: ReactNode }) {
     </ErrorBoundary>
   )
 }
+
+/** The same guard for a page the shell keeps mounted: it must not be remounted when the path changes. */
+export function KeptPageBoundary({ children }: { children: ReactNode }) {
+  return (
+    <ErrorBoundary>
+      <Suspense fallback={<PageFallback />}>{children}</Suspense>
+    </ErrorBoundary>
+  )
+}

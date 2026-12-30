@@ -1358,7 +1358,7 @@ func wrapICPRedirectGuard(
 func (s *EnterpriseService) lookupExternalICPAPI(ctx context.Context, keyword string) ([]ICPRecordInput, error) {
 	urlTpl, headerName, token, proxyURL := s.providerSvc.GetICPAPIConfig()
 	if urlTpl == "" {
-		return nil, errors.New("未配置外部 ICP 查询接口，请前往「系统设置」填写 icp_api_url")
+		return nil, errors.New("未配置外部 ICP 查询接口，请前往「设置 → 偏好与缓存」填写外部 ICP 接口地址")
 	}
 
 	escaped := url.QueryEscape(keyword)

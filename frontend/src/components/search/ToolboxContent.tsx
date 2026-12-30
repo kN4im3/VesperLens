@@ -1,16 +1,14 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { useMutation } from '@tanstack/react-query'
 import { Button, FileUploaderButton, Tag, TextInput } from '@carbon/react'
 import { Copy, PlayFilledAlt } from '@carbon/icons-react'
 import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
 import { useEnabledProviders, type ProviderId } from '@/components/common/EngineSelector'
-import { PageHeader } from '@/components/common/PageHeader'
 import type { FaviconHashResult } from '@/types'
 
-export function ToolboxPage() {
-  const navigate = useNavigate()
+/** Fingerprint and syntax helpers, shown in a drawer beside the query workspace. */
+export function ToolboxContent({ onRun }: { onRun: (query: string, provider: string) => void }) {
   const { providersLoaded, enabledMap } = useEnabledProviders()
   const [targetURL, setTargetURL] = useState('')
   const [favResult, setFavResult] = useState<FaviconHashResult | null>(null)
@@ -36,9 +34,7 @@ export function ToolboxPage() {
     onError: (e: Error) => toast.error(e.message),
   })
 
-  const jumpSearch = (provider: string, query: string) => {
-    navigate('/', { state: { provider, query } })
-  }
+  const jumpSearch = (provider: string, query: string) => onRun(query, provider)
 
   const copy = (text: string) => {
     navigator.clipboard.writeText(text)
@@ -88,9 +84,7 @@ export function ToolboxPage() {
   )
 
   return (
-    <div className="vl-page">
-      <PageHeader title="测绘工具箱" />
-
+    <div className="flex flex-col gap-4">
       <section className="vl-panel">
         <div className="vl-panel-header">
           <div>
@@ -130,12 +124,12 @@ export function ToolboxPage() {
 
           {favResult && (
             <div className="flex flex-col gap-4">
-              <dl className="m-0 grid gap-4 md:grid-cols-3">
+              <dl className="m-0 grid gap-4 sm:grid-cols-3">
                 <div>
                   <dt className="vl-stat-label">MurmurHash3 (MMH3)</dt>
                   <dd className="vl-heading m-0 font-mono">{favResult.mmh3}</dd>
                 </div>
-                <div className="md:col-span-2">
+                <div className="sm:col-span-2">
                   <dt className="vl-stat-label">MD5 Hex</dt>
                   <dd className="vl-heading m-0 break-all font-mono">{favResult.md5}</dd>
                 </div>
@@ -150,7 +144,7 @@ export function ToolboxPage() {
         </div>
       </section>
 
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="flex flex-col gap-4">
         <section className="vl-panel">
           <div className="vl-panel-header">
             <div>

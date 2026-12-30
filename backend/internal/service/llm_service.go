@@ -586,7 +586,7 @@ func (s *LLMService) ResolveActiveProvider(requestedID *uint) (*model.LLMProvide
 		rec.HasKey = rec.APIKeyEnc != ""
 		return &rec, nil
 	}
-	return nil, errors.New("尚未配置可用的大模型，请前往「平台管理 → 大模型配置」添加并启用模型")
+	return nil, errors.New("尚未配置可用的大模型，请前往「设置 → 大模型」添加并启用模型")
 }
 
 func (s *LLMService) decryptAPIKey(rec *model.LLMProvider) (string, error) {

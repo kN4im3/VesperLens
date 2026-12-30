@@ -37,6 +37,7 @@ export function FormModal({
   return createPortal(
     <ComposedModal
       open
+      aria-label={title}
       size={size}
       danger={danger}
       // A stray click on the backdrop must not throw away typed input or a one-time secret.
