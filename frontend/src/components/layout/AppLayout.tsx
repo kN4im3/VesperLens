@@ -176,7 +176,10 @@ export function AppLayout() {
                 isActive={item.active}
                 aria-current={item.active ? 'page' : undefined}
               >
-                {item.label}
+                <span className="vl-nav-label">
+                  <item.icon aria-hidden="true" />
+                  {item.label}
+                </span>
               </HeaderMenuItem>
             ))}
           </HeaderNavigation>
@@ -295,7 +298,7 @@ export function AppLayout() {
             <SideNavItems>
               <HeaderSideNavItems>
                 {navLinks.map((item) => (
-                  <SideNavLink key={item.to} as={Link} to={item.to} isActive={item.active}>
+                  <SideNavLink key={item.to} as={Link} to={item.to} isActive={item.active} renderIcon={item.icon}>
                     {item.label}
                   </SideNavLink>
                 ))}

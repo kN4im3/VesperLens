@@ -808,6 +808,13 @@
     flex-shrink: 0;
     color: var(--cds-interactive);
   }
+
+  .vl-nav-label {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    white-space: nowrap;
+  }
 }
 
 // Phones: five header actions and the brand have to share one row.
