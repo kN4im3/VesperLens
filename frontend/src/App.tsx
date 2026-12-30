@@ -58,9 +58,15 @@ const queryClient = new QueryClient({
 })
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { token, user } = useAuthStore()
+  const { token, user, signedOut } = useAuthStore()
+  const location = useLocation()
+  // Opening the site itself lands on the workbench. "/" reached from inside the app (it then has its
+  // own history key) is the mapping page, and so are links into it that carry a query or an anchor.
+  if (location.key === 'default' && location.pathname === '/' && !location.search && !location.hash) {
+    return <Navigate to="/dashboard" replace />
+  }
   if (!token) {
-    return <Navigate to="/login" replace />
+    return <Navigate to="/login" replace state={signedOut ? null : { from: location }} />
   }
   if (user?.must_change_password) {
     return <ForcePasswordChange />
@@ -133,7 +139,7 @@ export default function App() {
               <Route key={path} path={path} element={<Navigate to={to} replace />} />
             ))}
           </Route>
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>
       </BrowserRouter>
       <Toaster />

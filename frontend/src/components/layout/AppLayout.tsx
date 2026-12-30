@@ -1,4 +1,4 @@
-import { Logo } from '@/components/common/Logo'
+import { LogoMark, Wordmark } from '@/components/common/Logo'
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps, type ComponentType } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -51,7 +51,7 @@ const SEEN_ALERT_KEY = 'vesperlens_seen_alert'
 export function AppLayout() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { user, logout, theme, toggleTheme } = useAuthStore()
+  const { user, signOut, theme, toggleTheme } = useAuthStore()
   const { aiOpen, openAi, closeAi } = useUiStore()
 
   const [menuOpen, setMenuOpen] = useState(false)
@@ -121,7 +121,7 @@ export function AppLayout() {
 
   const handleLogout = () => {
     setPanel(null)
-    logout()
+    signOut()
     toast.success('已退出登录')
     navigate('/login')
   }
@@ -163,8 +163,8 @@ export function AppLayout() {
           />
           <HeaderName as={Link} to="/dashboard" prefix="">
             <span className="vl-brand">
-              <Logo />
-              <span className="vl-brand-text">VesperLens</span>
+              <LogoMark />
+              <Wordmark />
             </span>
           </HeaderName>
           <HeaderNavigation aria-label="主导航">
@@ -176,7 +176,10 @@ export function AppLayout() {
                 isActive={item.active}
                 aria-current={item.active ? 'page' : undefined}
               >
-                {item.label}
+                <span className="vl-nav-label">
+                  <item.icon aria-hidden="true" />
+                  {item.label}
+                </span>
               </HeaderMenuItem>
             ))}
           </HeaderNavigation>
@@ -295,7 +298,7 @@ export function AppLayout() {
             <SideNavItems>
               <HeaderSideNavItems>
                 {navLinks.map((item) => (
-                  <SideNavLink key={item.to} as={Link} to={item.to} isActive={item.active}>
+                  <SideNavLink key={item.to} as={Link} to={item.to} isActive={item.active} renderIcon={item.icon}>
                     {item.label}
                   </SideNavLink>
                 ))}

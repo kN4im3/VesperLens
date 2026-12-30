@@ -11,7 +11,7 @@ import { useAuthStore } from '@/store/authStore'
  * (the API refuses every other endpoint) until the user picks their own.
  */
 export function ForcePasswordChange() {
-  const { user, logout } = useAuthStore()
+  const { user, signOut } = useAuthStore()
   const [oldPwd, setOldPwd] = useState('')
   const [newPwd, setNewPwd] = useState('')
   const [confirmPwd, setConfirmPwd] = useState('')
@@ -72,7 +72,7 @@ export function ForcePasswordChange() {
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setConfirmPwd(e.target.value)}
           />
           <div className="flex items-center justify-between gap-2 pt-2">
-            <Button type="button" kind="ghost" size="md" renderIcon={Logout} onClick={logout}>
+            <Button type="button" kind="ghost" size="md" renderIcon={Logout} onClick={signOut}>
               退出登录
             </Button>
             <Button type="submit" size="md" disabled={saving}>

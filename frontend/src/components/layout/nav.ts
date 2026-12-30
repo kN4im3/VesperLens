@@ -1,11 +1,13 @@
-/** The product's primary navigation, shared by the header, the narrow-screen menu and the command palette. */
+import { Dashboard, DataBase, Enterprise, Radar, RecentlyViewed, Settings } from '@carbon/icons-react'
+
+/** The product's primary navigation, shared by the header and the narrow-screen menu. */
 export const PRIMARY_NAV = [
-  { to: '/dashboard', label: '工作台' },
-  { to: '/', label: '测绘' },
-  { to: '/targets', label: '目标企业' },
-  { to: '/assets', label: '资产' },
-  { to: '/records', label: '记录' },
-  { to: '/settings', label: '设置' },
+  { to: '/dashboard', label: '工作台', icon: Dashboard },
+  { to: '/', label: '测绘', icon: Radar },
+  { to: '/targets', label: '目标企业', icon: Enterprise },
+  { to: '/assets', label: '资产', icon: DataBase },
+  { to: '/records', label: '记录', icon: RecentlyViewed },
+  { to: '/settings', label: '设置', icon: Settings },
 ]
 
 export function isNavActive(to: string, pathname: string): boolean {
