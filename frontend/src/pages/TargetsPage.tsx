@@ -312,6 +312,7 @@ export function TargetsPage() {
                 <OverflowMenu
                   size="md"
                   flipped
+                  align="top-end"
                   aria-label="更多页面操作"
                   iconDescription="更多页面操作"
                   menuOptionsClass="vl-more-menu"
