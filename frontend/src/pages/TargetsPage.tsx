@@ -23,7 +23,7 @@ import { LoadFailed, Loading } from '@/components/common/LoadStates'
 import { PaginationBar } from '@/components/common/PaginationBar'
 import { EnterpriseDetailSheet } from '@/components/enterprise/EnterpriseDetailSheet'
 import { TargetDetail, type TargetView } from '@/components/targets/TargetDetail'
-import type { Enterprise, EnterpriseImportResult } from '@/types'
+import type { Enterprise, EnterpriseImportResult, RelationRef } from '@/types'
 import { useAuthStore } from '@/store/authStore'
 import { FormModal } from '@/components/common/FormModal'
 
@@ -237,14 +237,19 @@ export function TargetsPage() {
     onError: (e: Error) => toast.error(e.message),
   })
 
+  const [unlinking, setUnlinking] = useState<RelationRef | null>(null)
+
   const deleteRelMutation = useMutation({
     mutationFn: api.deleteEnterpriseRelation,
-    onSuccess: () => {
+    onSuccess: async () => {
       toast.success('已移除股权关联')
-      qc.invalidateQueries({ queryKey: ['enterprises'] })
-      qc.invalidateQueries({ queryKey: ['enterprises-paged'] })
-      qc.invalidateQueries({ queryKey: ['equity-graph'] })
-      qc.invalidateQueries({ queryKey: ['enterprise-detail'] })
+      // close only once the row is gone, so the focus is not handed back to it
+      await Promise.all(
+        ['enterprises', 'enterprises-paged', 'equity-graph', 'enterprise-detail'].map((key) =>
+          qc.invalidateQueries({ queryKey: [key] })
+        )
+      )
+      setUnlinking(null)
     },
     onError: (e: Error) => toast.error(e.message),
   })
@@ -382,7 +387,7 @@ export function TargetsPage() {
               onDelete={() => setDeletingEnt(selected)}
               onImport={openImport}
               onAddRelation={openAddRelationModal}
-              onDeleteRelation={(relationId) => deleteRelMutation.mutate(relationId)}
+              onDeleteRelation={setUnlinking}
             />
           ) : allEnterprises ? (
             <EmptyState icon={EnterpriseIcon} title="暂无企业档案" panel>
@@ -410,6 +415,22 @@ export function TargetsPage() {
         <p className="m-0 text-secondary">
           它的股权关系和聚合资产会一并删除，备案记录保留但不再关联该企业。删除后无法恢复。
         </p>
+      </FormModal>
+
+      <FormModal
+        className="vl-targets-surface"
+        open={Boolean(unlinking)}
+        onClose={() => setUnlinking(null)}
+        title="解除关联关系"
+        danger
+        submitText="解除"
+        submitDisabled={deleteRelMutation.isPending}
+        onSubmit={() => unlinking && deleteRelMutation.mutate(unlinking.id)}
+      >
+        <p className="m-0 break-words">
+          确认解除「{unlinking?.parent}」与「{unlinking?.child}」的关联关系吗？
+        </p>
+        <p className="m-0 text-secondary">两家企业的档案会保留；持股比例等关系信息会删除，需要时要重新录入。</p>
       </FormModal>
 
       <FormModal
@@ -610,7 +631,7 @@ export function TargetsPage() {
           select(id, { aggregate: '1' })
         }}
         onAddRelation={(targetId, direction) => openAddRelationModal(targetId, direction)}
-        onDeleteRelation={(relId) => deleteRelMutation.mutate(relId)}
+        onDeleteRelation={setUnlinking}
       />
     </div>
   )

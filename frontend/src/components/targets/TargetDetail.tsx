@@ -50,7 +50,7 @@ import { FormModal } from '@/components/common/FormModal'
 import { AssetDetailSheet } from '@/components/search/AssetDetailSheet'
 import { EquityGraphCanvas } from '@/components/enterprise/EquityGraphCanvas'
 import { IcpRecords } from '@/components/targets/IcpRecords'
-import type { Asset, Enterprise, EnterpriseAsset } from '@/types'
+import type { Asset, Enterprise, EnterpriseAsset, RelationRef } from '@/types'
 
 const REL_LABELS: Record<string, string> = {
   investment: '对外投资',
@@ -124,7 +124,7 @@ export function TargetDetail({
   onDelete: () => void
   onImport: () => void
   onAddRelation: (targetId: number, direction?: 'child' | 'parent') => void
-  onDeleteRelation: (relationId: number) => void
+  onDeleteRelation: (relation: RelationRef) => void
 }) {
   const id = enterprise.id
   const setView = onViewChange
@@ -293,7 +293,8 @@ export function TargetDetail({
       .exportEnterpriseAssets(id, format, assetFilter)
       .catch((e) => toast.error(e instanceof Error ? e.message : '导出失败'))
 
-  const relationRow = (edgeId: number, icon: 'up' | 'down', name: string | undefined, type: string, ratio: number) => {
+  // `name` is the other end of the edge, `own` the enterprise whose row this is
+  const relationRow = (edgeId: number, icon: 'up' | 'down', name = '', own: string, type: string, ratio: number) => {
     const Icon = icon === 'up' ? ArrowUpRight : ArrowDownRight
     return (
       <div key={`${icon}-${edgeId}`} className="vl-support flex items-center gap-2">
@@ -315,7 +316,11 @@ export function TargetDetail({
             renderIcon={Unlink}
             iconDescription="解除该关联"
             tooltipPosition="left"
-            onClick={() => onDeleteRelation(edgeId)}
+            onClick={() =>
+              onDeleteRelation(
+                icon === 'up' ? { id: edgeId, parent: name, child: own } : { id: edgeId, parent: own, child: name }
+              )
+            }
           />
         )}
       </div>
@@ -624,6 +629,7 @@ export function TargetDetail({
                                       ed.id,
                                       'up',
                                       nodes.find((x) => x.id === ed.parent_id)?.name,
+                                      node.name,
                                       ed.relation_type,
                                       ed.holding_ratio
                                     )
@@ -633,6 +639,7 @@ export function TargetDetail({
                                       ed.id,
                                       'down',
                                       nodes.find((x) => x.id === ed.child_id)?.name,
+                                      node.name,
                                       ed.relation_type,
                                       ed.holding_ratio
                                     )

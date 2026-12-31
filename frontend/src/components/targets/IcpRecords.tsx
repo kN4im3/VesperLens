@@ -11,7 +11,7 @@ import { PaginationBar } from '@/components/common/PaginationBar'
 import { useAuthStore } from '@/store/authStore'
 import { EmptyState } from '@/components/common/EmptyState'
 import { LoadFailed, Loading } from '@/components/common/LoadStates'
-import type { ICPLookupResponse } from '@/types'
+import type { ICPLookupResponse, ICPRecord } from '@/types'
 import { FormModal } from '@/components/common/FormModal'
 import { ProviderTag } from '@/components/common/ProviderTag'
 import { SimpleTable } from '@/components/common/SimpleTable'
@@ -129,11 +129,15 @@ export function IcpRecords({ enterprise }: { enterprise?: { id: number; name: st
     onError: (e: Error) => toast.error(e.message),
   })
 
+  const [deleting, setDeleting] = useState<ICPRecord | null>(null)
+
   const deleteMutation = useMutation({
     mutationFn: api.deleteICPRecord,
-    onSuccess: () => {
+    onSuccess: async () => {
       toast.success('已删除备案记录')
-      qc.invalidateQueries({ queryKey: ['icp-records'] })
+      // close only once the row is gone, so the focus is not handed back to it
+      await qc.invalidateQueries({ queryKey: ['icp-records'] })
+      setDeleting(null)
     },
     onError: (e: Error) => toast.error(e.message),
   })
@@ -371,7 +375,7 @@ export function IcpRecords({ enterprise }: { enterprise?: { id: number; name: st
                         hasIconOnly
                         renderIcon={TrashCan}
                         iconDescription="删除记录"
-                        onClick={() => deleteMutation.mutate(r.id)}
+                        onClick={() => setDeleting(r)}
                       />
                     )}
                   </div>
@@ -393,6 +397,22 @@ export function IcpRecords({ enterprise }: { enterprise?: { id: number; name: st
           disabled={isLoading}
         />
       </section>
+
+      <FormModal
+        className={embedded ? 'vl-targets-surface' : undefined}
+        open={Boolean(deleting)}
+        onClose={() => setDeleting(null)}
+        title="删除备案记录"
+        danger
+        submitText="删除"
+        submitDisabled={deleteMutation.isPending}
+        onSubmit={() => deleting && deleteMutation.mutate(deleting.id)}
+      >
+        <p className="m-0 break-all">
+          确认删除域名「{deleting?.domain}」的备案记录吗？
+        </p>
+        <p className="m-0 text-secondary">删除后无法恢复，需要时要重新反查或录入。</p>
+      </FormModal>
 
       <FormModal
         open={addOpen}
