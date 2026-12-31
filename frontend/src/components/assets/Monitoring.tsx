@@ -1,26 +1,31 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Button, InlineLoading, Select, SelectItem, Tag, TextInput, Toggle } from '@carbon/react'
 import {
-  Button,
-  Select,
-  SelectItem,
-  TableCell,
-  TableRow,
-  Tag,
-  TextInput,
-  Toggle,
-} from '@carbon/react'
-import { Add, FolderAdd, NotificationNew, PlayFilledAlt, SendAlt, TrashCan, View } from '@carbon/icons-react'
+  Add,
+  Email,
+  FolderAdd,
+  Notification,
+  NotificationNew,
+  PlayFilledAlt,
+  Radar,
+  SendAlt,
+  View,
+} from '@carbon/icons-react'
 import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
 import { ENGINE_META, useEnabledProviders, type ProviderId } from '@/components/common/EngineSelector'
 import { useAuthStore } from '@/store/authStore'
-import type { Asset, AssetChangeRecord, MonitorAlert } from '@/types'
+import type { Asset, AssetChangeRecord, MonitorAlert, MonitorTask, NotificationChannel } from '@/types'
 import { FormModal } from '@/components/common/FormModal'
 import { ProviderTag } from '@/components/common/ProviderTag'
-import { SimpleTable } from '@/components/common/SimpleTable'
+import { EmptyState } from '@/components/common/EmptyState'
+import { LoadFailed, Loading } from '@/components/common/LoadStates'
+import { ConfirmDelete } from '@/components/assets/ConfirmDelete'
+import { DataList, type Column } from '@/components/assets/DataList'
+import { RowMenu } from '@/components/assets/RowMenu'
 
 const CHANNEL_TYPES = [
   ['feishu', '飞书机器人'],
@@ -30,6 +35,46 @@ const CHANNEL_TYPES = [
 ]
 
 export type MonitorView = 'monitors' | 'alerts' | 'channels'
+
+const typeLabel = (type: string) => CHANNEL_TYPES.find(([value]) => value === type)?.[1] ?? type
+
+// A webhook address is a credential: only say where it points.
+const maskUrl = (url: string) => {
+  try {
+    const parsed = new URL(url)
+    return `${parsed.protocol}//${parsed.host}/••••`
+  } catch {
+    return '••••'
+  }
+}
+// Delivery errors quote the address they failed to reach.
+const redact = (text: string) => text.replace(/https?:\/\/[^\s"'<>]+/g, maskUrl)
+
+const intervalLabel = (minutes: number) => {
+  if (minutes === 10080) return '每周 1 次'
+  if (minutes === 1440) return '每天 1 次'
+  return minutes % 60 === 0 ? `每 ${minutes / 60} 小时` : `每 ${minutes} 分钟`
+}
+
+const time = (value?: string | null) => <span className="vl-time">{formatDateTime(value)}</span>
+
+/** Loading, failed and empty are three different things; the rows are a fourth. */
+function Body<T>({
+  query,
+  failed,
+  empty,
+  children,
+}: {
+  query: { data?: T[]; error: unknown; refetch: () => unknown }
+  failed: string
+  empty: ReactNode
+  children: (rows: T[]) => ReactNode
+}) {
+  if (!query.data) {
+    return query.error ? <LoadFailed title={failed} error={query.error} retry={query.refetch} /> : <Loading />
+  }
+  return <>{query.data.length ? children(query.data) : empty}</>
+}
 
 export function Monitoring({ view }: { view: MonitorView }) {
   const qc = useQueryClient()
@@ -67,20 +112,29 @@ export function Monitoring({ view }: { view: MonitorView }) {
     }
   }, [providersLoaded, enabledMap, enabledIds, form.provider])
 
-  const { data: channels } = useQuery({
+  const channelsQuery = useQuery({
     queryKey: ['channels'],
     queryFn: api.listChannels,
   })
+  const channels = channelsQuery.data
 
-  const { data: tasks } = useQuery({
+  const tasksQuery = useQuery({
     queryKey: ['monitors'],
     queryFn: api.listMonitors,
   })
+  const tasks = tasksQuery.data
 
-  const { data: alerts } = useQuery({
+  const alertsQuery = useQuery({
     queryKey: ['monitor-alerts'],
     queryFn: api.listMonitorAlerts,
   })
+  const alerts = alertsQuery.data
+
+  const [deletingTask, setDeletingTask] = useState<MonitorTask | null>(null)
+  const [deletingChannel, setDeletingChannel] = useState<NotificationChannel | null>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  // the row that was asked about is gone: leave the focus on the list's heading
+  const focusHeading = () => setTimeout(() => heading.current?.focus(), 50)
 
   // "监控此查询" on the search page arrives with the engine and its query already filled in.
   useEffect(() => {
@@ -136,21 +190,24 @@ export function Monitoring({ view }: { view: MonitorView }) {
       setChForm({ name: '', type: 'feishu', webhook_url: '' })
       qc.invalidateQueries({ queryKey: ['channels'] })
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(redact(e.message)),
   })
 
   const testChannelMutation = useMutation({
     mutationFn: api.testChannel,
     onSuccess: () => toast.success('测试通知发送成功'),
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(redact(e.message)),
   })
 
   const delChannelMutation = useMutation({
     mutationFn: api.deleteChannel,
-    onSuccess: () => {
+    onSuccess: async () => {
       toast.success('通知渠道已删除')
-      qc.invalidateQueries({ queryKey: ['channels'] })
       qc.invalidateQueries({ queryKey: ['monitors'] })
+      // close only once the row is gone, so the focus is not handed back to it
+      await qc.invalidateQueries({ queryKey: ['channels'] })
+      setDeletingChannel(null)
+      focusHeading()
     },
     onError: (e: Error) => toast.error(e.message),
   })
@@ -179,6 +236,7 @@ export function Monitoring({ view }: { view: MonitorView }) {
   const toggleMutation = useMutation({
     mutationFn: ({ id, enabled }: { id: number; enabled: boolean }) => api.updateMonitor(id, { enabled }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['monitors'] }),
+    onError: (e: Error) => toast.error(e.message),
   })
 
   const runMutation = useMutation({
@@ -197,11 +255,14 @@ export function Monitoring({ view }: { view: MonitorView }) {
 
   const delMutation = useMutation({
     mutationFn: api.deleteMonitor,
-    onSuccess: () => {
+    onSuccess: async () => {
       toast.success('监控任务已删除')
-      qc.invalidateQueries({ queryKey: ['monitors'] })
       qc.invalidateQueries({ queryKey: ['monitor-alerts'] })
+      await qc.invalidateQueries({ queryKey: ['monitors'] })
+      setDeletingTask(null)
+      focusHeading()
     },
+    onError: (e: Error) => toast.error(e.message),
   })
 
   let changeRecords: AssetChangeRecord[] = []
@@ -213,189 +274,314 @@ export function Monitoring({ view }: { view: MonitorView }) {
     }
   }
 
+  const channelColumns: Column<NotificationChannel>[] = [
+    {
+      key: 'name',
+      header: '名称',
+      width: '30%',
+      place: 'title',
+      cell: (ch) => (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="vl-cell-name">{ch.name}</span>
+          {!ch.enabled && (
+            <Tag type="gray" size="sm">
+              已停用
+            </Tag>
+          )}
+        </div>
+      ),
+    },
+    { key: 'type', header: '类型', width: '10rem', place: 'labelled', cell: (ch) => typeLabel(ch.type) },
+    {
+      key: 'webhook',
+      header: 'Webhook',
+      place: 'labelled',
+      cell: (ch) => <span className="break-all font-mono">{maskUrl(ch.webhook_url)}</span>,
+    },
+  ]
+
+  const taskColumns: Column<MonitorTask>[] = [
+    {
+      key: 'name',
+      header: '任务名称',
+      width: '18%',
+      place: 'title',
+      cell: (t) => <span className="vl-cell-name">{t.name}</span>,
+    },
+    {
+      key: 'query',
+      header: '引擎与语法',
+      place: 'plain',
+      cell: (t) => (
+        <>
+          <div className="flex flex-wrap items-center gap-1">
+            <ProviderTag provider={t.provider} />
+            {providersLoaded &&
+              (t.provider === 'quake' || t.provider === 'zoomeye' || t.provider === 'fofa') &&
+              !enabledMap[t.provider] && (
+                <Tag type="warm-gray" size="sm">
+                  引擎已关闭
+                </Tag>
+              )}
+          </div>
+          <div className="break-all font-mono">{t.query}</div>
+        </>
+      ),
+    },
+    {
+      key: 'schedule',
+      header: '周期 / 通知',
+      width: '16%',
+      place: 'labelled',
+      cell: (t) => (
+        <>
+          <div>{intervalLabel(t.interval_minutes)}</div>
+          {t.channel_id ? (
+            <div className="vl-support">{channels?.find((c) => c.id === t.channel_id)?.name || `渠道 #${t.channel_id}`}</div>
+          ) : t.webhook_url ? (
+            <div className="vl-support">自定义{typeLabel(t.webhook_type)}</div>
+          ) : (
+            <div className="vl-support">未设置通知</div>
+          )}
+        </>
+      ),
+    },
+    {
+      key: 'last',
+      header: '上次巡检',
+      width: '11.5rem',
+      place: 'labelled',
+      cell: (t) => (
+        <>
+          <div>{time(t.last_run_at)}</div>
+          {t.last_status && (
+            <Tag type={t.last_status === 'ok' ? 'green' : 'red'} size="sm">
+              {t.last_status === 'ok' ? `命中 ${t.last_total}` : '执行异常'}
+            </Tag>
+          )}
+        </>
+      ),
+    },
+    {
+      key: 'enabled',
+      header: '状态',
+      width: '7rem',
+      place: 'labelled',
+      cell: (t, narrow) => (
+        <Toggle
+          id={`monitor-${t.id}${narrow ? '-n' : ''}`}
+          size="sm"
+          aria-label={`启用监控 ${t.name}`}
+          labelA="停用"
+          labelB="启用"
+          toggled={t.enabled}
+          disabled={!canEdit || (toggleMutation.isPending && toggleMutation.variables?.id === t.id)}
+          onToggle={(v: boolean) => {
+            if (v !== t.enabled) toggleMutation.mutate({ id: t.id, enabled: v })
+          }}
+        />
+      ),
+    },
+  ]
+
+  const alertColumns: Column<MonitorAlert>[] = [
+    { key: 'time', header: '告警时间', width: '11.5rem', place: 'labelled', cell: (al) => time(al.created_at) },
+    {
+      key: 'monitor',
+      header: '监控任务',
+      place: 'title',
+      cell: (al) => <span className="vl-cell-name">{al.monitor_name}</span>,
+    },
+    { key: 'engine', header: '引擎', width: '7rem', place: 'plain', cell: (al) => <ProviderTag provider={al.provider} /> },
+    {
+      key: 'changes',
+      header: '新增 / 字段变更',
+      width: '20%',
+      place: 'plain',
+      cell: (al) => (
+        <div className="flex flex-wrap items-center gap-1">
+          {al.new_count > 0 && (
+            <Tag type="blue" size="sm">
+              新增 {al.new_count}
+            </Tag>
+          )}
+          {al.changed_count > 0 && (
+            <Tag type="warm-gray" size="sm">
+              字段变更 {al.changed_count}
+            </Tag>
+          )}
+          <span className="vl-support">共 {al.total_count} 条</span>
+        </div>
+      ),
+    },
+    {
+      key: 'push',
+      header: 'Webhook 推送',
+      width: '8rem',
+      place: 'labelled',
+      cell: (al, narrow) =>
+        al.notified ? (
+          <Tag type="green" size="sm">
+            已推送
+          </Tag>
+        ) : al.notify_error ? (
+          <>
+            <Tag type="red" size="sm">
+              推送失败
+            </Tag>
+            {/* in words on the page: a tooltip cannot be reached by touch */}
+            <div className={narrow ? 'vl-support break-all' : 'vl-support vl-clamp'} title={redact(al.notify_error)}>
+              {redact(al.notify_error)}
+            </div>
+          </>
+        ) : (
+          <span className="vl-support">未配置</span>
+        ),
+    },
+  ]
+
   return (
     <div className="vl-page">
       {view === 'channels' && (
         <section className="vl-panel">
           <div className="vl-panel-header">
-            <h2 className="vl-heading">通知渠道 ({channels?.length ?? 0})</h2>
+            <h2 ref={heading} tabIndex={-1} className="vl-heading">
+              通知渠道{channels ? `（${channels.length}）` : ''}
+            </h2>
             {canEdit && (
               <Button size="sm" renderIcon={Add} onClick={() => setChannelOpen(true)}>
                 添加渠道
               </Button>
             )}
           </div>
-          <SimpleTable
-            label="通知渠道"
-            size="sm"
-            headers={['名称', '类型', 'Webhook', '操作']}
-            isEmpty={!channels || channels.length === 0}
-            empty="暂无通知渠道，添加后监控任务可直接复用"
+          <Body
+            query={channelsQuery}
+            failed="通知渠道加载失败"
+            empty={
+              <EmptyState icon={Email} title="暂无通知渠道">
+                {canEdit ? '添加渠道后，监控任务可以直接复用。' : '当前账号为只读，暂时没有可查看的渠道。'}
+              </EmptyState>
+            }
           >
-            {channels?.map((ch) => (
-              <TableRow key={ch.id}>
-                <TableCell>{ch.name}</TableCell>
-                <TableCell>
-                  <Tag type="gray" size="sm">{ch.type}</Tag>
-                </TableCell>
-                <TableCell className="max-w-md truncate font-mono" title={ch.webhook_url}>
-                  {ch.webhook_url}
-                </TableCell>
-                <TableCell>
-                  {canEdit && (
-                    <div className="flex">
-                      <Button
-                        kind="ghost"
-                        size="sm"
-                        hasIconOnly
-                        renderIcon={SendAlt}
-                        iconDescription="发送测试通知"
-                        disabled={testChannelMutation.isPending}
-                        onClick={() => testChannelMutation.mutate(ch.id)}
-                      />
-                      <Button
-                        kind="danger--ghost"
-                        size="sm"
-                        hasIconOnly
-                        renderIcon={TrashCan}
-                        iconDescription="删除渠道"
-                        onClick={() => delChannelMutation.mutate(ch.id)}
-                      />
-                    </div>
-                  )}
-                </TableCell>
-              </TableRow>
-            ))}
-          </SimpleTable>
+            {(rows) => (
+              <DataList
+                label="通知渠道"
+                rows={rows}
+                rowKey={(ch) => ch.id}
+                columns={channelColumns}
+                wideAt={44}
+                actionsWidth="12rem"
+                buttons={
+                  canEdit
+                    ? (ch) =>
+                        testChannelMutation.isPending && testChannelMutation.variables === ch.id ? (
+                          <InlineLoading className="w-auto" description="正在发送…" />
+                        ) : (
+                          <Button
+                            kind="ghost"
+                            size="sm"
+                            renderIcon={SendAlt}
+                            disabled={testChannelMutation.isPending}
+                            onClick={() => testChannelMutation.mutate(ch.id)}
+                          >
+                            发送测试
+                          </Button>
+                        )
+                    : undefined
+                }
+                menu={
+                  canEdit
+                    ? (ch) => <RowMenu actions={[{ text: '删除渠道', danger: true, onClick: () => setDeletingChannel(ch) }]} />
+                    : undefined
+                }
+              />
+            )}
+          </Body>
         </section>
       )}
 
       {view === 'monitors' && (
         <section className="vl-panel">
           <div className="vl-panel-header">
-            <h2 className="vl-heading">巡检监控列表 ({tasks?.length ?? 0})</h2>
+            <h2 ref={heading} tabIndex={-1} className="vl-heading">
+              巡检监控列表{tasks ? `（${tasks.length}）` : ''}
+            </h2>
             {canEdit && (
               <Button size="sm" renderIcon={NotificationNew} onClick={() => setCreateOpen(true)}>
                 新建监控
               </Button>
             )}
           </div>
-          <SimpleTable
-            label="巡检监控列表"
-            headers={['任务名称', '引擎与语法', '周期 / 通知', '上次巡检', '状态', '操作']}
-            isEmpty={!tasks || tasks.length === 0}
-            empty="暂无定时监控任务"
+          <Body
+            query={tasksQuery}
+            failed="监控任务加载失败"
+            empty={
+              <EmptyState icon={Radar} title="暂无定时监控任务">
+                {canEdit ? '新建监控后，会按周期巡检并记录变更。' : '当前账号为只读，暂时没有可查看的任务。'}
+              </EmptyState>
+            }
           >
-            {tasks?.map((t) => (
-              <TableRow key={t.id}>
-                <TableCell>{t.name}</TableCell>
-                <TableCell className="max-w-xs">
-                  <div className="flex items-center gap-1">
-                    <ProviderTag provider={t.provider} />
-                    {providersLoaded &&
-                      (t.provider === 'quake' || t.provider === 'zoomeye' || t.provider === 'fofa') &&
-                      !enabledMap[t.provider] && <Tag type="warm-gray" size="sm">已关闭</Tag>}
-                    <span className="truncate font-mono" title={t.query}>{t.query}</span>
-                  </div>
-                </TableCell>
-                <TableCell>
-                  <div>每 {t.interval_minutes} 分钟</div>
-                  {t.channel_id ? (
-                    <div className="text-xs text-secondary">
-                      {channels?.find((c) => c.id === t.channel_id)?.name || `渠道 #${t.channel_id}`}
-                    </div>
-                  ) : t.webhook_url ? (
-                    <div className="text-xs text-secondary">{t.webhook_type}</div>
-                  ) : null}
-                </TableCell>
-                <TableCell className="whitespace-nowrap">
-                  <div>{formatDateTime(t.last_run_at)}</div>
-                  {t.last_status && (
-                    <Tag type={t.last_status === 'ok' ? 'green' : 'red'} size="sm">
-                      {t.last_status === 'ok' ? `命中 ${t.last_total}` : '执行异常'}
-                    </Tag>
-                  )}
-                </TableCell>
-                <TableCell>
-                  <Toggle
-                    id={`monitor-${t.id}`}
-                    size="sm"
-                    aria-label={`启用监控 ${t.name}`}
-                    hideLabel
-                    labelA="停用"
-                    labelB="启用"
-                    toggled={t.enabled}
-                    disabled={!canEdit}
-                    onToggle={(v: boolean) => {
-                      if (v !== t.enabled) toggleMutation.mutate({ id: t.id, enabled: v })
-                    }}
-                  />
-                </TableCell>
-                <TableCell>
-                  {canEdit && (
-                    <div className="flex whitespace-nowrap">
-                      <Button
-                        kind="ghost"
-                        size="sm"
-                        renderIcon={PlayFilledAlt}
-                        disabled={runMutation.isPending}
-                        onClick={() => runMutation.mutate(t.id)}
-                      >
-                        立即巡检
-                      </Button>
-                      <Button
-                        kind="danger--ghost"
-                        size="sm"
-                        hasIconOnly
-                        renderIcon={TrashCan}
-                        iconDescription="删除监控"
-                        onClick={() => delMutation.mutate(t.id)}
-                      />
-                    </div>
-                  )}
-                </TableCell>
-              </TableRow>
-            ))}
-          </SimpleTable>
+            {(rows) => (
+              <DataList
+                label="巡检监控列表"
+                rows={rows}
+                rowKey={(t) => t.id}
+                columns={taskColumns}
+                wideAt={60}
+                actionsWidth="11.5rem"
+                buttons={
+                  canEdit
+                    ? (t) =>
+                        runMutation.isPending && runMutation.variables === t.id ? (
+                          <InlineLoading className="w-auto" description="巡检中…" />
+                        ) : (
+                          <Button
+                            kind="ghost"
+                            size="sm"
+                            renderIcon={PlayFilledAlt}
+                            disabled={runMutation.isPending}
+                            onClick={() => runMutation.mutate(t.id)}
+                          >
+                            立即巡检
+                          </Button>
+                        )
+                    : undefined
+                }
+                menu={
+                  canEdit
+                    ? (t) => <RowMenu actions={[{ text: '删除监控', danger: true, onClick: () => setDeletingTask(t) }]} />
+                    : undefined
+                }
+              />
+            )}
+          </Body>
         </section>
       )}
 
       {view === 'alerts' && (
         <section className="vl-panel">
           <div className="vl-panel-header">
-            <h2 className="vl-heading">变更告警历史 ({alerts?.length ?? 0})</h2>
+            <h2 className="vl-heading">变更告警历史{alerts ? `（${alerts.length >= 50 ? '最近 50 条' : alerts.length}）` : ''}</h2>
           </div>
-          <SimpleTable
-            label="变更告警历史"
-            headers={['告警时间', '监控任务', '引擎', '新增 / 字段变更', 'Webhook 推送', '处理']}
-            isEmpty={!alerts || alerts.length === 0}
-            empty="暂无增量变更告警记录"
+          <Body
+            query={alertsQuery}
+            failed="告警记录加载失败"
+            empty={
+              <EmptyState icon={Notification} title="暂无增量变更告警">
+                监控任务发现新增资产或字段变化时，会记录在这里。
+              </EmptyState>
+            }
           >
-            {alerts?.map((al) => (
-              <TableRow key={al.id}>
-                <TableCell className="whitespace-nowrap">{formatDateTime(al.created_at)}</TableCell>
-                <TableCell>{al.monitor_name}</TableCell>
-                <TableCell>
-                  <ProviderTag provider={al.provider} />
-                </TableCell>
-                <TableCell>
-                  <div className="flex flex-wrap items-center gap-1">
-                    {al.new_count > 0 && <Tag type="red" size="sm">+{al.new_count} 新增</Tag>}
-                    {al.changed_count > 0 && <Tag type="warm-gray" size="sm">~{al.changed_count} 字段变更</Tag>}
-                    <span className="text-xs text-secondary">总 {al.total_count}</span>
-                  </div>
-                </TableCell>
-                <TableCell>
-                  {al.notified ? (
-                    <Tag type="green" size="sm">已推送</Tag>
-                  ) : al.notify_error ? (
-                    <Tag type="red" size="sm" title={al.notify_error}>推送失败</Tag>
-                  ) : (
-                    <span className="text-helper">未配置 Webhook</span>
-                  )}
-                </TableCell>
-                <TableCell>
-                  <div className="flex whitespace-nowrap">
+            {(rows) => (
+              <DataList
+                label="变更告警历史"
+                rows={rows}
+                rowKey={(al) => al.id}
+                columns={alertColumns}
+                wideAt={60}
+                actionsWidth="12.5rem"
+                buttons={(al) => (
+                  <>
                     {al.changed_count > 0 && (
                       <Button kind="ghost" size="sm" renderIcon={View} onClick={() => setDetailAlert(al)}>
                         查看变更
@@ -406,15 +592,16 @@ export function Monitoring({ view }: { view: MonitorView }) {
                         新增资产加入台账
                       </Button>
                     )}
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
-          </SimpleTable>
+                  </>
+                )}
+              />
+            )}
+          </Body>
         </section>
       )}
 
       <FormModal
+        className="vl-assets-surface"
         open={Boolean(adopting)}
         onClose={() => setAdopting(null)}
         title={`将 ${adopting?.length ?? 0} 条新增资产加入台账`}
@@ -435,6 +622,7 @@ export function Monitoring({ view }: { view: MonitorView }) {
       </FormModal>
 
       <FormModal
+        className="vl-assets-surface"
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         title="新建定时资产监控"
@@ -548,6 +736,7 @@ export function Monitoring({ view }: { view: MonitorView }) {
       </FormModal>
 
       <FormModal
+        className="vl-assets-surface"
         open={channelOpen}
         onClose={() => setChannelOpen(false)}
         title="添加通知渠道"
@@ -584,6 +773,7 @@ export function Monitoring({ view }: { view: MonitorView }) {
       </FormModal>
 
       <FormModal
+        className="vl-assets-surface"
         open={Boolean(detailAlert)}
         onClose={() => setDetailAlert(null)}
         title={`${detailAlert?.monitor_name} — 字段级变更明细`}
@@ -591,25 +781,52 @@ export function Monitoring({ view }: { view: MonitorView }) {
         size="md"
       >
         {changeRecords.length === 0 ? (
-          <div className="vl-empty">暂无字段变更详情</div>
+          <p className="vl-support">暂无字段变更详情</p>
         ) : (
           changeRecords.map((rec) => (
-            <div key={rec.asset_key} className="text-xs">
-              <div className="font-mono">
+            <section key={rec.asset_key} className="vl-change">
+              <h3 className="vl-change-asset break-all font-mono">
                 {rec.ip}:{rec.port} {rec.domain ? `(${rec.domain})` : ''}
-              </div>
+              </h3>
               {rec.changes.map((ch) => (
-                <div key={ch.field} className="flex flex-wrap items-center gap-2">
-                  <Tag type="outline" size="sm">{ch.label}</Tag>
-                  <span className="text-helper line-through">{ch.before}</span>
-                  <span>→</span>
-                  <span>{ch.after}</span>
+                <div key={ch.field} className="vl-change-field">
+                  <div className="vl-stat-label">{ch.label}</div>
+                  <dl className="vl-change-values">
+                    <dt>原值</dt>
+                    <dd className="text-secondary">{ch.before || '—'}</dd>
+                    <dt>新值</dt>
+                    <dd>{ch.after || '—'}</dd>
+                  </dl>
                 </div>
               ))}
-            </div>
+            </section>
           ))
         )}
       </FormModal>
+
+      <ConfirmDelete
+        open={Boolean(deletingTask)}
+        title="删除监控"
+        question={`确定要删除监控「${deletingTask?.name}」吗？`}
+        consequence="它的基线快照和历史告警会一并删除，已加入台账的资产不受影响。删除后无法恢复。"
+        pending={delMutation.isPending}
+        onConfirm={() => deletingTask && delMutation.mutate(deletingTask.id)}
+        onClose={() => setDeletingTask(null)}
+      />
+
+      <ConfirmDelete
+        open={Boolean(deletingChannel)}
+        title="删除通知渠道"
+        question={`确定要删除通知渠道「${deletingChannel?.name}」吗？`}
+        consequence={
+          tasks
+            ? `使用它的 ${tasks.filter((t) => t.channel_id === deletingChannel?.id).length} 个监控任务会保留，但不再经该渠道推送。删除后无法恢复。`
+            : '使用它的监控任务会保留，但不再经该渠道推送。删除后无法恢复。'
+        }
+        pending={delChannelMutation.isPending}
+        onConfirm={() => deletingChannel && delChannelMutation.mutate(deletingChannel.id)}
+        onClose={() => setDeletingChannel(null)}
+      />
     </div>
   )
 }

@@ -47,7 +47,9 @@ export function FormModal({
       danger={danger}
       // A stray click on the backdrop must not throw away typed input or a one-time secret.
       preventCloseOnClickOutside
-      selectorPrimaryFocus="input:not([type=hidden]), select, textarea"
+      // the first field; a dialog with none starts on its cancel button, not on the close icon whose
+      // tooltip would eat the first Escape
+      selectorPrimaryFocus="input:not([type=hidden]), select, textarea, .cds--modal-footer .cds--btn--secondary"
       onClose={() => {
         onClose()
         return true

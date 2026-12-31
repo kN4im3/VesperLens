@@ -15,6 +15,7 @@ export function SidePanel({
   label,
   wide = false,
   className,
+  initialFocus,
   children,
 }: {
   open: boolean
@@ -23,6 +24,8 @@ export function SidePanel({
   label?: ReactNode
   wide?: boolean
   className?: string
+  /** Selector of what takes the focus on opening; the close button otherwise, whose tooltip eats the first Escape. */
+  initialFocus?: string
   children: ReactNode
 }) {
   useReturnFocus(open)
@@ -37,6 +40,7 @@ export function SidePanel({
       }}
       className={cn('vl-side-panel', wide && 'vl-side-panel--wide', className)}
       size="lg"
+      selectorPrimaryFocus={initialFocus}
       // A dialog opened from the drawer sits outside it. Without this the drawer's focus trap pulls
       // the focus back, and a click in that dialog counts as a click outside and closes the drawer.
       selectorsFloatingMenus={['.cds--modal:not(.vl-side-panel)']}
