@@ -5,18 +5,20 @@ import {
   Select,
   SelectItem,
   Switch,
-  TableCell,
-  TableRow,
   Tag,
   TextInput,
   Tile,
 } from '@carbon/react'
 import { api } from '@/lib/api'
+import type { CreditLog } from '@/types'
 import { cn, formatDateTime } from '@/lib/utils'
 import { useAuthStore } from '@/store/authStore'
+import { Receipt, SearchLocate } from '@carbon/icons-react'
+import { DataList, type Column } from '@/components/common/DataList'
+import { EmptyState } from '@/components/common/EmptyState'
+import { LoadFailed, Loading } from '@/components/common/LoadStates'
 import { PaginationBar } from '@/components/common/PaginationBar'
 import { ProviderTag } from '@/components/common/ProviderTag'
-import { SimpleTable } from '@/components/common/SimpleTable'
 
 const SOURCE_LABELS: Record<string, string> = {
   search: '测绘查询',
@@ -27,9 +29,9 @@ const SOURCE_LABELS: Record<string, string> = {
 }
 
 const KINDS = [
-  { id: 'all', label: '全部流水' },
-  { id: 'billed', label: '仅实时扣费' },
-  { id: 'cached', label: '仅缓存复用' },
+  { id: 'all', label: '全部' },
+  { id: 'billed', label: '实时扣费' },
+  { id: 'cached', label: '缓存复用' },
 ] as const
 
 const PROVIDER_LABELS: Record<string, string> = {
@@ -50,12 +52,15 @@ export function CreditLedger() {
   const [page, setPage] = useState(1)
   const pageSize = 20
 
-  const { data: summary } = useQuery({
+  const summaryQuery = useQuery({
     queryKey: ['credit-summary', daysFilter, usernameFilter],
     queryFn: () => api.getCreditSummary(14, usernameFilter),
   })
+  const summary = summaryQuery.data
+  // a figure that has not been read is not a zero
+  const figure = (value: number | undefined) => (value === undefined ? '—' : value.toLocaleString())
 
-  const { data: logsPage, isLoading } = useQuery({
+  const logsQuery = useQuery({
     queryKey: ['credit-logs', providerFilter, sourceFilter, kindFilter, daysFilter, usernameFilter, page],
     queryFn: () =>
       api.listCreditLogs({
@@ -68,6 +73,64 @@ export function CreditLedger() {
         page_size: pageSize,
       }),
   })
+  const logsPage = logsQuery.data
+  const narrowed = providerFilter !== 'all' || sourceFilter !== 'all' || kindFilter !== 'all' || Boolean(usernameFilter)
+
+  const columns: Column<CreditLog>[] = [
+    {
+      key: 'query',
+      header: '查询语法',
+      place: 'title',
+      cell: (item) => (
+        <>
+          <div className="vl-cell-query vl-clamp" title={item.query}>
+            {item.query || '-'}
+          </div>
+          <span className="vl-inline">
+            <ProviderTag provider={item.provider} label={PROVIDER_LABELS[item.provider]} />
+            <Tag type="gray" size="sm">
+              {SOURCE_LABELS[item.source_type] || item.source_type}
+            </Tag>
+          </span>
+        </>
+      ),
+    },
+    {
+      key: 'cost',
+      header: '扣费',
+      width: '7rem',
+      place: 'labelled',
+      cell: (item) =>
+        item.estimated_credits > 0 ? (
+          <span className="vl-time text-error">-{item.estimated_credits}</span>
+        ) : (
+          <span className="vl-time text-helper">0</span>
+        ),
+    },
+    {
+      key: 'cached',
+      header: '缓存复用',
+      width: '9rem',
+      place: 'labelled',
+      cell: (item) =>
+        item.cached_rows > 0 ? (
+          <Tag type="green" size="sm">
+            复用 {item.cached_rows} 条
+          </Tag>
+        ) : (
+          <span className="text-helper">-</span>
+        ),
+    },
+    { key: 'user', header: '操作人', width: '9rem', place: 'labelled', cell: (item) => item.username || 'system' },
+    { key: 'key', header: 'Key 标签', width: '8rem', place: 'labelled', cell: (item) => item.key_label || '-' },
+    {
+      key: 'time',
+      header: '时间',
+      width: '11rem',
+      place: 'labelled',
+      cell: (item) => <span className="vl-time">{formatDateTime(item.created_at)}</span>,
+    },
+  ]
 
   const maxTrendVal = Math.max(
     1,
@@ -75,29 +138,36 @@ export function CreditLedger() {
   )
 
   return (
-    <div className="vl-page">
+    <div className="vl-credit">
+      {summaryQuery.error && !summary && (
+        <section className="vl-panel">
+          <LoadFailed title="积分汇总读取失败" error={summaryQuery.error} retry={summaryQuery.refetch} />
+        </section>
+      )}
       <div className="vl-stats">
         <Tile>
           <div className="vl-stat-label">今日消耗积分</div>
-          <div className="vl-stat-value">{(summary?.today_credits ?? 0).toLocaleString()}</div>
+          <div className="vl-stat-value">{figure(summary?.today_credits)}</div>
           <div className="mt-1 text-xs text-helper">
-            今日缓存节省 {(summary?.today_saved_credits ?? 0).toLocaleString()} 条次
+            今日缓存节省 {figure(summary?.today_saved_credits)} 条次
           </div>
         </Tile>
         <Tile>
           <div className="vl-stat-label">本月消耗积分</div>
-          <div className="vl-stat-value">{(summary?.month_credits ?? 0).toLocaleString()}</div>
-          <div className="mt-1 text-xs text-helper">历史累计消耗 {(summary?.total_credits ?? 0).toLocaleString()}</div>
+          <div className="vl-stat-value">{figure(summary?.month_credits)}</div>
+          <div className="mt-1 text-xs text-helper">历史累计消耗 {figure(summary?.total_credits)}</div>
         </Tile>
         <Tile>
           <div className="vl-stat-label">缓存累计节省</div>
-          <div className="vl-stat-value text-success">{(summary?.total_saved_credits ?? 0).toLocaleString()}</div>
+          <div className="vl-stat-value vl-saved">{figure(summary?.total_saved_credits)}</div>
           <div className="mt-1 text-xs text-helper">复用本地结果池免扣费条数</div>
         </Tile>
         <Tile>
           <div className="vl-stat-label">各引擎消耗分布</div>
           <div className="mt-2 flex flex-col gap-1 text-xs">
-            {!summary?.by_provider || summary.by_provider.length === 0 ? (
+            {!summary ? (
+              <div className="text-helper">—</div>
+            ) : !summary.by_provider?.length ? (
               <div className="text-helper">暂无消耗记录</div>
             ) : (
               summary.by_provider.map((p) => (
@@ -106,7 +176,7 @@ export function CreditLedger() {
                   <span>
                     {p.credits.toLocaleString()}
                     {p.saved_credits > 0 && (
-                      <span className="ml-1 text-success">(省 {p.saved_credits.toLocaleString()})</span>
+                      <span className="ml-1 vl-saved">(省 {p.saved_credits.toLocaleString()})</span>
                     )}
                   </span>
                 </div>
@@ -165,8 +235,12 @@ export function CreditLedger() {
       )}
 
       <section className="vl-panel">
-        <div className="vl-panel-body flex flex-wrap items-end gap-4">
-          <div className="w-80 max-w-full">
+        <div className="vl-panel-header">
+          <h2 className="vl-heading">流水明细</h2>
+          <p className="vl-support">下面的筛选只作用于明细；上方汇总{isAdmin ? '仅随用户名变化' : '不受影响'}。</p>
+        </div>
+        <div className="vl-filters">
+          <div className="vl-filter vl-filter--switch">
             <ContentSwitcher
               size="md"
               selectedIndex={KINDS.findIndex((k) => k.id === kindFilter)}
@@ -181,7 +255,7 @@ export function CreditLedger() {
             </ContentSwitcher>
           </div>
 
-          <div className="w-40">
+          <div className="vl-filter">
             <Select
               id="credit-provider"
               labelText="引擎"
@@ -198,7 +272,7 @@ export function CreditLedger() {
             </Select>
           </div>
 
-          <div className="w-40">
+          <div className="vl-filter">
             <Select
               id="credit-source"
               labelText="来源"
@@ -215,7 +289,7 @@ export function CreditLedger() {
             </Select>
           </div>
 
-          <div className="w-40">
+          <div className="vl-filter">
             <Select
               id="credit-days"
               labelText="时间范围"
@@ -233,7 +307,7 @@ export function CreditLedger() {
           </div>
 
           {isAdmin && (
-            <div className="w-48">
+            <div className="vl-filter">
               <TextInput
                 id="credit-user"
                 labelText="用户名"
@@ -247,46 +321,23 @@ export function CreditLedger() {
             </div>
           )}
         </div>
-      </section>
 
-      <section className="vl-panel">
-        <SimpleTable
-          label="积分流水"
-          headers={['时间', '操作人', '来源场景', '测绘引擎', '查询语法', '新增拉取 / 扣费', '缓存复用', 'Key 标签']}
-          isEmpty={isLoading || !logsPage || logsPage.items.length === 0}
-          empty={isLoading ? '加载中...' : '暂无积分消耗或缓存复用记录'}
-        >
-          {logsPage?.items.map((item) => (
-            <TableRow key={item.id}>
-              <TableCell className="whitespace-nowrap">{formatDateTime(item.created_at)}</TableCell>
-              <TableCell>{item.username || 'system'}</TableCell>
-              <TableCell>
-                <Tag type="gray" size="sm">{SOURCE_LABELS[item.source_type] || item.source_type}</Tag>
-              </TableCell>
-              <TableCell>
-                <ProviderTag provider={item.provider} label={PROVIDER_LABELS[item.provider]} />
-              </TableCell>
-              <TableCell className="max-w-xs truncate font-mono" title={item.query}>
-                {item.query}
-              </TableCell>
-              <TableCell className="tabular-nums">
-                {item.estimated_credits > 0 ? (
-                  <span className="text-error">-{item.estimated_credits}</span>
-                ) : (
-                  <span className="text-helper">0</span>
-                )}
-              </TableCell>
-              <TableCell>
-                {item.cached_rows > 0 ? (
-                  <Tag type="green" size="sm">复用 {item.cached_rows} 条</Tag>
-                ) : (
-                  <span className="text-helper">-</span>
-                )}
-              </TableCell>
-              <TableCell className="font-mono">{item.key_label || '-'}</TableCell>
-            </TableRow>
-          ))}
-        </SimpleTable>
+        {!logsPage ? (
+          logsQuery.error ? (
+            <LoadFailed title="积分流水读取失败" error={logsQuery.error} retry={logsQuery.refetch} />
+          ) : (
+            <Loading />
+          )
+        ) : logsPage.items.length === 0 ? (
+          <EmptyState
+            icon={narrowed ? SearchLocate : Receipt}
+            title={narrowed ? '没有符合筛选条件的流水' : daysFilter ? `最近 ${daysFilter} 天没有积分流水` : '暂无积分流水'}
+          >
+            {narrowed ? '换一个筛选条件或扩大时间范围。' : '实时查询扣费和缓存复用都会记录在这里。'}
+          </EmptyState>
+        ) : (
+          <DataList label="积分流水" rows={logsPage.items} rowKey={(item) => item.id} columns={columns} wideAt={66} />
+        )}
 
         {logsPage && logsPage.total > pageSize && (
           <PaginationBar page={page} pageSize={pageSize} total={logsPage.total} onPageChange={setPage} />

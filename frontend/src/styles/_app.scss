@@ -616,45 +616,19 @@
     min-width: 0;
   }
 
+  // below the large breakpoint the column of sections gives way to a single field
   .vl-settings-nav {
-    display: flex;
-    overflow-x: auto;
-
-    .vl-nav-group {
-      display: none;
-    }
-
-    .vl-navitem {
-      flex-shrink: 0;
-      width: auto;
-      border-inline-start: 0;
-      border-block-end: 3px solid transparent;
-      white-space: nowrap;
-    }
-
-    .vl-navitem--active {
-      border-block-end-color: var(--cds-border-interactive);
-    }
+    display: none;
+    padding-block-end: 0.5rem;
 
     @include breakpoint(lg) {
       display: block;
-      padding-block-end: 0.5rem;
-      overflow-x: visible;
+    }
+  }
 
-      .vl-nav-group {
-        display: block;
-      }
-
-      .vl-navitem {
-        width: 100%;
-        border-block-end: 0;
-        border-inline-start: 3px solid transparent;
-        white-space: normal;
-      }
-
-      .vl-navitem--active {
-        border-inline-start-color: var(--cds-border-interactive);
-      }
+  .vl-settings-picker {
+    @include breakpoint(lg) {
+      display: none;
     }
   }
 }

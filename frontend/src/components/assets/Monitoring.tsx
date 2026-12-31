@@ -22,10 +22,10 @@ import type { Asset, AssetChangeRecord, MonitorAlert, MonitorTask, NotificationC
 import { FormModal } from '@/components/common/FormModal'
 import { ProviderTag } from '@/components/common/ProviderTag'
 import { EmptyState } from '@/components/common/EmptyState'
-import { LoadFailed, Loading } from '@/components/common/LoadStates'
-import { ConfirmDelete } from '@/components/assets/ConfirmDelete'
-import { DataList, type Column } from '@/components/assets/DataList'
-import { RowMenu } from '@/components/assets/RowMenu'
+import { QueryBody } from '@/components/common/LoadStates'
+import { ConfirmDelete } from '@/components/common/ConfirmDelete'
+import { DataList, type Column } from '@/components/common/DataList'
+import { RowMenu } from '@/components/common/RowMenu'
 
 const CHANNEL_TYPES = [
   ['feishu', '飞书机器人'],
@@ -59,23 +59,6 @@ const intervalLabel = (minutes: number) => {
 const time = (value?: string | null) => <span className="vl-time">{formatDateTime(value)}</span>
 
 /** Loading, failed and empty are three different things; the rows are a fourth. */
-function Body<T>({
-  query,
-  failed,
-  empty,
-  children,
-}: {
-  query: { data?: T[]; error: unknown; refetch: () => unknown }
-  failed: string
-  empty: ReactNode
-  children: (rows: T[]) => ReactNode
-}) {
-  if (!query.data) {
-    return query.error ? <LoadFailed title={failed} error={query.error} retry={query.refetch} /> : <Loading />
-  }
-  return <>{query.data.length ? children(query.data) : empty}</>
-}
-
 export function Monitoring({ view }: { view: MonitorView }) {
   const qc = useQueryClient()
   const location = useLocation()
@@ -454,7 +437,7 @@ export function Monitoring({ view }: { view: MonitorView }) {
               </Button>
             )}
           </div>
-          <Body
+          <QueryBody
             query={channelsQuery}
             failed="通知渠道加载失败"
             empty={
@@ -496,7 +479,7 @@ export function Monitoring({ view }: { view: MonitorView }) {
                 }
               />
             )}
-          </Body>
+          </QueryBody>
         </section>
       )}
 
@@ -512,7 +495,7 @@ export function Monitoring({ view }: { view: MonitorView }) {
               </Button>
             )}
           </div>
-          <Body
+          <QueryBody
             query={tasksQuery}
             failed="监控任务加载失败"
             empty={
@@ -554,7 +537,7 @@ export function Monitoring({ view }: { view: MonitorView }) {
                 }
               />
             )}
-          </Body>
+          </QueryBody>
         </section>
       )}
 
@@ -563,7 +546,7 @@ export function Monitoring({ view }: { view: MonitorView }) {
           <div className="vl-panel-header">
             <h2 className="vl-heading">变更告警历史{alerts ? `（${alerts.length >= 50 ? '最近 50 条' : alerts.length}）` : ''}</h2>
           </div>
-          <Body
+          <QueryBody
             query={alertsQuery}
             failed="告警记录加载失败"
             empty={
@@ -596,7 +579,7 @@ export function Monitoring({ view }: { view: MonitorView }) {
                 )}
               />
             )}
-          </Body>
+          </QueryBody>
         </section>
       )}
 
