@@ -1,15 +1,16 @@
-// What the refined pages (mapping, targets and assets) share, on the page and in the drawers and dialogs
+// What the refined pages (mapping, targets, assets, records and settings) share, on the page and in the drawers and dialogs
 // they open. Those are portalled to <body>, so they carry the -surface class.
 @use 'tokens' as *;
 
 @layer components {
   html.cds--white .vl-content:has(> .vl-query:not([hidden])),
   html.cds--white .vl-content:has(> .vl-targets),
-  html.cds--white .vl-content:has(> .vl-assets) {
+  html.cds--white .vl-content:has(> .vl-assets),
+  html.cds--white .vl-content:has(> .vl-console) {
     background: #f4f4f4;
   }
 
-  html.cds--white :is(.vl-query, .vl-query-surface, .vl-targets, .vl-targets-surface, .vl-assets, .vl-assets-surface) {
+  html.cds--white :is(.vl-query, .vl-query-surface, .vl-targets, .vl-targets-surface, .vl-assets, .vl-assets-surface, .vl-console, .vl-console-surface) {
     @include light-text;
     @include light-surfaces;
 
@@ -26,11 +27,11 @@
   }
 
   // Carbon draws dark placeholders at 40% strength, about 3:1 on a field
-  html.cds--g100 :is(.vl-query, .vl-query-surface, .vl-targets, .vl-targets-surface, .vl-assets, .vl-assets-surface) {
+  html.cds--g100 :is(.vl-query, .vl-query-surface, .vl-targets, .vl-targets-surface, .vl-assets, .vl-assets-surface, .vl-console, .vl-console-surface) {
     --cds-text-placeholder: #a8a8a8;
   }
 
-  :is(.vl-query, .vl-targets, .vl-assets) {
+  :is(.vl-query, .vl-targets, .vl-assets, .vl-console) {
     color: var(--cds-text-primary);
   }
 
@@ -43,7 +44,7 @@
     letter-spacing: 0;
   }
 
-  :is(.vl-query, .vl-query-surface, .vl-targets, .vl-targets-surface, .vl-assets, .vl-assets-surface) {
+  :is(.vl-query, .vl-query-surface, .vl-targets, .vl-targets-surface, .vl-assets, .vl-assets-surface, .vl-console, .vl-console-surface) {
     font-variant-numeric: tabular-nums;
 
     .cds--label,
@@ -54,14 +55,14 @@
 
   @media (max-width: 41.98rem) {
     .vl-support,
-    :is(.vl-query, .vl-query-surface, .vl-targets, .vl-targets-surface, .vl-assets, .vl-assets-surface) :is(.cds--label, .vl-stat-label) {
+    :is(.vl-query, .vl-query-surface, .vl-targets, .vl-targets-surface, .vl-assets, .vl-assets-surface, .vl-console, .vl-console-surface) :is(.cds--label, .vl-stat-label) {
       font-size: 0.75rem;
     }
   }
 
   // ---- controls -------------------------------------------------------------
   // Secondary actions read as text with an icon; blue is left to the primary action and real links.
-  :is(.vl-query, .vl-query-surface, .vl-targets, .vl-targets-surface, .vl-assets, .vl-assets-surface) .cds--btn--ghost:not(.cds--btn--icon-only) {
+  :is(.vl-query, .vl-query-surface, .vl-targets, .vl-targets-surface, .vl-assets, .vl-assets-surface, .vl-console, .vl-console-surface) .cds--btn--ghost:not(.cds--btn--icon-only) {
     padding-inline: calc(0.75rem - 1px);
     color: var(--cds-text-primary);
 
@@ -125,13 +126,13 @@
     background: var(--cds-layer-01);
   }
 
-  :is(.vl-query-surface, .vl-targets-surface, .vl-assets-surface) .vl-state {
+  :is(.vl-query-surface, .vl-targets-surface, .vl-assets-surface, .vl-console-surface) .vl-state {
     padding-block: 2rem;
   }
 
   // ---- touch ------------------------------------------------------------------
   @media (pointer: coarse) {
-    :is(.vl-query, .vl-query-surface, .vl-targets, .vl-targets-surface, .vl-assets, .vl-assets-surface) {
+    :is(.vl-query, .vl-query-surface, .vl-targets, .vl-targets-surface, .vl-assets, .vl-assets-surface, .vl-console, .vl-console-surface) {
       .cds--btn {
         min-block-size: 2.75rem;
         align-items: center;

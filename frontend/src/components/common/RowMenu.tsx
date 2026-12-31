@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { OverflowMenu, OverflowMenuItem } from '@carbon/react'
 
 export interface MenuAction {
@@ -10,9 +10,15 @@ export interface MenuAction {
 
 export function RowMenu({ label = '更多操作', actions }: { label?: string; actions: MenuAction[] }) {
   const box = useRef<HTMLDivElement>(null)
+  const [up, setUp] = useState(false)
+  // Carbon never turns this menu round by itself: open it upwards when there is no room below
+  const place = () => {
+    const below = window.innerHeight - (box.current?.getBoundingClientRect().bottom ?? 0)
+    setUp(below < actions.length * 44 + 8)
+  }
   return (
-    <div ref={box} className="shrink-0">
-      <OverflowMenu size="md" flipped align="top-end" aria-label={label} iconDescription={label} menuOptionsClass="vl-more-menu">
+    <div ref={box} className="shrink-0" onClickCapture={place}>
+      <OverflowMenu size="md" flipped direction={up ? 'top' : 'bottom'} align="top-end" aria-label={label} iconDescription={label} menuOptionsClass="vl-more-menu">
         {actions.map((a, i) => (
           <OverflowMenuItem
             key={a.text}

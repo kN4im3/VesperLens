@@ -1,0 +1,289 @@
+// The records and settings pages, scoped to them. Palette,
+// type, states and touch sizes are in _refined.scss; the lists are in _data.scss.
+@layer components {
+  html:has(.vl-content > .vl-console) {
+    scrollbar-gutter: stable;
+  }
+
+  .vl-console.vl-split {
+    @media (max-width: 65.98rem) {
+      gap: 1rem;
+    }
+  }
+
+  .vl-settings .vl-split-main > .vl-page {
+    gap: 1rem;
+  }
+
+  // Everything else stays inside these two pages and what they open: several of these names are
+  // general enough to be in use elsewhere.
+  :is(.vl-console, .vl-console-surface) {
+    .vl-panel-header > .vl-support {
+      text-align: end;
+
+      @media (max-width: 41.98rem) {
+        text-align: start;
+      }
+    }
+
+    .vl-panel-header p {
+      margin: 0;
+    }
+
+    // ---- inline groups --------------------------------------------------------
+    .vl-inline,
+    .vl-tags {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.25rem 0.5rem;
+      min-width: 0;
+    }
+
+    .vl-tags {
+      gap: 0.25rem;
+
+      .cds--tag {
+        margin: 0;
+      }
+    }
+
+    .vl-inline .cds--tag {
+      margin: 0;
+    }
+
+    // a query is code; the link styles of _data.scss say whether it opens something
+    .vl-cell-query {
+      display: -webkit-box;
+      max-width: 100%;
+      margin-block-end: 0.25rem;
+      font-family: var(--cds-code-01-font-family, 'IBM Plex Mono', monospace);
+      font-size: 0.8125rem;
+      text-align: start;
+      overflow-wrap: anywhere;
+    }
+
+    // ---- credits ---------------------------------------------------------------
+    .vl-credit {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      min-width: 0;
+
+      // two by two on a phone instead of four tall tiles
+      @media (max-width: 41.98rem) {
+        .vl-stats {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+
+          .cds--tile {
+            min-width: 0;
+          }
+        }
+      }
+    }
+
+    // Carbon's bright green is too pale for small figures on white
+    .vl-saved {
+      color: #0e6027;
+
+      html.cds--g100 & {
+        color: #42be65;
+      }
+    }
+
+    .vl-filters {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 0.75rem 1rem;
+      padding: 0.75rem 1rem;
+    }
+
+    .vl-filter {
+      flex: 0 1 10rem;
+      min-width: 0;
+
+      @media (max-width: 41.98rem) {
+        flex: 1 1 8rem;
+      }
+    }
+
+    .vl-filter--switch {
+      flex: 0 1 22rem;
+
+      .cds--content-switcher-btn {
+        padding-inline: 0.5rem;
+      }
+
+      @media (max-width: 41.98rem) {
+        flex-basis: 100%;
+      }
+    }
+
+    .vl-toolbar .vl-filter {
+      flex-basis: 14rem;
+    }
+
+    // ---- the drawer -------------------------------------------------------------
+    .vl-record-sheet {
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+      min-width: 0;
+
+      .cds--snippet {
+        margin-block-start: 0.25rem;
+        max-width: 100%;
+      }
+    }
+
+    .vl-facts {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+      gap: 0.75rem 1rem;
+      margin: 0;
+
+      > div {
+        min-width: 0;
+      }
+
+      dd {
+        margin: 0;
+        overflow-wrap: anywhere;
+      }
+    }
+
+    .vl-facts--figures {
+      grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+    }
+
+    // a quoted value inside a question
+    .vl-quote {
+      display: block;
+      margin-block-start: 0.5rem;
+      font-family: var(--cds-code-01-font-family, 'IBM Plex Mono', monospace);
+      font-size: 0.8125rem;
+      overflow-wrap: anywhere;
+    }
+
+    // ---- forms ------------------------------------------------------------------
+    .vl-form {
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+
+      > p {
+        margin: 0;
+      }
+    }
+
+    .vl-fields {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      align-items: start;
+      gap: 1rem;
+
+      > * {
+        min-width: 0;
+      }
+
+      @media (min-width: 42rem) {
+        &.vl-fields--2 {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        &.vl-fields--3 {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+      }
+
+      @media (min-width: 82rem) {
+        &.vl-fields--engine {
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 7rem;
+        }
+      }
+    }
+
+    .vl-ttl {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 0.75rem 1rem;
+
+      > .cds--form-item {
+        flex: 0 1 14rem;
+      }
+
+      .vl-tags {
+        margin-block-end: 0.5rem;
+      }
+    }
+
+    .vl-panel-footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 0.5rem 1rem;
+      padding: 0.75rem 1rem;
+      border-block-start: 1px solid var(--cds-border-subtle-01);
+
+      > .vl-support {
+        margin-inline-end: auto;
+      }
+    }
+
+    // ---- the token guide ----------------------------------------------------------
+    .vl-guide {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+      max-width: 52rem;
+      font-size: 0.875rem;
+      line-height: 1.6;
+
+      p {
+        margin: 0;
+      }
+
+      code {
+        overflow-wrap: anywhere;
+      }
+
+      .cds--snippet {
+        max-width: 100%;
+      }
+    }
+
+    // ---- users --------------------------------------------------------------------
+    .vl-limit-input {
+      max-width: 6rem;
+    }
+
+    .vl-roles {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      margin: 0;
+      padding: 1rem;
+      font-size: 0.875rem;
+
+      > div {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem 1rem;
+      }
+
+      dt {
+        flex: 0 0 13rem;
+        font-weight: 600;
+      }
+
+      dd {
+        flex: 1 1 18rem;
+        margin: 0;
+        color: var(--cds-text-secondary);
+      }
+    }
+  }
+}

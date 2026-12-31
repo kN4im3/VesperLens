@@ -1,5 +1,6 @@
-import { Fragment, useEffect, useRef } from 'react'
-import { Link, Navigate, useParams } from 'react-router-dom'
+import { Fragment } from 'react'
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
+import { Select, SelectItem, SelectItemGroup } from '@carbon/react'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/store/authStore'
 import { AuditLogSettings } from '@/components/settings/AuditLogSettings'
@@ -30,19 +31,15 @@ const GROUPS = [
 
 export function SettingsPage() {
   const { section = 'tokens' } = useParams()
+  const navigate = useNavigate()
   const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
   const groups = GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => isAdmin || !i.admin) }))
   const current = groups.flatMap((g) => g.items).find((i) => i.id === section)
-  // On a narrow screen the menu is a sideways row; keep the open section inside it.
-  const navRef = useRef<HTMLElement>(null)
-  useEffect(() => {
-    navRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  }, [section])
   if (!current) return <Navigate to="/settings/tokens" replace />
 
   return (
-    <div className="vl-split">
-      <nav ref={navRef} className="vl-split-side vl-settings-nav" aria-label="设置分区">
+    <div className="vl-split vl-console vl-settings">
+      <nav className="vl-split-side vl-settings-nav" aria-label="设置分区">
         {groups.map((g) => (
           <Fragment key={g.title}>
             <span className="vl-nav-group">{g.title}</span>
@@ -59,6 +56,24 @@ export function SettingsPage() {
           </Fragment>
         ))}
       </nav>
+      {/* where there is no room for the column, one field holds every section in view */}
+      <div className="vl-settings-picker">
+        <Select
+          id="settings-section"
+          labelText="设置分区"
+          hideLabel
+          value={section}
+          onChange={(e: React.ChangeEvent<HTMLSelectElement>) => navigate(`/settings/${e.target.value}`)}
+        >
+          {groups.map((g) => (
+            <SelectItemGroup key={g.title} label={g.title}>
+              {g.items.map((item) => (
+                <SelectItem key={item.id} value={item.id} text={item.label} />
+              ))}
+            </SelectItemGroup>
+          ))}
+        </Select>
+      </div>
       <div className="vl-split-main">
         <current.Section />
       </div>

@@ -11,10 +11,9 @@ import {
   TextInput,
   Toggle,
 } from '@carbon/react'
-import { Add, Connect, Edit, Star, TrashCan } from '@carbon/icons-react'
+import { Add, CheckmarkFilled, Connect, MachineLearningModel, SubtractAlt } from '@carbon/icons-react'
 import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
-import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/store/authStore'
 import type {
   LLMProvider,
@@ -24,6 +23,12 @@ import type {
 } from '@/types'
 import { FormModal } from '@/components/common/FormModal'
 import { PageHeader } from '@/components/common/PageHeader'
+import { ConfirmDelete } from '@/components/common/ConfirmDelete'
+import { DataList, type Column } from '@/components/common/DataList'
+import { EmptyState } from '@/components/common/EmptyState'
+import { QueryBody, focusList } from '@/components/common/LoadStates'
+import { RowMenu } from '@/components/common/RowMenu'
+import { Status } from '@/components/common/Status'
 
 interface FormState {
   name: string
@@ -80,10 +85,12 @@ export function LLMProvidersPage() {
     queryFn: api.listLLMVendors,
   })
 
-  const { data: providers = [], isLoading } = useQuery({
+  const providersQuery = useQuery({
     queryKey: ['llm-providers'],
     queryFn: api.listLLMProviders,
   })
+  const providers = providersQuery.data ?? []
+  const [deleting, setDeleting] = useState<LLMProvider | null>(null)
 
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<LLMProvider | null>(null)
@@ -180,9 +187,11 @@ export function LLMProvidersPage() {
 
   const deleteMutation = useMutation({
     mutationFn: (id: number) => api.deleteLLMProvider(id),
-    onSuccess: () => {
+    onSuccess: async () => {
       toast.success('已删除模型配置')
-      invalidate()
+      await qc.invalidateQueries({ queryKey: ['llm-providers'] })
+      setDeleting(null)
+      focusList('llm-list')
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : '删除失败')
@@ -223,7 +232,7 @@ export function LLMProvidersPage() {
       setForm((prev) => ({
         ...prev,
         vendor: nextVendor,
-        name: prev.name || preset.display_name,
+        name: !prev.name || prev.name === vendorMap.get(prev.vendor)?.display_name ? preset.display_name : prev.name,
         protocol: preset.protocol === 'anthropic' ? 'anthropic' : 'openai',
         base_url: preset.default_base_url,
         model: preset.suggested_models[0] || prev.model,
@@ -233,22 +242,99 @@ export function LLMProvidersPage() {
     setForm((prev) => ({ ...prev, vendor: nextVendor }))
   }
 
+  const columns: Column<LLMProvider>[] = [
+    {
+      key: 'name',
+      header: '名称',
+      place: 'title',
+      cell: (p) => (
+        <>
+          <div className="vl-inline">
+            <span className="vl-cell-name">{p.name}</span>
+            {p.is_default && (
+              <Tag type="blue" size="sm">
+                默认
+              </Tag>
+            )}
+          </div>
+          <div className="vl-support">
+            {vendorMap.get(p.vendor)?.display_name || p.vendor} · {p.protocol === 'anthropic' ? 'Anthropic 原生' : 'OpenAI 兼容'}
+          </div>
+          {p.description && <div className="vl-support">{p.description}</div>}
+        </>
+      ),
+    },
+    {
+      key: 'model',
+      header: '模型',
+      width: '13rem',
+      place: 'labelled',
+      cell: (p) => (
+        <>
+          <div className="font-mono">{p.model}</div>
+          <div className="vl-support">
+            温度 {p.temperature} · {p.max_tokens} tokens · {p.timeout_sec}s
+          </div>
+        </>
+      ),
+    },
+    {
+      key: 'endpoint',
+      header: '接口地址与 Key',
+      width: '15rem',
+      place: 'labelled',
+      cell: (p) => (
+        <>
+          <div className="vl-clamp font-mono" title={p.base_url}>
+            {p.base_url}
+          </div>
+          <div className="vl-support font-mono">{p.has_key ? p.api_key_masked || '已配置' : '免 Key'}</div>
+        </>
+      ),
+    },
+    {
+      key: 'status',
+      header: '状态',
+      width: '11rem',
+      place: 'labelled',
+      cell: (p) => {
+        const result = testResults[p.id]
+        return (
+          <div className="min-w-0">
+            <Status tone={p.enabled ? 'success' : 'muted'} icon={p.enabled ? CheckmarkFilled : SubtractAlt}>
+              {p.enabled ? '已启用' : '已停用'}
+            </Status>
+            <div role="status">
+              {testingId === p.id ? (
+                <div className="vl-support">测试中…</div>
+              ) : (
+                result && (
+                  <div
+                    className={result.connected ? 'vl-support vl-clamp' : 'vl-support vl-clamp text-error'}
+                    title={result.reply ? `${result.message}；模型返回: ${result.reply}` : result.message}
+                  >
+                    {result.connected ? `测试通过 · ${result.latency_ms} ms` : result.message}
+                  </div>
+                )
+              )}
+            </div>
+          </div>
+        )
+      },
+    },
+  ]
+
+  // opens on the first vendor template; the dialog's first field switches to another
+  const addButton = (
+    <Button size="md" renderIcon={Add} onClick={() => openCreateFromPreset(vendors[0])}>
+      添加模型
+    </Button>
+  )
+
   return (
     <div className="vl-page">
-      <PageHeader
-        title="大模型配置"
-        description={
-          <>
-            统一管理 AI 助手可用的大模型接口，API Key 经 AES-256-GCM 加密存储，兼容 OpenAI 协议与 Anthropic 原生协议。
-            对接本地 Ollama 或内网 vLLM 时，请在服务端环境变量中设置 <code className="font-mono">VESPERLENS_ALLOW_PRIVATE_LLM=true</code>。
-          </>
-        }
-      >
-        {isAdmin && (
-          <Button size="md" renderIcon={Add} onClick={() => openCreateFromPreset()}>
-            添加模型
-          </Button>
-        )}
+      <PageHeader title="大模型配置" description="AI 助手可用的大模型接口，兼容 OpenAI 协议与 Anthropic 原生协议，API Key 加密存储。">
+        {isAdmin && addButton}
       </PageHeader>
 
       {!isAdmin && (
@@ -257,155 +343,87 @@ export function LLMProvidersPage() {
           lowContrast
           hideCloseButton
           title="只读"
-          subtitle="仅管理员可增删改大模型配置，当前展示已配置模型状态。"
+          subtitle="仅管理员可增删改大模型配置。"
           className="!max-w-full"
         />
       )}
 
-      {isAdmin && vendors.length > 0 && (
-        <section className="vl-panel">
-          <div className="vl-panel-header">
-            <div>
-              <h2 className="vl-heading">快速添加主流厂商</h2>
-              <p className="m-0 mt-1 text-xs text-secondary">点击下方厂商模板可自动填充协议、默认 Base URL 与推荐模型名</p>
-            </div>
-          </div>
-          <div className="vl-panel-body flex flex-wrap gap-2">
-            {vendors.map((v) => (
-              <Button
-                key={v.vendor}
-                kind="tertiary"
-                size="sm"
-                renderIcon={Add}
-                title={v.description}
-                onClick={() => openCreateFromPreset(v)}
-              >
-                {v.display_name}
-                {v.is_local ? '（本地）' : ''}
-              </Button>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {isLoading ? (
-        <div className="vl-panel vl-empty">正在加载大模型配置...</div>
-      ) : providers.length === 0 ? (
-        <div className="vl-panel vl-empty">
-          <p className="m-0">尚未配置任何大模型</p>
-          <p className="m-0 text-xs">
-            {isAdmin
-              ? '请点击上方「快速添加主流厂商」或「添加模型」开始配置，启用后即可使用 AI 助手。'
-              : '请联系管理员前往「大模型配置」添加并启用模型。'}
-          </p>
-        </div>
-      ) : (
-        <div className="vl-card-grid">
-          {providers.map((p) => {
-            const preset = vendorMap.get(p.vendor)
-            const testRes = testResults[p.id]
-            return (
-              <section key={p.id} className="vl-panel">
-                <div className="vl-panel-header">
-                  <div className="flex min-w-0 flex-col gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="vl-heading">{p.name}</h2>
-                      {p.is_default && <Tag type="blue" size="sm">默认</Tag>}
-                      <Tag type={p.enabled ? 'green' : 'gray'} size="sm">{p.enabled ? '已启用' : '已停用'}</Tag>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-secondary">
-                      <span>{preset?.display_name || p.vendor}</span>
-                      <Tag type="outline" size="sm">{p.protocol === 'anthropic' ? 'Anthropic 原生' : 'OpenAI 兼容'}</Tag>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="vl-panel-body flex flex-col gap-3 text-xs">
-                  <dl className="m-0 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="min-w-0">
-                      <dt className="vl-stat-label">模型名 (Model)</dt>
-                      <dd className="m-0 truncate font-mono text-sm">{p.model}</dd>
-                    </div>
-                    <div className="min-w-0">
-                      <dt className="vl-stat-label">API Key</dt>
-                      <dd className="m-0 truncate font-mono text-sm">
-                        {p.has_key ? p.api_key_masked || '已配置' : '未配置（免 Key 本地/网关）'}
-                      </dd>
-                    </div>
-                    <div className="min-w-0 sm:col-span-2">
-                      <dt className="vl-stat-label">Base URL</dt>
-                      <dd className="m-0 truncate font-mono text-sm">{p.base_url}</dd>
-                    </div>
-                  </dl>
-                  <div className="flex flex-wrap items-center gap-4 text-helper">
-                    <span>Temperature: {p.temperature}</span>
-                    <span>Max Tokens: {p.max_tokens}</span>
-                    <span>超时: {p.timeout_sec}s</span>
-                  </div>
-
-                  {p.description && <p className="m-0 text-secondary">{p.description}</p>}
-
-                  {testRes && (
-                    <InlineNotification
-                      kind={testRes.connected ? 'success' : 'error'}
-                      lowContrast
-                      hideCloseButton
-                      title={`${testRes.message}（${testRes.latency_ms} ms）`}
-                      subtitle={testRes.reply ? `模型返回: ${testRes.reply}` : ''}
-                      className="!max-w-full"
-                    />
-                  )}
-
-                  {isAdmin && (
-                    <div className="mt-auto flex flex-wrap items-center gap-1">
+      <section id="llm-list" tabIndex={-1} className="vl-panel">
+        <QueryBody
+          query={providersQuery}
+          failed="大模型配置读取失败"
+          empty={
+            <EmptyState icon={MachineLearningModel} title="尚未配置任何大模型">
+              {isAdmin ? '点「添加模型」并选择厂商模板，启用后即可使用 AI 助手。' : '请联系管理员添加并启用模型。'}
+            </EmptyState>
+          }
+        >
+          {(rows) => (
+            <DataList
+              label="大模型配置"
+              rows={rows}
+              rowKey={(p) => p.id}
+              columns={columns}
+              buttons={
+                isAdmin
+                  ? (p) => (
                       <Button
-                        kind="tertiary"
+                        kind="ghost"
                         size="sm"
                         renderIcon={Connect}
                         disabled={testingId === p.id}
                         onClick={() => handleTest(p.id)}
                       >
-                        {testingId === p.id ? '测试中...' : '测试连通性'}
+                        测试
                       </Button>
-                      {p.enabled && !p.is_default && (
-                        <Button
-                          kind="ghost"
-                          size="sm"
-                          renderIcon={Star}
-                          disabled={setDefaultMutation.isPending}
-                          onClick={() => setDefaultMutation.mutate(p.id)}
-                        >
-                          设为默认
-                        </Button>
-                      )}
-                      <Button kind="ghost" size="sm" renderIcon={Edit} onClick={() => openEdit(p)}>
-                        编辑
-                      </Button>
-                      <Button
-                        kind="danger--ghost"
-                        size="sm"
-                        renderIcon={TrashCan}
-                        className="ml-auto"
-                        disabled={deleteMutation.isPending}
-                        onClick={() => {
-                          if (window.confirm(`确认删除模型配置「${p.name}」吗？`)) {
-                            deleteMutation.mutate(p.id)
-                          }
-                        }}
-                      >
-                        删除
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              </section>
-            )
-          })}
-        </div>
+                    )
+                  : undefined
+              }
+              menu={
+                isAdmin
+                  ? (p) => (
+                      <RowMenu
+                        actions={[
+                          { text: '编辑', onClick: () => openEdit(p) },
+                          ...(p.enabled && !p.is_default
+                            ? [{ text: '设为默认', onClick: () => setDefaultMutation.mutate(p.id) }]
+                            : []),
+                          { text: '删除', danger: true, onClick: () => setDeleting(p) },
+                        ]}
+                      />
+                    )
+                  : undefined
+              }
+              actionsWidth="11rem"
+              wideAt={62}
+            />
+          )}
+        </QueryBody>
+      </section>
+
+      {isAdmin && (
+        <p className="vl-support">
+          对接本地 Ollama 或内网 vLLM 时，请在服务端环境变量中设置{' '}
+          <code className="font-mono">VESPERLENS_ALLOW_PRIVATE_LLM=true</code>。
+        </p>
       )}
+
+      <ConfirmDelete
+        className="vl-console-surface"
+        open={Boolean(deleting)}
+        title="删除模型配置"
+        question={<>删除模型配置「{deleting?.name}」吗？</>}
+        consequence={
+          deleting?.is_default ? '它是当前默认模型。删除后 AI 助手改用另一个已启用的模型；没有的话将无法使用。' : '删除后无法恢复，Key 需要重新填写。'
+        }
+        pending={deleteMutation.isPending}
+        onClose={() => setDeleting(null)}
+        onConfirm={() => deleting && deleteMutation.mutate(deleting.id)}
+      />
 
       <FormModal
         open={dialogOpen}
+        className="vl-console-surface"
         onClose={() => setDialogOpen(false)}
         title={editing ? '编辑大模型配置' : '添加大模型配置'}
         description={currentPreset?.description || '支持 OpenAI 兼容协议与 Anthropic 原生 /v1/messages 协议'}
