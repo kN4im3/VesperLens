@@ -63,7 +63,7 @@ VESPERLENS_URL = <未配置>
 
 ### 最容易踩的坑：原始 `query` 会原样发给每个引擎
 
-三家引擎语法不同（Quake 用 `port:443 AND title:"x"`，FOFA/ZoomEye 用 `&&`，字段名也不同）。没指定 `engines` 时，`query` 这一串会**原样**发给所有启用的引擎，语法不兼容的引擎会报错或查出无关结果。所以：用 `filters`（自动翻译），或者 `engines` 指定一家并用它的语法。
+三家引擎语法不同（Quake 用 `port:443 AND title:"x"`，排除用 `AND NOT title:"y"`；FOFA/ZoomEye 用 `&&`，字段名也不同）。没指定 `engines` 时，`query` 这一串会**原样**发给所有启用的引擎，语法不兼容的引擎会报错或查出无关结果。所以：用 `filters`（自动翻译），或者 `engines` 指定一家并用它的语法。
 
 ## 缓存为空 ≠ 没有资产
 
