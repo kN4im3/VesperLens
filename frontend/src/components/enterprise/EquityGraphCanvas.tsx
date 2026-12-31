@@ -728,7 +728,7 @@ export function EquityGraphCanvas({
             <div className="vl-actions">
               {onImport && (
                 <Button kind="ghost" size="sm" renderIcon={Upload} onClick={onImport}>
-                  导入 ENScan / Excel
+                  导入数据
                 </Button>
               )}
               {onAddRelation && (
