@@ -125,15 +125,17 @@
     gap: 0.75rem;
   }
 
-  .vl-target-id {
-    min-width: 0;
-    // beside the actions while there is room for both, above them otherwise
-    flex: 1 1 18rem;
+  // The enterprise's actions sit under its name: beside it they made a second row of buttons just
+  // below the page's own, the two staggered.
+  .vl-target .vl-page-header {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 0.75rem;
   }
 
-  // the 40px buttons centre on the 28px line of the enterprise's name
-  .vl-target .vl-page-header .vl-actions {
-    margin-block-start: -0.375rem;
+  .vl-target-id {
+    min-width: 0;
   }
 
   .vl-strip-wrap {
