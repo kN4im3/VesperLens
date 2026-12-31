@@ -1,0 +1,377 @@
+// The targets page. Scoped to .vl-targets and, for its drawers and dialogs, to .vl-targets-surface.
+// Palette, type, states and touch sizes are in _refined.scss.
+@use '@carbon/react/scss/breakpoint' as *;
+@use 'strip' as *;
+
+@layer components {
+  .vl-targets .vl-page-header .vl-actions {
+    gap: 0.25rem;
+  }
+
+  // enlarged text: labels break onto a second line rather than widen the page
+  .vl-targets .vl-actions {
+    min-width: 0;
+    max-width: 100%;
+
+    > * {
+      max-width: 100%;
+    }
+
+    .cds--btn:not(.cds--btn--icon-only) {
+      height: auto;
+      white-space: normal;
+    }
+
+    // Carbon holds a menu button at 12rem, which is wider than a phone once text is doubled
+    .cds--menu-button__trigger {
+      min-inline-size: min(12rem, 100vw - 4rem);
+    }
+  }
+
+  // ---- the list of enterprises ----------------------------------------------
+  .vl-ent-side .vl-navitem {
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .vl-ent-side .vl-pick-list {
+    border-block-start: 1px solid var(--cds-border-subtle-01);
+    margin-block-start: -1px;
+  }
+
+  .vl-ent-name {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .vl-ent-toggle {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    width: 100%;
+    min-height: 2.75rem;
+    padding: 0.5rem 1rem;
+    border: 0;
+    background: none;
+    color: var(--cds-text-primary);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+
+    &:focus-visible {
+      outline: 2px solid var(--cds-focus);
+      outline-offset: -2px;
+    }
+  }
+
+  // stacked below Carbon's large breakpoint: fold the list away until it is asked for
+  @media (max-width: 65.98rem) {
+    .vl-targets .vl-split {
+      gap: 1rem;
+    }
+
+    .vl-ent-toggle {
+      display: flex;
+    }
+
+    .vl-ent-list {
+      display: none;
+      border-block-start: 1px solid var(--cds-border-subtle-01);
+    }
+
+    .vl-ent-side--open .vl-ent-list {
+      display: block;
+    }
+  }
+
+  // ---- the chosen enterprise ------------------------------------------------
+  .vl-target {
+    gap: 1rem;
+  }
+
+  .vl-target-id {
+    min-width: 0;
+    // beside the actions while there is room for both, above them otherwise
+    flex: 1 1 18rem;
+  }
+
+  .vl-target .vl-page-header .vl-actions .vl-danger-apart {
+    margin-inline-start: 0.75rem;
+  }
+
+  .vl-strip-wrap {
+    container: strip / inline-size;
+  }
+
+  .vl-strip {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    margin: 0;
+    background: var(--cds-layer-01);
+
+    > div {
+      @include strip-cell(var(--cds-border-subtle-01));
+    }
+  }
+
+  .vl-strip-value {
+    --size: 1.75rem;
+
+    @include strip-value;
+  }
+
+  @container strip (max-width: 30rem) {
+    .vl-strip > div {
+      padding: 0.75rem;
+
+      dt {
+        font-size: 0.8125rem;
+      }
+    }
+
+    .vl-strip[data-count='4'] {
+      grid-auto-flow: row;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+
+      > div:nth-child(3) {
+        border-inline-start: 0;
+      }
+
+      > div:nth-child(n + 3) {
+        border-block-start: 1px solid var(--cds-border-subtle-01);
+      }
+    }
+
+    .vl-strip-value {
+      --size: 1.5rem;
+    }
+  }
+
+  // ---- the equity graph -----------------------------------------------------
+  .vl-graph-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    padding: 0.5rem 1rem;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .vl-graph-filters,
+  .vl-graph-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    min-width: 0;
+
+    .cds--form-item {
+      flex: 0 1 auto;
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .cds--select--inline {
+      flex-wrap: wrap;
+    }
+  }
+
+  .vl-graph-actions {
+    gap: 0.5rem;
+
+    > * {
+      max-width: 100%;
+    }
+
+    .cds--btn {
+      height: auto;
+      white-space: normal;
+    }
+  }
+
+  .vl-graph-switch {
+    width: 12rem;
+  }
+
+  .vl-graph-legendbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 1rem;
+    min-height: 2.75rem;
+    padding: 0.25rem 1rem;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .vl-graph-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 1rem;
+
+    > span {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.375rem;
+    }
+  }
+
+  .vl-graph-zoom {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-inline-start: auto;
+  }
+
+  // there is only room for the hint beside the legend on wide screens
+  .vl-graph-hint {
+    display: none;
+
+    @media (min-width: 90rem) {
+      display: inline;
+    }
+  }
+
+  // never smaller than it was on a laptop screen, taller where there is room
+  .vl-targets .vl-graph-viewport {
+    height: clamp(30rem, calc(100dvh - 22.5rem), 46rem);
+
+    // a phone shows the whole graph in a narrow strip; a taller box would only add blank space
+    @media (max-width: 41.98rem) {
+      height: clamp(18rem, 48dvh, 25rem);
+    }
+  }
+
+  // on a phone the second and third filter share a line, and the zoom controls the end of the legend
+  @media (max-width: 41.98rem) {
+    .vl-graph-legendbar .vl-graph-legend {
+      display: contents;
+    }
+
+    .vl-graph-legend > span {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.375rem;
+    }
+
+    .vl-graph-filters {
+      column-gap: 0.75rem;
+
+      .cds--select--inline {
+        column-gap: 0.25rem;
+      }
+
+      .cds--select-input {
+        padding-inline: 0.5rem 2rem;
+      }
+
+      .cds--select__arrow {
+        inset-inline-end: 0.5rem;
+      }
+    }
+  }
+
+  .vl-graph-node:focus {
+    outline: none;
+  }
+
+  .vl-graph-node:focus-visible .vl-graph-box {
+    stroke: var(--cds-focus);
+    stroke-width: 3;
+  }
+
+  .vl-graph-note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    padding: 0.75rem 1rem;
+    border-block-start: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .vl-node-group {
+    margin: 0;
+    padding: 0.75rem 1rem 0.25rem;
+    font-weight: 600;
+  }
+
+  .vl-node-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.25rem 1rem;
+    padding: 0.75rem 1rem;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .vl-node-main {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    flex: 1 1 16rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .vl-node-actions {
+    display: flex;
+    flex-wrap: wrap;
+    margin-inline-end: -0.75rem;
+  }
+
+  // ---- tables ---------------------------------------------------------------
+  // the state inside a table cell already has its own padding
+  .vl-targets .vl-empty > .vl-state {
+    padding-block: 0;
+  }
+
+  // the four tabs of the asset detail are a pixel too wide for the narrowest phones
+  @media (max-width: 23.4rem) {
+    .vl-targets-surface .cds--tabs__nav-link {
+      padding-inline: 0.5rem;
+    }
+  }
+
+  @media (max-width: 30rem) {
+    // labels that do not fit on one line, such as the two directions of a relation, wrap
+    :is(.vl-targets, .vl-targets-surface) .cds--content-switcher {
+      height: auto;
+    }
+
+    :is(.vl-targets, .vl-targets-surface) .cds--content-switcher-btn {
+      min-height: 2rem;
+
+      @media (pointer: coarse) {
+        min-height: 2.75rem;
+      }
+
+      .cds--content-switcher__label {
+        overflow: visible;
+        white-space: normal;
+      }
+    }
+  }
+
+  @media (pointer: coarse) {
+    .vl-targets .vl-node-actions .cds--btn,
+    .vl-targets .vl-graph-zoom .cds--btn {
+      min-inline-size: 2.75rem;
+    }
+
+    :is(.vl-targets, .vl-targets-surface) .cds--toggle__appearance {
+      min-block-size: 2.75rem;
+      align-items: center;
+    }
+
+    .vl-targets .cds--search-close {
+      min-inline-size: 2.75rem;
+      min-block-size: 2.75rem;
+    }
+  }
+}

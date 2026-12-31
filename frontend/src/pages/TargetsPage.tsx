@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -13,11 +13,13 @@ import {
   Switch,
   TextInput,
 } from '@carbon/react'
-import { Add, Catalog, Download, Upload } from '@carbon/icons-react'
+import { Add, Catalog, ChevronDown, ChevronUp, Download, Enterprise as EnterpriseIcon, Search as SearchIcon, Upload } from '@carbon/icons-react'
 import { Link } from 'react-router-dom'
 import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { EmptyState } from '@/components/common/EmptyState'
+import { LoadFailed, Loading } from '@/components/common/LoadStates'
 import { PaginationBar } from '@/components/common/PaginationBar'
 import { EnterpriseDetailSheet } from '@/components/enterprise/EnterpriseDetailSheet'
 import { TargetDetail, type TargetView } from '@/components/targets/TargetDetail'
@@ -69,7 +71,16 @@ export function TargetsPage() {
   const [relRatio, setRelRatio] = useState<string>('100')
   const [relAmount, setRelAmount] = useState('')
 
-  const { data: enterprisesPage, isLoading } = useQuery({
+  // On narrow screens the list folds away, so the chosen enterprise is not a screen further down.
+  const [listOpen, setListOpen] = useState(false)
+  const listToggle = useRef<HTMLButtonElement>(null)
+
+  const {
+    data: enterprisesPage,
+    isLoading,
+    error: listError,
+    refetch: retryList,
+  } = useQuery({
     queryKey: ['enterprises-paged', searchQ, page, pageSize],
     queryFn: () => api.listEnterprisesPaged({ q: searchQ, page, page_size: pageSize }),
   })
@@ -83,7 +94,11 @@ export function TargetsPage() {
     }
   }, [enterprisesPage, page, totalPages])
 
-  const { data: allEnterprises } = useQuery({
+  const {
+    data: allEnterprises,
+    error: allError,
+    refetch: retryAll,
+  } = useQuery({
     queryKey: ['enterprises', ''],
     queryFn: () => api.listEnterprises(''),
   })
@@ -236,8 +251,14 @@ export function TargetsPage() {
   }
   const rootChoices = allEnterprises ?? enterprises
 
+  const closeList = () => {
+    setListOpen(false)
+    // only there on narrow screens; elsewhere the focus stays on the row
+    listToggle.current?.focus()
+  }
+
   return (
-    <div className="vl-page">
+    <div className="vl-page vl-targets">
       <div className="vl-page-header">
         <h1 className="vl-title">目标企业</h1>
         <div className="vl-actions">
@@ -261,48 +282,83 @@ export function TargetsPage() {
       </div>
 
       <div className="vl-split">
-        <aside className="vl-split-side" aria-label="企业列表">
-          <Search
-            id="ent-search"
-            size="lg"
-            labelText="搜索企业"
-            closeButtonLabelText="清空搜索"
-            value={searchQ}
-            onChange={(e) => {
-              setSearchQ(e.target.value)
-              setPage(1)
-            }}
-            placeholder="搜索企业"
-          />
-          <ul className="vl-pick-list">
-            {enterprises.map((e) => (
-              <li key={e.id}>
-                <button
-                  type="button"
-                  className={cn('vl-navitem', selected?.id === e.id && 'vl-navitem--active')}
-                  aria-current={selected?.id === e.id ? 'true' : undefined}
-                  onClick={() => select(e.id)}
-                >
-                  <span className="min-w-0">
-                    <span className="block truncate">{e.name}</span>
-                    <span className="block truncate text-xs text-helper">
-                      子公司 {e.subsidiary_count} · 备案 {e.icp_count} · 资产 {e.asset_count}
-                    </span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {enterprises.length === 0 && <div className="vl-empty">{isLoading ? '加载中...' : '暂无企业档案'}</div>}
-          {totalEnterprises > pageSize && (
-            <PaginationBar
-              page={page}
-              pageSize={enterprisesPage?.page_size || pageSize}
-              total={totalEnterprises}
-              onPageChange={setPage}
-              disabled={isLoading}
+        <aside
+          className={cn('vl-split-side vl-ent-side', listOpen && 'vl-ent-side--open')}
+          aria-label="企业列表"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && listOpen) closeList()
+          }}
+        >
+          <button
+            ref={listToggle}
+            type="button"
+            className="vl-ent-toggle"
+            aria-expanded={listOpen}
+            aria-controls="ent-list"
+            onClick={() => setListOpen((open) => !open)}
+          >
+            <span>切换企业{enterprisesPage ? ` · 共 ${totalEnterprises.toLocaleString()} 家` : ''}</span>
+            {listOpen ? <ChevronUp size={16} aria-hidden /> : <ChevronDown size={16} aria-hidden />}
+          </button>
+
+          <div id="ent-list" className="vl-ent-list">
+            <Search
+              id="ent-search"
+              size="md"
+              labelText="搜索企业"
+              closeButtonLabelText="清空搜索"
+              value={searchQ}
+              onChange={(e) => {
+                setSearchQ(e.target.value)
+                setPage(1)
+              }}
+              placeholder="搜索企业"
             />
-          )}
+            <ul className="vl-pick-list">
+              {enterprises.map((e) => (
+                <li key={e.id}>
+                  <button
+                    type="button"
+                    className={cn('vl-navitem', selected?.id === e.id && 'vl-navitem--active')}
+                    aria-current={selected?.id === e.id ? 'true' : undefined}
+                    title={e.name}
+                    onClick={() => {
+                      select(e.id)
+                      closeList()
+                    }}
+                  >
+                    <span className="min-w-0">
+                      <span className="vl-ent-name">{e.name}</span>
+                      <span className="vl-support block">
+                        子公司 {e.subsidiary_count} · 备案 {e.icp_count} · 资产 {e.asset_count}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {enterprises.length === 0 &&
+              (listError ? (
+                <LoadFailed title="企业列表加载失败" error={listError} retry={retryList} />
+              ) : isLoading ? (
+                <Loading />
+              ) : searchQ ? (
+                <EmptyState icon={SearchIcon} title="没有匹配的企业">
+                  换个名称再试
+                </EmptyState>
+              ) : (
+                <EmptyState icon={EnterpriseIcon} title="暂无企业档案" />
+              ))}
+            {totalEnterprises > pageSize && (
+              <PaginationBar
+                page={page}
+                pageSize={enterprisesPage?.page_size || pageSize}
+                total={totalEnterprises}
+                onPageChange={setPage}
+                disabled={isLoading}
+              />
+            )}
+          </div>
         </aside>
 
         <div className="vl-split-main">
@@ -324,15 +380,20 @@ export function TargetsPage() {
               onAddRelation={openAddRelationModal}
               onDeleteRelation={(relationId) => deleteRelMutation.mutate(relationId)}
             />
+          ) : allEnterprises ? (
+            <EmptyState icon={EnterpriseIcon} title="暂无企业档案" panel>
+              {canWrite ? '点击「新建企业」或「导入 ENScan / Excel」开始' : '当前账号为只读，暂时没有可查看的企业'}
+            </EmptyState>
+          ) : allError ? (
+            <LoadFailed title="企业档案加载失败" error={allError} retry={retryAll} panel />
           ) : (
-            <div className="vl-panel vl-empty">
-              {allEnterprises ? '暂无企业档案，请点击「新建企业」或「导入 ENScan / Excel」开始' : '加载中...'}
-            </div>
+            <Loading panel />
           )}
         </div>
       </div>
 
       <FormModal
+        className="vl-targets-surface"
         open={entDialogOpen}
         onClose={() => setEntDialogOpen(false)}
         title={editingEnt ? '编辑企业档案' : '新建企业档案'}
@@ -398,6 +459,7 @@ export function TargetsPage() {
       </FormModal>
 
       <FormModal
+        className="vl-targets-surface"
         open={relOpen}
         onClose={() => setRelOpen(false)}
         title="添加企业股权 / 关联关系"
@@ -481,6 +543,7 @@ export function TargetsPage() {
       </FormModal>
 
       <FormModal
+        className="vl-targets-surface"
         open={importOpen}
         onClose={() => setImportOpen(false)}
         title="导入 ENScan / Excel / CSV"

@@ -11,11 +11,12 @@ import {
   Tabs,
   Tag,
 } from '@carbon/react'
-import { ArrowDownRight, ArrowUpRight, ChartNetwork, Link as LinkIcon, Radar, Unlink } from '@carbon/icons-react'
+import { ArrowDownRight, ArrowUpRight, Catalog, ChartNetwork, Link as LinkIcon, Radar, Unlink } from '@carbon/icons-react'
 import { api } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
 import type { EnterpriseRelationBrief } from '@/types'
 import { SidePanel } from '@/components/common/SidePanel'
+import { EmptyState } from '@/components/common/EmptyState'
 
 const REL_LABELS: Record<string, string> = {
   investment: '对外投资',
@@ -67,7 +68,7 @@ export function EnterpriseDetailSheet({
   const icps = detail?.icp_records ?? []
 
   const relationList = (items: EnterpriseRelationBrief[], direction: 'parent' | 'child', empty: string) => {
-    if (items.length === 0) return <div className="vl-empty">{empty}</div>
+    if (items.length === 0) return <p className="vl-support vl-row">{empty}</p>
     return (
       <ul className="m-0 list-none p-0">
         {items.map((r) => {
@@ -79,7 +80,7 @@ export function EnterpriseDetailSheet({
                 <button type="button" className="vl-text-button" onClick={() => onSelectEnterprise(otherId)}>
                   {otherName || `企业 #${otherId}`}
                 </button>
-                <div className="flex flex-wrap items-center gap-1 text-xs text-secondary">
+                <div className="vl-support flex flex-wrap items-center gap-1">
                   <Tag type="gray" size="sm">
                     {REL_LABELS[r.relation_type] || r.relation_type}
                     {r.holding_ratio > 0 ? ` ${r.holding_ratio}%` : ''}
@@ -125,6 +126,7 @@ export function EnterpriseDetailSheet({
       title={ent?.name ?? (isLoading ? '加载中...' : '企业详情')}
       label="企业详情"
       wide
+      className="vl-targets-surface"
     >
       {isLoading ? (
         <InlineLoading description="正在加载企业详情..." />
@@ -138,7 +140,7 @@ export function EnterpriseDetailSheet({
         />
       ) : (
         <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-secondary">
+          <div className="vl-support flex flex-wrap items-center gap-2">
             {ent.status && <Tag type="outline" size="sm">{ent.status}</Tag>}
             {ent.credit_code && <span className="font-mono">{ent.credit_code}</span>}
             <span>
@@ -207,17 +209,19 @@ export function EnterpriseDetailSheet({
 
               <TabPanel className="!px-0">
                 {icps.length === 0 ? (
-                  <div className="vl-empty">暂无关联的 ICP 备案记录，可在「备案域名」标签反查或导入</div>
+                  <EmptyState icon={Catalog} title="暂无关联的 ICP 备案记录">
+                    可在「备案域名」标签反查或导入
+                  </EmptyState>
                 ) : (
                   <ul className="m-0 list-none p-0">
                     {icps.map((r) => (
                       <li key={r.id} className="vl-row flex flex-wrap items-center justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className="font-mono text-sm">{r.domain}</span>
+                            <span className="break-all font-mono text-sm">{r.domain}</span>
                             <Tag type="gray" size="sm">{SOURCE_LABELS[r.source] || r.source}</Tag>
                           </div>
-                          <div className="text-xs text-secondary">
+                          <div className="vl-support">
                             {r.service_license || r.main_license || '-'}
                             {r.site_name ? ` · ${r.site_name}` : ''}
                             {r.audit_time ? ` · ${r.audit_time}` : ''}

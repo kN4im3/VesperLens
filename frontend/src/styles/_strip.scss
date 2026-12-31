@@ -1,0 +1,39 @@
+// A row of headline numbers on one surface, divided by rules.
+
+@mixin strip-cell($line, $icon: currentColor) {
+  container-type: inline-size;
+  min-width: 0;
+  padding: 1rem;
+
+  & + & {
+    border-inline-start: 1px solid $line;
+  }
+
+  dt {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    color: var(--cds-text-secondary);
+    font-size: 0.875rem;
+
+    svg {
+      flex-shrink: 0;
+      fill: $icon;
+    }
+  }
+
+  dd {
+    margin: 0;
+  }
+}
+
+// Set --size for the type size, and --chars to the length of the number so a long one shrinks.
+@mixin strip-value {
+  padding-block: 0.25rem;
+  // 0.62em is about one tabular digit of Plex Sans
+  font-size: min(var(--size), calc(100cqi / (var(--chars, 1) * 0.62)));
+  font-weight: 400;
+  line-height: 1.2;
+  white-space: nowrap;
+}

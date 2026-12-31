@@ -374,17 +374,6 @@
     border-block-end: 1px solid var(--cds-border-subtle-01);
   }
 
-  .vl-graph-overlay {
-    position: absolute;
-    z-index: 1;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-    background: var(--cds-layer-01);
-    border: 1px solid var(--cds-border-subtle-01);
-  }
-
   .vl-graph-viewport {
     background-image: radial-gradient(circle, var(--cds-border-subtle-01) 1px, transparent 1px);
     background-size: 20px 20px;

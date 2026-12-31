@@ -2,13 +2,15 @@ import { useEffect, useId, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Select, SelectItem, TableCell, TableRow, Tag, TextInput, Search, Checkbox } from '@carbon/react'
-import { Add, Download, Radar, Search as SearchIcon, TrashCan } from '@carbon/icons-react'
+import { Add, Catalog, Download, Radar, Search as SearchIcon, TrashCan } from '@carbon/icons-react'
 import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
 import { EngineSelector, useSyncedEngineSelection } from '@/components/common/EngineSelector'
 import { PaginationBar } from '@/components/common/PaginationBar'
 import { useAuthStore } from '@/store/authStore'
+import { EmptyState } from '@/components/common/EmptyState'
+import { LoadFailed, Loading } from '@/components/common/LoadStates'
 import type { ICPLookupResponse } from '@/types'
 import { FormModal } from '@/components/common/FormModal'
 import { ProviderTag } from '@/components/common/ProviderTag'
@@ -60,7 +62,12 @@ export function IcpRecords({ enterprise }: { enterprise?: { id: number; name: st
     audit_time: '',
   })
 
-  const { data: icpPage, isLoading } = useQuery({
+  const {
+    data: icpPage,
+    isLoading,
+    error: recordsError,
+    refetch: retryRecords,
+  } = useQuery({
     queryKey: ['icp-records', enterpriseId, filterQ, sourceFilter, page, pageSize],
     queryFn: () =>
       api.listICPRecords({
@@ -135,6 +142,10 @@ export function IcpRecords({ enterprise }: { enterprise?: { id: number; name: st
     !lookupMutation.isPending &&
     (lookupMode === 'api' || lookupProviders.length > 0)
 
+  // inside an enterprise the page already has its own primary action and type scale
+  const embedded = Boolean(enterprise)
+  const support = embedded ? 'vl-support' : 'text-xs text-secondary'
+
   const exportRecords = (format: 'xlsx' | 'csv') =>
     api.exportICP(format, filterQ, sourceFilter, enterpriseId).catch((e) => toast.error(e instanceof Error ? e.message : '导出失败'))
 
@@ -145,7 +156,7 @@ export function IcpRecords({ enterprise }: { enterprise?: { id: number; name: st
           <div className="vl-panel-header">
             <div>
               <h2 className="vl-heading">ICP 备案联动反查并入库</h2>
-              <p className="m-0 mt-1 text-xs text-secondary">
+              <p className={`m-0 mt-1 ${support}`}>
                 输入企业全称、域名或 ICP 备案号（如 京ICP备2024000001号），自动提取归属域名并关联至对应企业档案。
               </p>
             </div>
@@ -162,7 +173,7 @@ export function IcpRecords({ enterprise }: { enterprise?: { id: number; name: st
               }}
               className="flex flex-wrap items-end gap-2"
             >
-              <div className="min-w-[260px] flex-1">
+              <div className="min-w-[min(260px,100%)] flex-1">
                 <TextInput
                   id={`${uid}icp-keyword`}
                   labelText="查询关键词"
@@ -171,7 +182,7 @@ export function IcpRecords({ enterprise }: { enterprise?: { id: number; name: st
                   placeholder="企业全称 / 主域名 / ICP 备案号"
                 />
               </div>
-              <div className="w-56">
+              <div className="w-56 max-w-full">
                 <Select
                   id={`${uid}icp-mode`}
                   labelText="反查方式"
@@ -235,7 +246,7 @@ export function IcpRecords({ enterprise }: { enterprise?: { id: number; name: st
                 )}
 
                 {lastLookup.total === 0 && (
-                  <div className="text-secondary">
+                  <div className={support}>
                     未从当前引擎提取到备案域名：测绘引擎仅覆盖已被扫描的在线 Web 资产；如需全量工信部 ICP 备案查询，可在「设置 → 偏好与缓存 → 外部 ICP 接口」配置专用备案 API 后选择「外部 ICP 接口」。
                   </div>
                 )}
@@ -256,14 +267,14 @@ export function IcpRecords({ enterprise }: { enterprise?: { id: number; name: st
               <Button kind="ghost" size="sm" onClick={() => exportRecords('csv')}>
                 导出 CSV
               </Button>
-              <Button size="sm" renderIcon={Add} onClick={() => setAddOpen(true)}>
+              <Button kind={embedded ? 'tertiary' : 'primary'} size="sm" renderIcon={Add} onClick={() => setAddOpen(true)}>
                 手工新增备案
               </Button>
             </div>
           )}
         </div>
         <div className="vl-panel-body flex flex-wrap items-end gap-2">
-          <div className="min-w-[260px] flex-1">
+          <div className="min-w-[min(260px,100%)] flex-1">
             <Search
               id={`${uid}icp-filter`}
               size="md"
@@ -296,65 +307,79 @@ export function IcpRecords({ enterprise }: { enterprise?: { id: number; name: st
           </div>
         </div>
 
-        <SimpleTable
-          label="ICP 备案台账"
-          headers={['域名', '主办单位', '备案号', '网站名称', '来源 / 审核日期', '操作']}
-          isEmpty={isLoading || records.length === 0}
-          empty={isLoading ? '加载中...' : '暂无 ICP 备案记录，可使用上方「反查并入库」或在「目标企业」导入表格'}
-        >
-          {records.map((r) => (
-            <TableRow key={r.id}>
-              <TableCell className="font-mono">{r.domain}</TableCell>
-              <TableCell>
-                {r.company_name || <span className="text-helper">-</span>}
-                {r.company_type && <Tag type="outline" size="sm">{r.company_type}</Tag>}
-              </TableCell>
-              <TableCell className="font-mono">
-                <div>{r.service_license || r.main_license || '-'}</div>
-                {r.main_license && r.service_license && r.main_license !== r.service_license && (
-                  <div className="text-xs text-secondary">主体: {r.main_license}</div>
-                )}
-              </TableCell>
-              <TableCell className="max-w-xs truncate" title={r.site_name}>
-                {r.site_name || '-'}
-              </TableCell>
-              <TableCell>
-                <Tag type="gray" size="sm">{SOURCE_LABELS[r.source] || r.source}</Tag>
-                <div className="text-xs text-secondary">{r.audit_time || formatDateTime(r.updated_at).slice(0, 10)}</div>
-              </TableCell>
-              <TableCell>
-                <div className="flex whitespace-nowrap">
-                  <Button
-                    kind="ghost"
-                    size="sm"
-                    renderIcon={Radar}
-                    title="跳转资产测绘查询该域名资产"
-                    onClick={() =>
-                      navigate('/', {
-                        state: {
-                          query: JSON.stringify({ domain: r.domain }),
-                          provider: enabledIds.join(',') || 'quake,zoomeye,fofa',
-                        },
-                      })
-                    }
-                  >
-                    测绘
-                  </Button>
-                  {canWrite && (
-                    <Button
-                      kind="danger--ghost"
-                      size="sm"
-                      hasIconOnly
-                      renderIcon={TrashCan}
-                      iconDescription="删除记录"
-                      onClick={() => deleteMutation.mutate(r.id)}
-                    />
+        {isLoading ? (
+          <Loading />
+        ) : records.length === 0 ? (
+          recordsError ? (
+            <LoadFailed title="备案记录加载失败" error={recordsError} retry={retryRecords} />
+          ) : filterQ || sourceFilter !== 'all' ? (
+            <EmptyState icon={SearchIcon} title="没有匹配的备案记录">
+              换个关键词或来源再试
+            </EmptyState>
+          ) : (
+            <EmptyState icon={Catalog} title="暂无 ICP 备案记录">
+              {canWrite ? '可使用上方「反查并入库」或在「目标企业」导入表格' : undefined}
+            </EmptyState>
+          )
+        ) : (
+          <SimpleTable
+            label="ICP 备案台账"
+            headers={['域名', '主办单位', '备案号', '网站名称', '来源 / 审核日期', '操作']}
+          >
+            {records.map((r) => (
+              <TableRow key={r.id}>
+                <TableCell className="min-w-40 max-w-64 break-all font-mono">{r.domain}</TableCell>
+                <TableCell>
+                  {r.company_name || <span className="text-helper">-</span>}
+                  {r.company_type && <Tag type="outline" size="sm">{r.company_type}</Tag>}
+                </TableCell>
+                <TableCell className="font-mono">
+                  <div>{r.service_license || r.main_license || '-'}</div>
+                  {r.main_license && r.service_license && r.main_license !== r.service_license && (
+                    <div className={`whitespace-nowrap ${support}`}>主体: {r.main_license}</div>
                   )}
-                </div>
-              </TableCell>
-            </TableRow>
-          ))}
-        </SimpleTable>
+                </TableCell>
+                <TableCell className="max-w-48 truncate" title={r.site_name}>
+                  {r.site_name || '-'}
+                </TableCell>
+                <TableCell>
+                  <Tag type="gray" size="sm">{SOURCE_LABELS[r.source] || r.source}</Tag>
+                  <div className={`whitespace-nowrap ${support}`}>{r.audit_time || formatDateTime(r.updated_at).slice(0, 10)}</div>
+                </TableCell>
+                <TableCell>
+                  <div className="flex whitespace-nowrap">
+                    <Button
+                      kind="ghost"
+                      size="sm"
+                      renderIcon={Radar}
+                      title="跳转资产测绘查询该域名资产"
+                      onClick={() =>
+                        navigate('/', {
+                          state: {
+                            query: JSON.stringify({ domain: r.domain }),
+                            provider: enabledIds.join(',') || 'quake,zoomeye,fofa',
+                          },
+                        })
+                      }
+                    >
+                      测绘
+                    </Button>
+                    {canWrite && (
+                      <Button
+                        kind="danger--ghost"
+                        size="sm"
+                        hasIconOnly
+                        renderIcon={TrashCan}
+                        iconDescription="删除记录"
+                        onClick={() => deleteMutation.mutate(r.id)}
+                      />
+                    )}
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </SimpleTable>
+        )}
 
         <PaginationBar
           page={page}

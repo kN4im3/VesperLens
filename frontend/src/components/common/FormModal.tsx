@@ -1,6 +1,7 @@
 import { useId, type FormEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, ComposedModal, ModalBody, ModalFooter, ModalHeader } from '@carbon/react'
+import { useReturnFocus } from '@/hooks/useReturnFocus'
 
 /**
  * Carbon ComposedModal wrapping a real <form>, so native validation (required, minLength, ...) and
@@ -35,6 +36,7 @@ export function FormModal({
   children?: ReactNode
 }) {
   const formId = useId()
+  useReturnFocus(open)
   if (!open) return null
   return createPortal(
     <ComposedModal
