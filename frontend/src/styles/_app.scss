@@ -21,9 +21,42 @@
   }
 
   // ---- shell -------------------------------------------------------------
+  // Everything that has to clear the header reads its height from here.
+  :root {
+    --vl-header-height: 3.5rem;
+  }
+
+  // Phones, either way up. In px: the header holds icons only, so enlarged text need not make it taller.
+  @media (max-width: 41.98rem), (max-height: 30rem) and (pointer: coarse) {
+    :root {
+      --vl-header-height: 52px;
+    }
+  }
+
+  // Carbon builds its header at 48px and places these against that.
+  .cds--header,
+  .cds--header__action,
+  .cds--skip-to-content:focus {
+    block-size: var(--vl-header-height);
+  }
+
+  .cds--header-panel {
+    inset-block-start: var(--vl-header-height);
+  }
+
+  .cds--header .cds--side-nav,
+  .cds--header ~ .cds--side-nav {
+    block-size: calc(100% - var(--vl-header-height));
+    inset-block-start: var(--vl-header-height);
+  }
+
+  .cds--side-nav__overlay {
+    inset-block-start: var(--vl-header-height);
+  }
+
   .vl-content {
-    min-height: calc(100dvh - 3rem);
-    margin-block-start: 3rem;
+    min-height: calc(100dvh - var(--vl-header-height));
+    margin-block-start: var(--vl-header-height);
     padding: 1rem;
 
     @include breakpoint(md) {
@@ -131,11 +164,18 @@
 
   .vl-panel-body {
     padding: 1rem;
+
+    // long paths and variable names in running text
+    code {
+      overflow-wrap: anywhere;
+    }
   }
 
   // Cards side by side (header + body) share both rows, so their dividers and bottoms line up.
   .vl-card-grid {
     display: grid;
+    // or a long line in a code sample widens the cards past the screen
+    grid-template-columns: minmax(0, 1fr);
     gap: 1rem;
 
     @include breakpoint(lg) {
@@ -144,6 +184,7 @@
 
     > .vl-panel {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       grid-row: span 2;
       grid-template-rows: subgrid;
       row-gap: 0;
@@ -232,7 +273,7 @@
   // ---- toasts ------------------------------------------------------------
   .vl-toasts {
     position: fixed;
-    inset-block-start: 3.5rem;
+    inset-block-start: calc(var(--vl-header-height) + 0.5rem);
     inset-inline-end: 0.5rem;
     z-index: 10000;
     display: flex;
@@ -385,7 +426,7 @@
   .vl-ai {
     position: fixed;
     z-index: 7000;
-    inset-block: 3rem 0;
+    inset-block: var(--vl-header-height) 0;
     inset-inline-end: 0;
     display: flex;
     flex-direction: column;
@@ -564,8 +605,8 @@
     @include breakpoint(lg) {
       width: 16rem;
       position: sticky;
-      top: 4rem;
-      max-height: calc(100dvh - 5rem);
+      top: calc(var(--vl-header-height) + 1rem);
+      max-height: calc(100dvh - var(--vl-header-height) - 4rem);
       overflow-y: auto;
     }
   }
@@ -634,7 +675,7 @@
   .vl-batch {
     position: sticky;
     z-index: 2;
-    top: 3rem;
+    top: var(--vl-header-height);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -656,13 +697,13 @@
 
   .vl-detail {
     position: sticky;
-    top: 4rem;
+    top: calc(var(--vl-header-height) + 1rem);
     display: flex;
     flex-direction: column;
     flex-shrink: 0;
     gap: 1rem;
     width: 26rem;
-    max-height: calc(100dvh - 5rem);
+    max-height: calc(100dvh - var(--vl-header-height) - 4rem);
     padding: 1rem;
     overflow-y: auto;
     background: var(--cds-layer-01);
@@ -782,7 +823,8 @@
     padding-inline: 0.5rem;
 
     @include breakpoint(md) {
-      padding-inline: 2rem;
+      // less the 2px focus border, so the mark lines up with the page content
+      padding-inline: calc(2rem - 2px);
     }
   }
 
@@ -795,6 +837,16 @@
 
   .vl-brand svg {
     flex-shrink: 0;
+    inline-size: auto;
+  }
+
+  // The mark fills its box; the lettering's capitals come out about as tall as 18px type.
+  .vl-brand .vl-mark {
+    block-size: 1.75rem;
+  }
+
+  .vl-brand .vl-wordmark {
+    block-size: 1.3125rem;
   }
 
   .vl-nav-label {
@@ -817,14 +869,14 @@
     }
 
     .cds--header__menu-trigger {
-      inline-size: 48px;
-      min-inline-size: 48px;
+      inline-size: 44px;
+      min-inline-size: 44px;
     }
 
     a.cds--header__name {
       justify-content: center;
       min-inline-size: 44px;
-      padding-inline: 8px 4px;
+      padding-inline: 4px;
     }
 
     .cds--header-panel--expanded {
@@ -851,19 +903,22 @@
     }
   }
 
-  // Narrow phones get a slightly smaller wordmark; narrower still, the mark stands alone.
+  // Phones get a slightly smaller brand; on the narrowest the mark stands alone.
   @media (max-width: 41.98rem) {
     .vl-brand {
-      gap: 0.375rem;
+      gap: 6px;
+    }
+
+    .vl-brand .vl-mark {
+      block-size: 26px;
     }
 
     .vl-brand .vl-wordmark {
-      inline-size: 78px;
-      block-size: auto;
+      block-size: 18px;
     }
   }
 
-  @media (max-width: 23.4rem) {
+  @media (max-width: 21.5rem) {
     .vl-brand .vl-wordmark {
       position: absolute;
       overflow: hidden;

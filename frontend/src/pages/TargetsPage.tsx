@@ -20,6 +20,7 @@ import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { EmptyState } from '@/components/common/EmptyState'
 import { LoadFailed, Loading } from '@/components/common/LoadStates'
+import { useGraphView } from '@/hooks/useGraphView'
 import { PaginationBar } from '@/components/common/PaginationBar'
 import { EnterpriseDetailSheet } from '@/components/enterprise/EnterpriseDetailSheet'
 import { TargetDetail, type TargetView } from '@/components/targets/TargetDetail'
@@ -70,6 +71,10 @@ export function TargetsPage() {
   const [relType, setRelType] = useState<'investment' | 'branch' | 'affiliate'>('investment')
   const [relRatio, setRelRatio] = useState<string>('100')
   const [relAmount, setRelAmount] = useState('')
+
+  // Held here so that choosing another enterprise keeps the view, and the expanded graph stays open.
+  const [graphView, setGraphView] = useGraphView()
+  const [graphExpanded, setGraphExpanded] = useState(false)
 
   // On narrow screens the list folds away, so the chosen enterprise is not a screen further down.
   const [listOpen, setListOpen] = useState(false)
@@ -193,13 +198,21 @@ export function TargetsPage() {
     mutationFn: api.deleteEnterprise,
     onSuccess: (_, id) => {
       toast.success('已删除企业档案')
-      setDeletingEnt(null)
       // Drop it from the list at once so another one is selected, and never ask for it again.
       qc.setQueryData<Enterprise[]>(['enterprises', ''], (list) => list?.filter((e) => e.id !== id))
-      qc.invalidateQueries({ queryKey: ['enterprises'] })
-      qc.invalidateQueries({ queryKey: ['enterprises-paged'] })
-      qc.invalidateQueries({ queryKey: ['equity-graph'], predicate: (q) => q.queryKey[1] !== id })
-      qc.invalidateQueries({ queryKey: ['enterprise-detail'], predicate: (q) => q.queryKey[1] !== id })
+      // close once the list has caught up, then leave the focus on whichever enterprise is now shown
+      return Promise.all([
+        qc.invalidateQueries({ queryKey: ['enterprises'] }),
+        qc.invalidateQueries({ queryKey: ['enterprises-paged'] }),
+        qc.invalidateQueries({ queryKey: ['equity-graph'], predicate: (q) => q.queryKey[1] !== id }),
+        qc.invalidateQueries({ queryKey: ['enterprise-detail'], predicate: (q) => q.queryKey[1] !== id }),
+      ]).then(() => {
+        setDeletingEnt(null)
+        setTimeout(() => {
+          const row = document.querySelector<HTMLElement>('.vl-ent-side .vl-navitem--active')
+          ;(row?.offsetParent ? row : listToggle.current)?.focus()
+        })
+      })
     },
     onError: (e: Error) => toast.error(e.message),
   })
@@ -378,6 +391,10 @@ export function TargetsPage() {
               canWrite={canWrite}
               view={view}
               onViewChange={setView}
+              graphView={graphView}
+              onGraphViewChange={setGraphView}
+              graphExpanded={graphExpanded}
+              onGraphExpandedChange={setGraphExpanded}
               startAggregating={params.get('aggregate') === '1'}
               onAggregateOpened={() => setParams({ id: String(selected.id), view }, { replace: true })}
               onSelect={(id) => select(id)}
@@ -407,11 +424,11 @@ export function TargetsPage() {
         onClose={() => setDeletingEnt(null)}
         title="删除企业"
         danger
-        submitText="删除"
+        submitText={deleteEntMutation.isPending ? '正在删除…' : '确认删除'}
         submitDisabled={deleteEntMutation.isPending}
         onSubmit={() => deletingEnt && deleteEntMutation.mutate(deletingEnt.id)}
       >
-        <p className="m-0 break-words">确认删除「{deletingEnt?.name}」吗？</p>
+        <p className="m-0 break-words">确定要删除企业「{deletingEnt?.name}」吗？</p>
         <p className="m-0 text-secondary">
           它的股权关系和聚合资产会一并删除，备案记录保留但不再关联该企业。删除后无法恢复。
         </p>
@@ -423,7 +440,7 @@ export function TargetsPage() {
         onClose={() => setUnlinking(null)}
         title="解除关联关系"
         danger
-        submitText="解除"
+        submitText={deleteRelMutation.isPending ? '正在解除…' : '解除'}
         submitDisabled={deleteRelMutation.isPending}
         onSubmit={() => unlinking && deleteRelMutation.mutate(unlinking.id)}
       >

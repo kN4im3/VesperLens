@@ -49,7 +49,7 @@ const BadgedAction = HeaderGlobalAction as unknown as ComponentType<
 const SEEN_ALERT_KEY = 'vesperlens_seen_alert'
 
 /** Phones where the wordmark and five 44px header actions do not both fit. */
-const CROWDED_HEADER = '(min-width: 374.5px) and (max-width: 389.98px)'
+const CROWDED_HEADER = '(min-width: 344.5px) and (max-width: 389.98px)'
 
 function useMediaQuery(query: string) {
   return useSyncExternalStore(

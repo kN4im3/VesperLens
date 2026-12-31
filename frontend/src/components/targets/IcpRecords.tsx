@@ -404,7 +404,7 @@ export function IcpRecords({ enterprise }: { enterprise?: { id: number; name: st
         onClose={() => setDeleting(null)}
         title="删除备案记录"
         danger
-        submitText="删除"
+        submitText={deleteMutation.isPending ? '正在删除…' : '删除'}
         submitDisabled={deleteMutation.isPending}
         onSubmit={() => deleting && deleteMutation.mutate(deleting.id)}
       >

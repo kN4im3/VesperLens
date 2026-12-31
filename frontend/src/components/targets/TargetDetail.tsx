@@ -40,15 +40,18 @@ import {
 } from '@carbon/icons-react'
 import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
+import { cn } from '@/lib/utils'
 import { EngineSelector, useSyncedEngineSelection } from '@/components/common/EngineSelector'
 import { EmptyState } from '@/components/common/EmptyState'
 import { LoadFailed, Loading } from '@/components/common/LoadStates'
+import type { GraphView } from '@/hooks/useGraphView'
+import { useExpandedView } from '@/hooks/useExpandedView'
 import { PaginationBar } from '@/components/common/PaginationBar'
 import { ProviderTag } from '@/components/common/ProviderTag'
 import { SimpleTable } from '@/components/common/SimpleTable'
 import { FormModal } from '@/components/common/FormModal'
 import { AssetDetailSheet } from '@/components/search/AssetDetailSheet'
-import { EquityGraphCanvas } from '@/components/enterprise/EquityGraphCanvas'
+import { EquityGraphCanvas, ExpandButton } from '@/components/enterprise/EquityGraphCanvas'
 import { IcpRecords } from '@/components/targets/IcpRecords'
 import type { Asset, Enterprise, EnterpriseAsset, RelationRef } from '@/types'
 
@@ -108,6 +111,10 @@ export function TargetDetail({
   onImport,
   onAddRelation,
   onDeleteRelation,
+  graphView: graphViewMode,
+  onGraphViewChange: setGraphViewMode,
+  graphExpanded,
+  onGraphExpandedChange,
 }: {
   enterprise: Enterprise
   canWrite: boolean
@@ -125,6 +132,10 @@ export function TargetDetail({
   onImport: () => void
   onAddRelation: (targetId: number, direction?: 'child' | 'parent') => void
   onDeleteRelation: (relation: RelationRef) => void
+  graphView: GraphView
+  onGraphViewChange: (view: GraphView) => void
+  graphExpanded: boolean
+  onGraphExpandedChange: (expanded: boolean) => void
 }) {
   const id = enterprise.id
   const setView = onViewChange
@@ -140,7 +151,6 @@ export function TargetDetail({
   const [graphDepth, setGraphDepth] = useState(3)
   const [graphMinRatio, setGraphMinRatio] = useState(0)
   const [graphDirection, setGraphDirection] = useState<'both' | 'down' | 'up'>('both')
-  const [graphViewMode, setGraphViewMode] = useState<'canvas' | 'list'>('canvas')
 
   const {
     data: graphData,
@@ -341,6 +351,13 @@ export function TargetDetail({
         ['聚合资产', n(enterprise.asset_count)],
       ]
 
+  // only the graph tab has anything to expand
+  const graphPanelRef = useExpandedView(graphExpanded && view === 'graph', () => onGraphExpandedChange(false))
+  // leaving the tab some other way (the back button) must not bring it back expanded
+  useEffect(() => {
+    if (view !== 'graph') onGraphExpandedChange(false)
+  }, [view, onGraphExpandedChange])
+
   const nodes = graphData?.nodes ?? []
   const legend = (
     <div className="vl-graph-legend vl-support">
@@ -512,14 +529,20 @@ export function TargetDetail({
         <TabPanels>
           <TabPanel className="!px-0 !pb-0">
             {view === 'graph' && (
-              <section className="vl-panel vl-graph-panel" aria-label="股权关系">
+              <section
+                ref={graphPanelRef}
+                className={cn('vl-panel vl-graph-panel', graphExpanded && 'vl-graph-panel--expanded')}
+                aria-label={graphExpanded ? `${enterprise.name} 股权关系` : '股权关系'}
+                role={graphExpanded ? 'dialog' : undefined}
+                aria-modal={graphExpanded || undefined}
+              >
                 <div className="vl-graph-bar">
                   <div className="vl-graph-filters">
                     <Select
                       id="target-graph-direction"
                       inline
                       size="sm"
-                      labelText="穿透方向"
+                      labelText="方向"
                       value={graphDirection}
                       onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
                         setGraphDirection(e.target.value as 'both' | 'down' | 'up')
@@ -533,7 +556,7 @@ export function TargetDetail({
                       id="target-graph-depth"
                       inline
                       size="sm"
-                      labelText="穿透层级"
+                      labelText="层级"
                       value={graphDepth}
                       onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setGraphDepth(Number(e.target.value))}
                     >
@@ -545,7 +568,7 @@ export function TargetDetail({
                       id="target-graph-ratio"
                       inline
                       size="sm"
-                      labelText="最低持股"
+                      labelText="持股"
                       value={graphMinRatio}
                       onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setGraphMinRatio(Number(e.target.value))}
                     >
@@ -561,7 +584,7 @@ export function TargetDetail({
                       <ContentSwitcher
                         size="sm"
                         selectedIndex={graphViewMode === 'canvas' ? 0 : 1}
-                        onChange={({ name }: { name?: string | number }) => setGraphViewMode(name as 'canvas' | 'list')}
+                        onChange={({ name }: { name?: string | number }) => setGraphViewMode(name as GraphView)}
                       >
                         <Switch name="canvas" text="图谱视图" />
                         <Switch name="list" text="列表视图" />
@@ -589,6 +612,8 @@ export function TargetDetail({
                     graph={graphData}
                     canWrite={canWrite}
                     legend={legend}
+                    expanded={graphExpanded}
+                    onToggleExpanded={() => onGraphExpandedChange(!graphExpanded)}
                     onSelectNode={(id) => onOpenDetail(id)}
                     onSetRoot={(id) => onSelect(id)}
                     onAddRelation={() => onAddRelation(id, 'child')}
@@ -596,7 +621,15 @@ export function TargetDetail({
                   />
                 ) : (
                   <>
-                    <div className="vl-graph-legendbar">{legend}</div>
+                    <div className="vl-graph-legendbar">
+                      {legend}
+                      {/* only a way out: expanding is for the graph */}
+                      {graphExpanded && (
+                        <div className="vl-graph-zoom">
+                          <ExpandButton expanded onClick={() => onGraphExpandedChange(false)} />
+                        </div>
+                      )}
+                    </div>
                     {nodesByDepth.map(([depth, group]) => (
                       <section key={depth}>
                         <h3 className="vl-node-group vl-support">
