@@ -94,6 +94,12 @@ func isReservedLocalHostname(host string) bool {
 		strings.HasSuffix(host, ".internal")
 }
 
+// blockedDestinationError is a refusal by the SSRF policy. Its text names at most an IP address,
+// so it can be shown to users.
+type blockedDestinationError struct{ msg string }
+
+func (e *blockedDestinationError) Error() string { return e.msg }
+
 // resolveAndValidateIPs performs strict Fail-Closed hostname resolution and verifies every resolved IP.
 func resolveAndValidateIPs(ctx context.Context, rawHost string, allowPrivate bool) ([]netip.Addr, error) {
 	host := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(rawHost), "."))
@@ -101,12 +107,12 @@ func resolveAndValidateIPs(ctx context.Context, rawHost string, allowPrivate boo
 		return nil, errors.New("URL 缺少有效的主机名")
 	}
 	if !allowPrivate && isReservedLocalHostname(host) {
-		return nil, errors.New("不允许访问本地或内网保留域名")
+		return nil, &blockedDestinationError{"不允许访问本地或内网保留域名"}
 	}
 	if addr, err := netip.ParseAddr(host); err == nil {
 		unmapped := addr.Unmap()
 		if !allowPrivate && IsRestrictedIP(unmapped) {
-			return nil, fmt.Errorf("不允许访问内网或保留 IP 地址: %s", unmapped.String())
+			return nil, &blockedDestinationError{"不允许访问内网或保留 IP 地址: " + unmapped.String()}
 		}
 		return []netip.Addr{unmapped}, nil
 	}
@@ -124,7 +130,7 @@ func resolveAndValidateIPs(ctx context.Context, rawHost string, allowPrivate boo
 	for _, ip := range ips {
 		unmapped := ip.Unmap()
 		if !allowPrivate && IsRestrictedIP(unmapped) {
-			return nil, fmt.Errorf("已拦截受限内网/保留 IP 访问: %s", unmapped.String())
+			return nil, &blockedDestinationError{"已拦截受限内网/保留 IP 访问: " + unmapped.String()}
 		}
 		if unmapped.Is4() {
 			v4 = append(v4, unmapped)

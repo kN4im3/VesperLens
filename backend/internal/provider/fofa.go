@@ -403,7 +403,7 @@ func (f *FOFAProvider) searchWithFields(ctx context.Context, cfg RuntimeConfig, 
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("请求 FOFA API 失败: %w", err)
+		return nil, fmt.Errorf("请求 FOFA API 失败: %w", redactRequestError(err))
 	}
 	defer resp.Body.Close()
 
@@ -412,7 +412,7 @@ func (f *FOFAProvider) searchWithFields(ctx context.Context, cfg RuntimeConfig, 
 		return nil, fmt.Errorf("读取 FOFA 响应失败: %w", err)
 	}
 	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("FOFA API 返回 HTTP %d: %s", resp.StatusCode, truncateStr(string(respBody), 300))
+		return nil, fmt.Errorf("FOFA API 返回 HTTP %d: %s", resp.StatusCode, truncateStr(redactSecret(string(respBody), key), 300))
 	}
 
 	var parsed fofaSearchResp
@@ -474,7 +474,7 @@ func (f *FOFAProvider) fetchUserInfo(ctx context.Context, cfg RuntimeConfig) (*f
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("连接失败: %v", err)
+		return nil, fmt.Errorf("连接失败: %w", redactRequestError(err))
 	}
 	defer resp.Body.Close()
 
@@ -483,7 +483,7 @@ func (f *FOFAProvider) fetchUserInfo(ctx context.Context, cfg RuntimeConfig) (*f
 		return nil, fmt.Errorf("读取响应失败: %v", err)
 	}
 	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, truncateStr(string(respBody), 200))
+		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, truncateStr(redactSecret(string(respBody), key), 200))
 	}
 
 	var parsed fofaUserResp
