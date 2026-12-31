@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button, CodeSnippet, Search, Tag } from '@carbon/react'
 import { ArrowRight, SearchLocate } from '@carbon/icons-react'
@@ -156,9 +156,9 @@ export function RecordDetail({
   actions?: ReactNode
 }) {
   // the last record stays in the drawer while it slides away
-  const [last, setLast] = useState({ title, query, facts, error, actions })
-  if (open && (last.query !== query || last.title !== title)) setLast({ title, query, facts, error, actions })
-  const shown = open ? { title, query, facts, error, actions } : last
+  const last = useRef({ title, query, facts, error, actions })
+  if (open) last.current = { title, query, facts, error, actions }
+  const shown = last.current
 
   return (
     <SidePanel
@@ -168,7 +168,7 @@ export function RecordDetail({
       className="vl-console-surface"
       initialFocus="[data-autofocus]"
     >
-      <div className="vl-detail">
+      <div className="vl-record-sheet">
         <div>
           <span className="vl-stat-label">查询语法</span>
           <CodeSnippet type="multi" wrapText feedback="已复制" copyButtonDescription="复制查询语法" minCollapsedNumberOfRows={1}>

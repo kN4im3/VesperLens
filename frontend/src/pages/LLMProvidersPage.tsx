@@ -414,7 +414,7 @@ export function LLMProvidersPage() {
         title="删除模型配置"
         question={<>删除模型配置「{deleting?.name}」吗？</>}
         consequence={
-          deleting?.is_default ? '它是当前默认模型，删除后 AI 助手需要另一个默认模型。' : '删除后无法恢复，Key 需要重新填写。'
+          deleting?.is_default ? '它是当前默认模型。删除后 AI 助手改用另一个已启用的模型；没有的话将无法使用。' : '删除后无法恢复，Key 需要重新填写。'
         }
         pending={deleteMutation.isPending}
         onClose={() => setDeleting(null)}
