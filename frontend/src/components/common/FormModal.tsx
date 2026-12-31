@@ -17,6 +17,7 @@ export function FormModal({
   submitDisabled = false,
   danger = false,
   size = 'sm',
+  className,
   children,
 }: {
   open: boolean
@@ -30,6 +31,7 @@ export function FormModal({
   submitDisabled?: boolean
   danger?: boolean
   size?: 'xs' | 'sm' | 'md' | 'lg'
+  className?: string
   children?: ReactNode
 }) {
   const formId = useId()
@@ -39,6 +41,7 @@ export function FormModal({
       open
       aria-label={title}
       size={size}
+      className={className}
       danger={danger}
       // A stray click on the backdrop must not throw away typed input or a one-time secret.
       preventCloseOnClickOutside

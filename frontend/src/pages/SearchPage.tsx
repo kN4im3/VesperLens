@@ -100,10 +100,10 @@ export function SearchPage() {
   }, [location, navigate, active, canWrite, runQuery])
 
   return (
-    <div className="vl-page" hidden={location.pathname !== '/'}>
+    <div className="vl-page vl-query" hidden={location.pathname !== '/'}>
       <PageHeader title="测绘">
           {canWrite && (
-            <div className="w-40">
+            <div className="vl-mode">
               <ContentSwitcher
                 size="md"
                 selectedIndex={active.mode === 'single' ? 0 : 1}
@@ -171,7 +171,14 @@ export function SearchPage() {
 
       <HistoryDrawer open={historyOpen} onClose={() => setHistoryOpen(false)} onRun={runQuery} />
 
-      <SidePanel open={toolsOpen} onClose={() => setToolsOpen(false)} title="测绘工具" label="测绘" wide>
+      <SidePanel
+        open={toolsOpen}
+        onClose={() => setToolsOpen(false)}
+        title="测绘工具"
+        label="测绘"
+        wide
+        className="vl-query-surface"
+      >
         <ToolboxContent
           onRun={(query, provider) => {
             setToolsOpen(false)

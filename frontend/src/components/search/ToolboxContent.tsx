@@ -89,7 +89,7 @@ export function ToolboxContent({ onRun }: { onRun: (query: string, provider: str
         <div className="vl-panel-header">
           <div>
             <h2 className="vl-heading">Favicon Hash 计算</h2>
-            <p className="m-0 mt-1 text-xs text-secondary">
+            <p className="vl-support mt-1">
               输入目标 URL 或上传图标文件，生成 MMH3 与 MD5 指纹及各引擎检索语句。
             </p>
           </div>
@@ -149,7 +149,7 @@ export function ToolboxContent({ onRun }: { onRun: (query: string, provider: str
           <div className="vl-panel-header">
             <div>
               <h2 className="vl-heading">证书序列号转换</h2>
-              <p className="m-0 mt-1 text-xs text-secondary">十六进制转十进制</p>
+              <p className="vl-support mt-1">十六进制转十进制</p>
             </div>
           </div>
           <div className="vl-panel-body flex flex-col gap-4">
@@ -185,7 +185,7 @@ export function ToolboxContent({ onRun }: { onRun: (query: string, provider: str
           <div className="vl-panel-header">
             <div>
               <h2 className="vl-heading">IP / CIDR 语法生成</h2>
-              <p className="m-0 mt-1 text-xs text-secondary">生成多引擎网段查询语句</p>
+              <p className="vl-support mt-1">生成多引擎网段查询语句</p>
             </div>
           </div>
           <div className="vl-panel-body flex flex-col gap-4">

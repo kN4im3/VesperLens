@@ -8,6 +8,7 @@ import {
   CodeSnippet,
   ContentSwitcher,
   IconButton,
+  InlineLoading,
   InlineNotification,
   MenuButton,
   MenuItem,
@@ -30,6 +31,7 @@ import {
   FolderAdd,
   Launch,
   NotificationNew,
+  Radar,
   Renew,
   Search as SearchIcon,
   Watson,
@@ -56,6 +58,7 @@ import { useAuthStore } from '@/store/authStore'
 import type { Asset, SearchRequest, SearchResponse, StructuredQuery } from '@/types'
 import { AssetDetail, AssetDetailSheet } from '@/components/search/AssetDetailSheet'
 import { FacetSidebar } from '@/components/search/FacetSidebar'
+import { EmptyState } from '@/components/common/EmptyState'
 import { FormModal } from '@/components/common/FormModal'
 import { PaginationBar } from '@/components/common/PaginationBar'
 import { ProviderTag } from '@/components/common/ProviderTag'
@@ -739,9 +742,9 @@ export function QueryWorkspace({
           e.preventDefault()
           runSearch({ targetPage: 1, resetSelection: true })
         }}
-        className="flex flex-col gap-4"
+        className="vl-querybar"
       >
-        <div className="flex flex-col gap-2 sm:flex-row">
+        <div className="vl-querybar-search flex flex-col gap-2 sm:flex-row">
           <div className="min-w-0 flex-1">
             <Search
               id={`${uid}search`}
@@ -768,7 +771,7 @@ export function QueryWorkspace({
           </Button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        <div className="vl-querybar-options flex flex-wrap items-center gap-x-6 gap-y-2">
           <EngineSelector
             compact
             selected={selectedProviders}
@@ -808,7 +811,7 @@ export function QueryWorkspace({
           </Select>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="vl-querybar-tools flex flex-wrap items-center justify-between gap-2">
           <div className="vl-flush-start flex flex-wrap items-center gap-1">
             <Button
               className={advancedOpen ? 'vl-toggled' : undefined}
@@ -880,15 +883,15 @@ export function QueryWorkspace({
         )}
 
         {syntaxOpen && (
-          <div className="vl-panel vl-panel-body flex flex-col gap-2">
+          <div className="vl-syntax">
             {legacyMode ? (
-              <span className="text-xs text-secondary">当前是某个引擎的原始语法，不做转换。</span>
+              <span className="vl-support">当前是某个引擎的原始语法，不做转换。</span>
             ) : !hasStructuredValues(structuredForm) ? (
-              <span className="text-xs text-secondary">输入检索条件后，这里显示发给每个引擎的实际语法。</span>
+              <span className="vl-support">输入检索条件后，这里显示发给每个引擎的实际语法。</span>
             ) : (
               Object.entries(syntax ?? {}).map(([provider, text]) => (
-                <div key={provider} className="flex items-center gap-2">
-                  <span className="w-20 shrink-0 text-xs text-secondary">{ENGINE_NAMES[provider] ?? provider}</span>
+                <div key={provider} className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+                  <span className="vl-support w-20 shrink-0">{ENGINE_NAMES[provider] ?? provider}</span>
                   <CodeSnippet type="single" feedback="已复制" aria-label={`复制 ${ENGINE_NAMES[provider] ?? provider} 语法`}>
                     {text}
                   </CodeSnippet>
@@ -899,8 +902,8 @@ export function QueryWorkspace({
         )}
 
         {presets && presets.length > 0 && !result && (
-          <div className="flex flex-wrap items-center gap-1">
-            <span className="mr-2 text-xs text-secondary">常用条件</span>
+          <div className="vl-presets flex flex-wrap items-center gap-2">
+            <span className="vl-support">常用条件</span>
             {presets.map((p) => (
               <Button
                 key={p.name}
@@ -922,263 +925,274 @@ export function QueryWorkspace({
       </form>
 
       {result ? (
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <span>
-                共命中 <strong className="tabular-nums">{result.total.toLocaleString()}</strong> 条 · 本页{' '}
-                <strong className="tabular-nums">{result.assets.length}</strong> 条
-              </span>
-              <Tag type={result.from_cache ? 'green' : 'blue'} size="sm">
-                {result.from_cache ? `缓存 · ${formatRelativeTime(result.cached_at)}同步` : `${result.duration_ms} ms`}
-              </Tag>
-              {(result.cached_count ?? 0) > 0 && (
-                <Tag type="outline" size="sm">本地已缓存 {(result.cached_count ?? 0).toLocaleString()} 条</Tag>
-              )}
-              {result.provider_summary.map((ps) => (
-                <span
-                  key={ps.provider}
-                  title={ps.error ? ps.error : `命中 ${ps.total.toLocaleString()} 条`}
-                  className={cn('tabular-nums', ps.error ? 'text-error' : 'text-secondary')}
-                >
-                  {engineName(ps.provider)} {ps.error ? '失败' : `${ps.total.toLocaleString()} 条`}
+        <div className="flex items-start gap-4">
+          <section className="vl-results" aria-label="查询结果">
+            <div className="vl-results-head">
+              <div className="flex flex-wrap items-center gap-2">
+                <span>
+                  共命中 <strong className="tabular-nums">{result.total.toLocaleString()}</strong> 条 · 本页{' '}
+                  <strong className="tabular-nums">{result.assets.length}</strong> 条
                 </span>
-              ))}
-            </div>
+                <Tag type={result.from_cache ? 'green' : 'blue'} size="sm">
+                  {result.from_cache ? `缓存 · ${formatRelativeTime(result.cached_at)}同步` : `${result.duration_ms} ms`}
+                </Tag>
+                {(result.cached_count ?? 0) > 0 && (
+                  <Tag type="outline" size="sm">本地已缓存 {(result.cached_count ?? 0).toLocaleString()} 条</Tag>
+                )}
+                {result.provider_summary.map((ps) => (
+                  <span
+                    key={ps.provider}
+                    title={ps.error ? ps.error : `命中 ${ps.total.toLocaleString()} 条`}
+                    className={cn('tabular-nums', ps.error ? 'text-error' : 'text-secondary')}
+                  >
+                    {engineName(ps.provider)} {ps.error ? '失败' : `${ps.total.toLocaleString()} 条`}
+                  </span>
+                ))}
+              </div>
 
-            <div className="flex flex-wrap items-center gap-1">
-              <Button
-                kind={showMobileFacets ? 'tertiary' : 'ghost'}
-                size="sm"
-                renderIcon={Filter}
-                className="xl:!hidden"
-                aria-expanded={showMobileFacets}
-                onClick={() => setShowMobileFacets((v) => !v)}
-              >
-                维度统计
-              </Button>
-              {!isViewer && lastSearchReq && (
+              <div className="vl-results-actions">
                 <Button
-                  kind="ghost"
+                  kind={showMobileFacets ? 'tertiary' : 'ghost'}
                   size="sm"
-                  renderIcon={Renew}
-                  disabled={searchMutation.isPending}
-                  onClick={() => runSearch({ reuseLastReq: true, forceRefreshOnce: true, targetPage: page })}
-                  title="仅本次跳过本地缓存并更新最新资产数据"
+                  renderIcon={Filter}
+                  className="xl:!hidden"
+                  aria-expanded={showMobileFacets}
+                  onClick={() => setShowMobileFacets((v) => !v)}
                 >
-                  刷新最新
+                  维度统计
                 </Button>
-              )}
-              {!isViewer && (
-                <Button kind="ghost" size="sm" renderIcon={NotificationNew} onClick={monitorThisQuery}>
-                  监控此查询
-                </Button>
-              )}
-              {canExport ? (
-                <Button kind="tertiary" size="sm" renderIcon={DocumentExport} onClick={() => openFullExportModal(true)}>
-                  导出全部
-                </Button>
-              ) : (
-                <span className="text-secondary">只读角色已限制批量导出</span>
-              )}
-            </div>
-          </div>
-
-          {showMobileFacets && (
-            <div className="xl:hidden">
-              <FacetSidebar
-                facets={result.facets}
-                className="!grid !w-full grid-cols-1 sm:grid-cols-2"
-                onSelectFacet={(field, val) => {
-                  setShowMobileFacets(false)
-                  handleSelectFacet(field, val)
-                }}
-              />
-            </div>
-          )}
-
-          {selectedMap.size > 0 && (
-            <div className="vl-batch" role="toolbar" aria-label="已选资产操作">
-              <span className="vl-batch-count">已选 {selectedMap.size} 条</span>
-              {canExport && (
-                <>
-                  <Button size="sm" renderIcon={FolderAdd} onClick={openAddToProject}>
-                    加入项目
+                {!isViewer && lastSearchReq && (
+                  <Button
+                    kind="ghost"
+                    size="sm"
+                    renderIcon={Renew}
+                    disabled={searchMutation.isPending}
+                    onClick={() => runSearch({ reuseLastReq: true, forceRefreshOnce: true, targetPage: page })}
+                    title="仅本次跳过本地缓存并更新最新资产数据"
+                  >
+                    刷新最新
                   </Button>
-                  <MenuButton kind="primary" size="sm" label="导出所选">
-                    <MenuItem label="Excel (.xlsx)" onClick={() => handleExport('xlsx')} />
-                    <MenuItem label="CSV" onClick={() => handleExport('csv')} />
-                    <MenuItem label="JSON" onClick={() => handleExport('json')} />
-                    <MenuItem label="IP:Port" onClick={() => handleExport('ip_port')} />
-                    <MenuItem label="URLs" onClick={() => handleExport('urls')} />
-                  </MenuButton>
-                </>
-              )}
-              <Button size="sm" renderIcon={Copy} onClick={copySelected}>
-                复制 IP:Port
-              </Button>
-              <Button size="sm" onClick={() => setSelectedMap(new Map())}>
-                取消
-              </Button>
+                )}
+                {!isViewer && (
+                  <Button kind="ghost" size="sm" renderIcon={NotificationNew} onClick={monitorThisQuery}>
+                    监控此查询
+                  </Button>
+                )}
+                {canExport ? (
+                  <Button kind="tertiary" size="sm" renderIcon={DocumentExport} onClick={() => openFullExportModal(true)}>
+                    导出全部
+                  </Button>
+                ) : (
+                  <span className="vl-support">只读角色已限制批量导出</span>
+                )}
+              </div>
             </div>
-          )}
 
-          <div className="flex items-start gap-4">
-            {showFacetColumn && (
-              <div className="hidden xl:block">
-                <FacetSidebar facets={result.facets} onSelectFacet={handleSelectFacet} />
+            {showMobileFacets && (
+              <div className="xl:hidden">
+                <FacetSidebar
+                  facets={result.facets}
+                  className="vl-facets-inline"
+                  onSelectFacet={(field, val) => {
+                    setShowMobileFacets(false)
+                    handleSelectFacet(field, val)
+                  }}
+                />
               </div>
             )}
 
-            <section className="vl-panel min-w-0 flex-1">
-              <SimpleTable
-                label="资产查询结果"
-                headers={[
-                  <Checkbox
-                    key="all"
-                    id={`${uid}select-page`}
-                    labelText="全选/取消本页（保留跨页已选）"
-                    hideLabel
-                    checked={currentPageAllSelected}
-                    indeterminate={!currentPageAllSelected && result.assets.some((a) => selectedMap.has(a.id))}
-                    onChange={toggleAllCurrentPage}
-                  />,
-                  '资产',
-                  '标题 / 域名',
-                  '指纹',
-                  ...(docked ? [] : ['归属']),
-                  '来源',
-                ]}
-                isEmpty={result.assets.length === 0}
-                empty="本次查询未命中任何资产数据"
-              >
-                {result.assets.map((asset) => (
-                  <TableRow
-                    key={asset.id}
-                    className={cn('vl-clickable', docked && detail?.id === asset.id && 'vl-row-active')}
-                    tabIndex={0}
-                    aria-current={docked && detail?.id === asset.id ? 'true' : undefined}
-                    onClick={() => setSelectedAsset(asset)}
-                    onKeyDown={(e: React.KeyboardEvent) => {
-                      if (e.key === 'Enter' && e.target === e.currentTarget) setSelectedAsset(asset)
-                    }}
-                  >
-                    <TableCell onClick={(e: React.MouseEvent) => e.stopPropagation()}>
-                      <Checkbox
-                        id={`${uid}select-${asset.id}`}
-                        labelText={`选择 ${asset.ip}:${asset.port}`}
-                        hideLabel
-                        checked={selectedMap.has(asset.id)}
-                        onChange={() => toggleRow(asset)}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-1 whitespace-nowrap">
-                        <span className="font-mono">
-                          {asset.ip}:{asset.port}
-                        </span>
-                        <Button
-                          kind="ghost"
-                          size="sm"
-                          hasIconOnly
-                          renderIcon={Copy}
-                          iconDescription="复制 IP:Port"
-                          onClick={(e: React.MouseEvent) => {
-                            e.stopPropagation()
-                            copyAddress(asset)
-                          }}
+            {selectedMap.size > 0 && (
+              <div className="vl-batch" role="toolbar" aria-label="已选资产操作">
+                <span className="vl-batch-count">已选 {selectedMap.size} 条</span>
+                {canExport && (
+                  <>
+                    <Button size="sm" renderIcon={FolderAdd} onClick={openAddToProject}>
+                      加入项目
+                    </Button>
+                    <MenuButton kind="primary" size="sm" label="导出所选">
+                      <MenuItem label="Excel (.xlsx)" onClick={() => handleExport('xlsx')} />
+                      <MenuItem label="CSV" onClick={() => handleExport('csv')} />
+                      <MenuItem label="JSON" onClick={() => handleExport('json')} />
+                      <MenuItem label="IP:Port" onClick={() => handleExport('ip_port')} />
+                      <MenuItem label="URLs" onClick={() => handleExport('urls')} />
+                    </MenuButton>
+                  </>
+                )}
+                <Button size="sm" renderIcon={Copy} onClick={copySelected}>
+                  复制 IP:Port
+                </Button>
+                <Button size="sm" onClick={() => setSelectedMap(new Map())}>
+                  取消
+                </Button>
+              </div>
+            )}
+
+            <div className="vl-results-body">
+              {showFacetColumn && (
+                <FacetSidebar facets={result.facets} className="vl-facets-side hidden xl:block" onSelectFacet={handleSelectFacet} />
+              )}
+
+              <div className="min-w-0 flex-1">
+                <SimpleTable
+                  label="资产查询结果"
+                  headers={[
+                    <Checkbox
+                      key="all"
+                      id={`${uid}select-page`}
+                      labelText="全选/取消本页（保留跨页已选）"
+                      hideLabel
+                      checked={currentPageAllSelected}
+                      indeterminate={!currentPageAllSelected && result.assets.some((a) => selectedMap.has(a.id))}
+                      onChange={toggleAllCurrentPage}
+                    />,
+                    '资产',
+                    '标题 / 域名',
+                    '指纹',
+                    ...(docked ? [] : ['归属']),
+                    '来源',
+                  ]}
+                  isEmpty={result.assets.length === 0}
+                  empty={
+                    <EmptyState icon={SearchIcon} title="没有匹配的资产">
+                      本次查询未命中任何资产数据
+                    </EmptyState>
+                  }
+                >
+                  {result.assets.map((asset) => (
+                    <TableRow
+                      key={asset.id}
+                      className={cn('vl-clickable', docked && detail?.id === asset.id && 'vl-row-active')}
+                      tabIndex={0}
+                      aria-current={docked && detail?.id === asset.id ? 'true' : undefined}
+                      onClick={() => setSelectedAsset(asset)}
+                      onKeyDown={(e: React.KeyboardEvent) => {
+                        if (e.key !== 'Enter' || e.target !== e.currentTarget) return
+                        // the drawer takes the focus at once; the same key press must not then close it
+                        e.preventDefault()
+                        setSelectedAsset(asset)
+                      }}
+                    >
+                      <TableCell onClick={(e: React.MouseEvent) => e.stopPropagation()}>
+                        <Checkbox
+                          id={`${uid}select-${asset.id}`}
+                          labelText={`选择 ${asset.ip}:${asset.port}`}
+                          hideLabel
+                          checked={selectedMap.has(asset.id)}
+                          onChange={() => toggleRow(asset)}
                         />
-                        {asset.url && (
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-1 whitespace-nowrap">
+                          <span className="font-mono">
+                            {asset.ip}:{asset.port}
+                          </span>
                           <Button
                             kind="ghost"
                             size="sm"
                             hasIconOnly
-                            renderIcon={Launch}
-                            iconDescription={asset.url}
-                            href={asset.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            onClick={(e: React.MouseEvent) => e.stopPropagation()}
+                            renderIcon={Copy}
+                            iconDescription="复制 IP:Port"
+                            onClick={(e: React.MouseEvent) => {
+                              e.stopPropagation()
+                              copyAddress(asset)
+                            }}
                           />
-                        )}
-                      </div>
-                      {asset.status_code > 0 && (
-                        <Tag type={asset.status_code < 400 ? 'green' : 'warm-gray'} size="sm">
-                          HTTP {asset.status_code}
-                        </Tag>
-                      )}
-                    </TableCell>
-                    <TableCell className="max-w-[260px]">
-                      <div className="truncate" title={asset.title}>
-                        {asset.title || <span className="text-helper">-</span>}
-                      </div>
-                      {asset.domain && <div className="truncate font-mono text-xs text-secondary">{asset.domain}</div>}
-                    </TableCell>
-                    <TableCell className="max-w-[240px]">
-                      <div className="flex flex-wrap gap-1">
-                        {asset.service && <Tag type="outline" size="sm">{asset.service}</Tag>}
-                        {asset.product && <Tag type="gray" size="sm">{asset.product}</Tag>}
-                        {asset.components?.slice(0, 2).map((c) => (
-                          <Tag key={c} type="gray" size="sm">{c}</Tag>
-                        ))}
-                      </div>
-                    </TableCell>
-                    {!docked && (
-                      <TableCell className="max-w-[200px]">
-                        <div className="truncate">
-                          {[asset.country, asset.province, asset.city].filter(Boolean).join(' · ') || '-'}
+                          {asset.url && (
+                            <Button
+                              kind="ghost"
+                              size="sm"
+                              hasIconOnly
+                              renderIcon={Launch}
+                              iconDescription={asset.url}
+                              href={asset.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              onClick={(e: React.MouseEvent) => e.stopPropagation()}
+                            />
+                          )}
                         </div>
-                        {(asset.org || asset.isp) && (
-                          <div className="truncate text-xs text-secondary">{asset.org || asset.isp}</div>
+                        {asset.status_code > 0 && (
+                          <Tag type={asset.status_code < 400 ? 'green' : 'warm-gray'} size="sm">
+                            HTTP {asset.status_code}
+                          </Tag>
                         )}
                       </TableCell>
-                    )}
-                    <TableCell>
-                      <div className="flex flex-wrap gap-1">
-                        {asset.sources.map((src) => (
-                          <ProviderTag key={src} provider={src} label={ENGINE_NAMES[src] ?? src} />
-                        ))}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </SimpleTable>
+                      <TableCell className="max-w-[260px]">
+                        <div className="truncate" title={asset.title}>
+                          {asset.title || <span className="text-helper">-</span>}
+                        </div>
+                        {asset.domain && <div className="vl-support truncate font-mono">{asset.domain}</div>}
+                      </TableCell>
+                      <TableCell className="max-w-[240px]">
+                        <div className="flex flex-wrap gap-1">
+                          {asset.service && <Tag type="outline" size="sm">{asset.service}</Tag>}
+                          {asset.product && <Tag type="gray" size="sm">{asset.product}</Tag>}
+                          {asset.components?.slice(0, 2).map((c) => (
+                            <Tag key={c} type="gray" size="sm">{c}</Tag>
+                          ))}
+                        </div>
+                      </TableCell>
+                      {!docked && (
+                        <TableCell className="max-w-[200px]">
+                          <div className="truncate">
+                            {[asset.country, asset.province, asset.city].filter(Boolean).join(' · ') || '-'}
+                          </div>
+                          {(asset.org || asset.isp) && (
+                            <div className="vl-support truncate">{asset.org || asset.isp}</div>
+                          )}
+                        </TableCell>
+                      )}
+                      <TableCell>
+                        <div className="flex flex-wrap gap-1">
+                          {asset.sources.map((src) => (
+                            <ProviderTag key={src} provider={src} label={ENGINE_NAMES[src] ?? src} />
+                          ))}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </SimpleTable>
 
-              {result.browsable_limit && effectiveTotal > result.browsable_limit ? (
-                <div className="px-4 py-2 text-xs text-secondary">
-                  在线浏览前 {result.browsable_limit.toLocaleString()} 条（共 {effectiveTotal.toLocaleString()} 条），更多请用全量导出
-                </div>
-              ) : null}
-              <PaginationBar
-                page={page}
-                pageSize={result.page_size}
-                total={browsableTotal}
-                pageSizeOptions={pageSizes}
-                disabled={searchMutation.isPending}
-                onPageChange={(next) => runSearch({ targetPage: next, reuseLastReq: true })}
-                onPageSizeChange={changePageSize}
-              />
-            </section>
+                {result.browsable_limit && effectiveTotal > result.browsable_limit ? (
+                  <div className="vl-support vl-results-note">
+                    在线浏览前 {result.browsable_limit.toLocaleString()} 条（共 {effectiveTotal.toLocaleString()} 条），更多请用全量导出
+                  </div>
+                ) : null}
+                <PaginationBar
+                  page={page}
+                  pageSize={result.page_size}
+                  total={browsableTotal}
+                  pageSizeOptions={pageSizes}
+                  disabled={searchMutation.isPending}
+                  onPageChange={(next) => runSearch({ targetPage: next, reuseLastReq: true })}
+                  onPageSizeChange={changePageSize}
+                />
+              </div>
+            </div>
+          </section>
 
-            {docked && detail && (
-              <aside className="vl-detail" aria-label="资产详情">
-                <div className="flex items-start justify-between gap-2">
-                  <h2 className="vl-heading break-all font-mono">
-                    {detail.ip}:{detail.port}
-                  </h2>
-                  <IconButton kind="ghost" size="sm" label="关闭详情" align="left" onClick={() => setSelectedAsset(null)}>
-                    <Close />
-                  </IconButton>
-                </div>
-                <AssetDetail asset={detail} actions={detailActions(detail)} />
-              </aside>
-            )}
-          </div>
+          {docked && detail && (
+            <aside className="vl-detail" aria-label="资产详情">
+              <div className="flex items-start justify-between gap-2">
+                <h2 className="vl-heading break-all font-mono">
+                  {detail.ip}:{detail.port}
+                </h2>
+                <IconButton kind="ghost" size="sm" label="关闭详情" align="left" onClick={() => setSelectedAsset(null)}>
+                  <Close />
+                </IconButton>
+              </div>
+              <AssetDetail asset={detail} actions={detailActions(detail)} />
+            </aside>
+          )}
+        </div>
+      ) : searchMutation.isPending ? (
+        <div className="vl-state vl-state--panel">
+          <InlineLoading description="正在查询…" />
         </div>
       ) : (
-        <div className="vl-panel vl-empty">
+        <EmptyState icon={Radar} title="开始一次测绘查询" panel>
           输入域名、IP/网段或关键词即可直接检索，也可展开「高级筛选」组合多维条件
-        </div>
+        </EmptyState>
       )}
 
       {!docked && (
@@ -1186,10 +1200,12 @@ export function QueryWorkspace({
           asset={detail}
           open={onPage && Boolean(detail)}
           onOpenChange={(open) => !open && setSelectedAsset(null)}
+          className="vl-query-surface"
         />
       )}
 
       <FormModal
+        className="vl-query-surface"
         open={onPage && saveOpen}
         onClose={() => setSaveOpen(false)}
         title="收藏测绘语法"
@@ -1226,6 +1242,7 @@ export function QueryWorkspace({
       </FormModal>
 
       <FormModal
+        className="vl-query-surface"
         open={onPage && asyncExportOpen}
         onClose={() => setAsyncExportOpen(false)}
         title="全量 / 多页后台导出"
@@ -1326,7 +1343,7 @@ export function QueryWorkspace({
           />
         )}
 
-        <div className="text-xs text-secondary">
+        <div className="vl-support">
           {result && (
             <div>
               当前查询总命中约 <strong>{result.total.toLocaleString()}</strong> 条，本地已缓存{' '}
@@ -1348,6 +1365,7 @@ export function QueryWorkspace({
       </FormModal>
 
       <FormModal
+        className="vl-query-surface"
         open={onPage && projectOpen}
         onClose={() => setProjectOpen(false)}
         title="收藏资产到项目台账"

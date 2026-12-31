@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import { api } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
 import { describeQuery } from '@/lib/queryParser'
+import { Bookmark, RecentlyViewed } from '@carbon/icons-react'
+import { EmptyState } from '@/components/common/EmptyState'
 import { SidePanel } from '@/components/common/SidePanel'
 
 /** Saved and recent queries, one click away from the workspace. */
@@ -33,18 +35,20 @@ export function HistoryDrawer({
         }}
       >
         <span className="block truncate">{title}</span>
-        <span className="block truncate text-xs text-secondary">{sub}</span>
+        <span className="vl-support block truncate">{sub}</span>
       </button>
     </li>
   )
 
   return (
-    <SidePanel open={open} onClose={onClose} title="历史与收藏" label="测绘">
+    <SidePanel open={open} onClose={onClose} title="历史与收藏" label="测绘" className="vl-query-surface">
       <div className="flex flex-col gap-6">
         <section>
           <h3 className="vl-heading">收藏语法</h3>
           {!saved || saved.length === 0 ? (
-            <div className="vl-empty">暂无收藏语法</div>
+            <EmptyState icon={Bookmark} title="暂无收藏语法">
+              查询后点「收藏查询」，常用语法会列在这里
+            </EmptyState>
           ) : (
             <ul className="m-0 list-none p-0">
               {saved.map((q) => row(`s${q.id}`, q.name, describeQuery(q.query), q.query, q.provider))}
@@ -57,7 +61,9 @@ export function HistoryDrawer({
         <section>
           <h3 className="vl-heading">最近查询</h3>
           {!history || history.length === 0 ? (
-            <div className="vl-empty">暂无查询历史</div>
+            <EmptyState icon={RecentlyViewed} title="暂无查询历史">
+              发起过的查询会按时间列在这里
+            </EmptyState>
           ) : (
             <ul className="m-0 list-none p-0">
               {history
