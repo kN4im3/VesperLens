@@ -1,13 +1,12 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ContentSwitcher, Switch } from '@carbon/react'
 import { sevenDays, type TrendDay } from '@/components/dashboard/format'
 import type { DashboardStats } from '@/types'
 
 type Mode = 'daily' | 'total'
 
-const FOOT = 24 // room for the dates
-const HEAD = 8
-const END = 4 // keeps the last date inside the drawing
+const END = 4
+const compact = new Intl.NumberFormat('zh-CN', { notation: 'compact' })
 
 /** A round step so that about three gridlines cover the largest value. */
 function tickStep(max: number) {
@@ -28,6 +27,10 @@ export function QueryTrend({ stats, failed }: { stats?: DashboardStats; failed: 
   const [picked, setPicked] = useState<number | null>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
   const plot = useRef<HTMLDivElement>(null)
+  // The size and width of a date label as drawn, which follow the reader's text size.
+  const sample = useRef<SVGTextElement>(null)
+  const [text, setText] = useState({ size: 12, date: 36 })
+  const [, setFontsReady] = useState(false)
 
   const days = sevenDays(stats?.query_trend ?? [])
   const totals = cumulate(days)
@@ -47,20 +50,43 @@ export function QueryTrend({ stats, failed }: { stats?: DashboardStats; failed: 
     return () => observer.disconnect()
   }, [hasDays])
 
+  useEffect(() => {
+    document.fonts?.ready.then(() => setFontsReady(true))
+  }, [])
+  useLayoutEffect(() => {
+    const element = sample.current
+    if (!element) return
+    const next = {
+      size: parseFloat(getComputedStyle(element).fontSize),
+      date: Math.ceil(element.getComputedTextLength()),
+    }
+    setText((old) => (old.size === next.size && old.date === next.date ? old : next))
+  })
+
   const step = tickStep(Math.max(...values.map((v) => v ?? 0), 0))
   const top = step * Math.max(1, Math.ceil(Math.max(...values.map((v) => v ?? 0), 0) / step))
   const ticks = Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step)
 
-  // room for the widest y-axis label
-  const axis = Math.max(32, top.toLocaleString().length * 8 + 12)
+  // Room for the widest y-axis label. If that would take over a third of the plot (large numbers in
+  // large text), write the axis in 万 / 亿 instead.
+  const room = (label: string) => Math.max(32, Math.ceil((label.length * text.size * 2) / 3) + 12)
+  const short = room(top.toLocaleString()) > size.width * 0.35
+  const tickLabel = (v: number) => (short ? compact.format(v) : v.toLocaleString())
+  const axis = room(tickLabel(top))
+  const foot = text.size > 16 ? text.size * 2 : 24 // room for the dates
+  const head = text.size > 16 ? Math.ceil(text.size / 2) + 2 : 8
   const inner = Math.max(size.width - axis - END, 0)
   const column = days.length ? inner / days.length : 0
-  const base = size.height - FOOT
-  const y = (v: number) => base - (v / top) * (base - HEAD)
+  const base = size.height - foot
+  const y = (v: number) => base - (v / top) * (base - head)
   const x = (i: number) => axis + column * (i + 0.5)
   const bar = Math.min(24, column * 0.5)
-  // Narrow plots cannot fit every date: keep every other one, ending on the last.
-  const every = column < 44 ? 2 : 1
+  // Narrow plots cannot fit every date: keep every other one (fewer in large text), ending on the last.
+  // The first and last dates can be wider than the room beside their day, so they move inwards to
+  // stay whole, and the dates kept have to clear that shift as well.
+  const shift = Math.max(0, text.date / 2 + 1 - (END + column / 2))
+  const every = Math.max(column < 44 ? 2 : 1, column > 0 ? Math.ceil((text.date + 4 + shift) / column) : 1)
+  const labelX = (i: number) => Math.min(Math.max(x(i), text.date / 2 + 1), size.width - text.date / 2 - 1)
 
   const describe = (i: number) => {
     const d = days[i]
@@ -121,12 +147,15 @@ export function QueryTrend({ stats, failed }: { stats?: DashboardStats; failed: 
           <div ref={plot} className="vl-dash-plot">
             {size.width > 0 && (
               <svg width={size.width} height={size.height} aria-hidden="true">
-                <rect className="vl-dash-picked" x={axis + column * selected} y={HEAD} width={column} height={base - HEAD} />
+                <text ref={sample} className="vl-dash-tick vl-dash-tick--picked" visibility="hidden">
+                  00-00
+                </text>
+                <rect className="vl-dash-picked" x={axis + column * selected} y={head} width={column} height={base - head} />
                 {ticks.map((t) => (
                   <g key={t}>
                     <line className="vl-dash-grid" x1={axis} x2={size.width} y1={y(t)} y2={y(t)} />
                     <text className="vl-dash-tick" x={axis - 8} y={y(t)} textAnchor="end" dominantBaseline="middle">
-                      {t.toLocaleString()}
+                      {tickLabel(t)}
                     </text>
                   </g>
                 ))}
@@ -171,9 +200,9 @@ export function QueryTrend({ stats, failed }: { stats?: DashboardStats; failed: 
                     {((days.length - 1 - i) % every === 0 || i === selected) && (
                       <text
                         className={i === selected ? 'vl-dash-tick vl-dash-tick--picked' : 'vl-dash-tick'}
-                        // next to the selected date there is no room for its neighbours' labels
-                        visibility={every > 1 && i !== selected && Math.abs(i - selected) === 1 ? 'hidden' : undefined}
-                        x={x(i)}
+                        // near the selected date there is no room for its neighbours' labels
+                        visibility={i !== selected && Math.abs(i - selected) < every ? 'hidden' : undefined}
+                        x={labelX(i)}
                         y={size.height - 6}
                         textAnchor="middle"
                       >

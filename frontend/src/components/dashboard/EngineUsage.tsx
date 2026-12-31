@@ -69,6 +69,7 @@ export function EngineUsage({ quotas, quotasFailed, refreshing, refresh, stats, 
         <h3 className="vl-dash-support">近 7 日查询占比</h3>
         {items.length ? (
           <>
+            <p className="vl-dash-support">多引擎查询时每个引擎各计一次，含缓存命中和失败的查询。</p>
             <div className="vl-dash-bar" aria-hidden="true">
               {items.map((item) => (
                 <span key={item.key} className={item.fill} style={{ flexGrow: item.value }} />
@@ -78,7 +79,7 @@ export function EngineUsage({ quotas, quotasFailed, refreshing, refresh, stats, 
               {items.map((item) => (
                 <li key={item.key}>
                   <i className={`vl-dash-swatch ${item.fill}`} aria-hidden="true" />
-                  <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                  <span className="vl-dash-title vl-dash-grow">{item.name}</span>
                   <span className="vl-dash-support">{item.value.toLocaleString()} 次</span>
                   <span className="vl-dash-share-pct">{item.pct}%</span>
                 </li>
@@ -106,8 +107,8 @@ export function EngineUsage({ quotas, quotasFailed, refreshing, refresh, stats, 
 
 function QuotaTitle({ q }: { q: QuotaInfo }) {
   return (
-    <span className="flex items-center justify-between gap-2">
-      <span className="truncate">{q.display_name}</span>
+    <span className="vl-dash-quota">
+      <span className="vl-dash-title vl-dash-grow">{q.display_name}</span>
       {!q.enabled ? (
         <Tag type="warm-gray" size="sm">已关闭</Tag>
       ) : q.connected ? (
@@ -141,7 +142,8 @@ function QuotaDetail({ q }: { q: QuotaInfo }) {
           </div>
         ))}
       </dl>
-      <div className="vl-dash-support mt-2">状态：{q.message || '-'}</div>
+      {/* upstream error text can be one long unbroken string */}
+      <div className="vl-dash-support mt-2 break-all">状态：{q.message || '-'}</div>
       <div className="vl-dash-support">更新：{formatDateTime(q.checked_at)}</div>
     </div>
   )

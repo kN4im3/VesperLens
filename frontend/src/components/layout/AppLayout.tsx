@@ -1,5 +1,5 @@
 import { LogoMark, Wordmark } from '@/components/common/Logo'
-import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps, type ComponentType } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps, type ComponentType, useSyncExternalStore } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -48,6 +48,20 @@ const BadgedAction = HeaderGlobalAction as unknown as ComponentType<
 /** Alerts newer than this id have not been looked at in this browser. */
 const SEEN_ALERT_KEY = 'vesperlens_seen_alert'
 
+/** Phones where the wordmark and five 44px header actions do not both fit. */
+const CROWDED_HEADER = '(min-width: 374.5px) and (max-width: 389.98px)'
+
+function useMediaQuery(query: string) {
+  return useSyncExternalStore(
+    (onChange) => {
+      const list = window.matchMedia(query)
+      list.addEventListener('change', onChange)
+      return () => list.removeEventListener('change', onChange)
+    },
+    () => window.matchMedia(query).matches
+  )
+}
+
 export function AppLayout() {
   const navigate = useNavigate()
   const location = useLocation()
@@ -70,6 +84,11 @@ export function AppLayout() {
   // Header panels (notifications / account); at most one is open.
   const [panel, setPanel] = useState<'alerts' | 'user' | null>(null)
   const headerRef = useRef<HTMLDivElement | null>(null)
+  // The button that opened the menu or a panel, so closing it can hand the focus back.
+  const openerRef = useRef<HTMLElement | null>(null)
+  // There the theme switch moves into the account menu.
+  const themeInMenu = useMediaQuery(CROWDED_HEADER)
+  const themeLabel = theme === 'dark' ? '切换浅色模式' : '切换深色模式'
 
   const { data: alerts } = useQuery({
     queryKey: ['monitor-alerts'],
@@ -97,9 +116,14 @@ export function AppLayout() {
       if (headerRef.current && !headerRef.current.contains(e.target as Node)) setPanel(null)
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPanel(null)
+      if (e.key === 'Escape' && (panel || menuOpen)) {
+        setPanel(null)
+        setMenuOpen(false)
+        openerRef.current?.focus()
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
+        openerRef.current = document.activeElement as HTMLElement | null
         // Never open underneath another dialog; the same keys still close the palette itself.
         setPaletteOpen((v) => !v && !document.querySelector('.cds--modal.is-visible'))
       }
@@ -110,7 +134,7 @@ export function AppLayout() {
       document.removeEventListener('mousedown', onClickOutside)
       document.removeEventListener('keydown', onKey)
     }
-  }, [])
+  }, [panel, menuOpen])
 
   const toggleAlerts = () => {
     setPanel((p) => (p === 'alerts' ? null : 'alerts'))
@@ -153,7 +177,13 @@ export function AppLayout() {
 
   return (
     <>
-      <div ref={headerRef}>
+      <div
+        ref={headerRef}
+        onClickCapture={(e) => {
+          const opener = (e.target as Element).closest<HTMLElement>('.cds--header__action')
+          if (opener) openerRef.current = opener
+        }}
+      >
         <Header aria-label="VesperLens 资产测绘平台">
           <SkipToContent />
           <HeaderMenuButton
@@ -205,9 +235,11 @@ export function AppLayout() {
             >
               <Notification size={20} />
             </BadgedAction>
-            <HeaderGlobalAction aria-label={theme === 'dark' ? '切换浅色模式' : '切换深色模式'} onClick={toggleTheme}>
-              {theme === 'dark' ? <Light size={20} /> : <Asleep size={20} />}
-            </HeaderGlobalAction>
+            {!themeInMenu && (
+              <HeaderGlobalAction aria-label={themeLabel} onClick={toggleTheme}>
+                {theme === 'dark' ? <Light size={20} /> : <Asleep size={20} />}
+              </HeaderGlobalAction>
+            )}
             <HeaderGlobalAction
               aria-label="账号菜单"
               isActive={panel === 'user'}
@@ -219,7 +251,12 @@ export function AppLayout() {
             </HeaderGlobalAction>
           </HeaderGlobalBar>
 
-          <HeaderPanel aria-label="账号菜单" expanded={panel === 'user'} addFocusListeners={false}>
+          <HeaderPanel
+            aria-label="账号菜单"
+            expanded={panel === 'user'}
+            addFocusListeners={false}
+            className="vl-account-panel"
+          >
             {panel === 'user' && (
               <>
                 <div className="flex flex-col gap-1 p-4">
@@ -234,6 +271,11 @@ export function AppLayout() {
                 </div>
                 <Switcher aria-label="账号操作" expanded>
                   <SwitcherDivider />
+                  {themeInMenu && (
+                    <NavItem as="button" type="button" aria-label={themeLabel} onClick={toggleTheme}>
+                      {themeLabel}
+                    </NavItem>
+                  )}
                   <NavItem as={Link} to="/settings/tokens" aria-label="API Token 与 MCP">
                     API Token 与 MCP
                   </NavItem>
@@ -290,10 +332,14 @@ export function AppLayout() {
           </HeaderPanel>
 
           <SideNav
+            className="vl-sidenav"
             aria-label="导航菜单"
             expanded={menuOpen}
             isPersistent={false}
-            onOverlayClick={() => setMenuOpen(false)}
+            onOverlayClick={() => {
+              setMenuOpen(false)
+              openerRef.current?.focus()
+            }}
           >
             <SideNavItems>
               <HeaderSideNavItems>
@@ -325,7 +371,14 @@ export function AppLayout() {
         </Suspense>
       )}
 
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+      <CommandPalette
+        open={paletteOpen}
+        onClose={(dismissed) => {
+          setPaletteOpen(false)
+          // once the dialog has let go of the focus
+          if (dismissed) setTimeout(() => openerRef.current?.focus())
+        }}
+      />
 
       <FormModal
         open={pwdOpen}
