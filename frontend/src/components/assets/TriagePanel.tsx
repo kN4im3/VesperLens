@@ -1,14 +1,17 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Button, ProgressBar, TextArea } from '@carbon/react'
+import { Button, InlineLoading, ProgressBar, TextArea } from '@carbon/react'
 import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
+import { CheckmarkOutline } from '@carbon/icons-react'
+import { EmptyState } from '@/components/common/EmptyState'
 import type { Project, ProjectAsset } from '@/types'
 
+// One filled button, for the usual answer; the others are quieter.
 const VERDICTS = [
-  { status: 'critical', label: '高危', kind: 'danger' as const },
   { status: 'resolved', label: '已处置', kind: 'primary' as const },
-  { status: 'ignored', label: '忽略', kind: 'secondary' as const },
+  { status: 'critical', label: '高危', kind: 'danger--tertiary' as const },
+  { status: 'ignored', label: '忽略', kind: 'tertiary' as const },
 ]
 
 /** Review the pending assets of a project one at a time. */
@@ -46,11 +49,11 @@ export function TriagePanel({
   const total = handled + queue.length
 
   return (
-    <div className="vl-page">
+    <div className="vl-project">
       <div className="vl-page-header">
-        <div>
+        <div className="min-w-0 flex-1">
           <h2 className="vl-subtitle">逐条核查</h2>
-          <p className="vl-description">{project.name}</p>
+          <p className="vl-description break-words">{project.name}</p>
         </div>
         <Button kind="ghost" size="md" onClick={onExit}>
           退出
@@ -65,20 +68,25 @@ export function TriagePanel({
       />
 
       {!current ? (
-        <div className="vl-panel vl-empty flex flex-col items-center gap-4">
-          <span>
-            {skipped.length > 0 ? `本轮结束，还有 ${skipped.length} 个留到以后` : '待核查资产已全部处理完'}
-          </span>
-          <div className="vl-actions">
-            {skipped.length > 0 && (
-              <Button kind="tertiary" size="md" onClick={() => setSkipped([])}>
-                再看一遍跳过的
-              </Button>
-            )}
-            <Button size="md" onClick={onExit}>
-              回到台账
-            </Button>
-          </div>
+        <div className="vl-panel vl-blank">
+          <EmptyState
+            icon={CheckmarkOutline}
+            title={skipped.length > 0 ? '本轮结束' : '待核查资产已全部处理完'}
+            action={
+              <div className="vl-actions mt-2 justify-center">
+                {skipped.length > 0 && (
+                  <Button kind="tertiary" size="md" onClick={() => setSkipped([])}>
+                    再看一遍跳过的
+                  </Button>
+                )}
+                <Button size="md" onClick={onExit}>
+                  回到台账
+                </Button>
+              </div>
+            }
+          >
+            {skipped.length > 0 ? `还有 ${skipped.length} 个留到以后。` : undefined}
+          </EmptyState>
         </div>
       ) : (
         <section className="vl-panel vl-panel-body flex flex-col gap-4">
@@ -92,7 +100,7 @@ export function TriagePanel({
               </a>
             )}
           </div>
-          <dl className="vl-facts">
+          <dl className="vl-facts m-0">
             {[
               ['网站标题', current.title],
               ['域名', current.domain],
@@ -103,7 +111,7 @@ export function TriagePanel({
             ].map(([label, value]) => (
               <div key={label} className="min-w-0">
                 <dt className="vl-stat-label">{label}</dt>
-                <dd className="m-0 break-words">{value || '-'}</dd>
+                <dd className="m-0 break-words">{value || '—'}</dd>
               </div>
             ))}
           </dl>
@@ -115,7 +123,7 @@ export function TriagePanel({
             onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setNote({ id: current.id, text: e.target.value })}
             placeholder="记录复核结果、责任人或整改工单号"
           />
-          <div className="vl-actions">
+          <div className="vl-actions vl-verdicts">
             {VERDICTS.map((v) => (
               <Button
                 key={v.status}
@@ -127,9 +135,16 @@ export function TriagePanel({
                 {v.label}
               </Button>
             ))}
-            <Button kind="ghost" size="md" disabled={decide.isPending} onClick={() => setSkipped((l) => [...l, current.id])}>
+            <Button
+              className="vl-group-start"
+              kind="ghost"
+              size="md"
+              disabled={decide.isPending}
+              onClick={() => setSkipped((l) => [...l, current.id])}
+            >
               稍后再看
             </Button>
+            {decide.isPending && <InlineLoading className="w-auto" description="正在保存…" />}
           </div>
         </section>
       )}

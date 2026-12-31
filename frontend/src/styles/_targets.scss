@@ -42,7 +42,7 @@
   }
 
   // enlarged text: labels break onto a second line rather than widen the page
-  .vl-targets .vl-actions {
+  :is(.vl-targets, .vl-assets) .vl-actions {
     min-width: 0;
     max-width: 100%;
 

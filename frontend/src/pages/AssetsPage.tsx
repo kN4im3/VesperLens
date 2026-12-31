@@ -19,7 +19,7 @@ export function AssetsPage() {
   )
 
   return (
-    <div className="vl-page">
+    <div className="vl-page vl-assets">
       <h1 className="vl-title">资产</h1>
       <Tabs
         selectedIndex={index}
