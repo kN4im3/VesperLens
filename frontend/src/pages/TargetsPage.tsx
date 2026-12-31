@@ -186,10 +186,14 @@ export function TargetsPage() {
     onError: (e: Error) => toast.error(e.message),
   })
 
+  // Deleting takes the relations and assets with it, so it is asked about first.
+  const [deletingEnt, setDeletingEnt] = useState<Enterprise | null>(null)
+
   const deleteEntMutation = useMutation({
     mutationFn: api.deleteEnterprise,
     onSuccess: (_, id) => {
       toast.success('已删除企业档案')
+      setDeletingEnt(null)
       // Drop it from the list at once so another one is selected, and never ask for it again.
       qc.setQueryData<Enterprise[]>(['enterprises', ''], (list) => list?.filter((e) => e.id !== id))
       qc.invalidateQueries({ queryKey: ['enterprises'] })
@@ -375,7 +379,7 @@ export function TargetsPage() {
               onAggregate={(id) => select(id, { aggregate: '1' })}
               onOpenDetail={openEnterpriseDetail}
               onEdit={() => openEditEnt(selected)}
-              onDelete={() => deleteEntMutation.mutate(selected.id)}
+              onDelete={() => setDeletingEnt(selected)}
               onImport={openImport}
               onAddRelation={openAddRelationModal}
               onDeleteRelation={(relationId) => deleteRelMutation.mutate(relationId)}
@@ -391,6 +395,22 @@ export function TargetsPage() {
           )}
         </div>
       </div>
+
+      <FormModal
+        className="vl-targets-surface"
+        open={Boolean(deletingEnt)}
+        onClose={() => setDeletingEnt(null)}
+        title="删除企业"
+        danger
+        submitText="删除"
+        submitDisabled={deleteEntMutation.isPending}
+        onSubmit={() => deletingEnt && deleteEntMutation.mutate(deletingEnt.id)}
+      >
+        <p className="m-0 break-words">确认删除「{deletingEnt?.name}」吗？</p>
+        <p className="m-0 text-secondary">
+          它的股权关系和聚合资产会一并删除，备案记录保留但不再关联该企业。删除后无法恢复。
+        </p>
+      </FormModal>
 
       <FormModal
         className="vl-targets-surface"
