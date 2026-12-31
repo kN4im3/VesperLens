@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Button,
@@ -7,6 +7,8 @@ import {
   FileUploaderDropContainer,
   InlineLoading,
   InlineNotification,
+  OverflowMenu,
+  OverflowMenuItem,
   Search,
   Select,
   SelectItem,
@@ -14,13 +16,13 @@ import {
   TextInput,
 } from '@carbon/react'
 import { Add, Catalog, ChevronDown, ChevronUp, Download, Enterprise as EnterpriseIcon, Search as SearchIcon, Upload } from '@carbon/icons-react'
-import { Link } from 'react-router-dom'
 import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { EmptyState } from '@/components/common/EmptyState'
 import { LoadFailed, Loading } from '@/components/common/LoadStates'
 import { useGraphView } from '@/hooks/useGraphView'
+import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { PaginationBar } from '@/components/common/PaginationBar'
 import { EnterpriseDetailSheet } from '@/components/enterprise/EnterpriseDetailSheet'
 import { TargetDetail, type TargetView } from '@/components/targets/TargetDetail'
@@ -32,6 +34,8 @@ export function TargetsPage() {
   const qc = useQueryClient()
   const user = useAuthStore((s) => s.user)
   const canWrite = user?.role === 'admin' || user?.role === 'analyst'
+  const navigate = useNavigate()
+  const phone = useMediaQuery('(max-width: 41.98rem)')
   // The selected enterprise, its open tab and "start aggregating" live in the URL so they can be linked to.
   const [params, setParams] = useSearchParams()
 
@@ -284,20 +288,37 @@ export function TargetsPage() {
       <div className="vl-page-header">
         <h1 className="vl-title">目标企业</h1>
         <div className="vl-actions">
-          <Button as={Link} to="/targets/icp" kind="ghost" size="md" renderIcon={Catalog}>
-            全部备案记录
-          </Button>
-          <Button kind="ghost" size="md" renderIcon={Download} onClick={() => api.downloadEnterpriseTemplate()}>
-            下载模板
-          </Button>
+          {/* a phone has room for the two things that add data; the library moves into the menu */}
+          {!(phone && canWrite) && (
+            <Button as={Link} to="/targets/icp" kind="ghost" size="md" renderIcon={Catalog}>
+              全部备案记录
+            </Button>
+          )}
+          {/* the import dialog offers the template too, but only those who can import ever see it */}
+          {!canWrite && (
+            <Button kind="ghost" size="md" renderIcon={Download} onClick={() => api.downloadEnterpriseTemplate()}>
+              下载模板
+            </Button>
+          )}
           {canWrite && (
             <>
-              <Button kind="tertiary" size="md" renderIcon={Upload} onClick={openImport}>
-                导入 ENScan / Excel
+              <Button className="vl-group-start" kind="tertiary" size="md" renderIcon={Upload} onClick={openImport}>
+                导入数据
               </Button>
               <Button size="md" renderIcon={Add} onClick={openCreateEnt}>
                 新建企业
               </Button>
+              {phone && (
+                <OverflowMenu
+                  size="md"
+                  flipped
+                  aria-label="更多页面操作"
+                  iconDescription="更多页面操作"
+                  menuOptionsClass="vl-more-menu"
+                >
+                  <OverflowMenuItem itemText="全部备案记录" onClick={() => navigate('/targets/icp')} />
+                </OverflowMenu>
+              )}
             </>
           )}
         </div>
@@ -408,7 +429,7 @@ export function TargetsPage() {
             />
           ) : allEnterprises ? (
             <EmptyState icon={EnterpriseIcon} title="暂无企业档案" panel>
-              {canWrite ? '点击「新建企业」或「导入 ENScan / Excel」开始' : '当前账号为只读，暂时没有可查看的企业'}
+              {canWrite ? '点击「新建企业」或「导入数据」开始' : '当前账号为只读，暂时没有可查看的企业'}
             </EmptyState>
           ) : allError ? (
             <LoadFailed title="企业档案加载失败" error={allError} retry={retryAll} panel />
@@ -604,8 +625,8 @@ export function TargetsPage() {
         className="vl-targets-surface"
         open={importOpen}
         onClose={() => setImportOpen(false)}
-        title="导入 ENScan / Excel / CSV"
-        description="兼容 ENScan_GO 导出的多 Sheet Excel（企业信息 / 对外投资 / 控股企业 / 分支机构 / ICP备案）及平台标准导入模板。"
+        title="导入数据"
+        description="支持 .xlsx 和 .csv 文件：ENScan_GO 导出的多 Sheet Excel（企业信息 / 对外投资 / 控股企业 / 分支机构 / ICP备案），或按标准模板填写的表格。"
         cancelText="关闭"
       >
         <FileUploaderDropContainer
@@ -640,6 +661,8 @@ export function TargetsPage() {
         enterpriseId={detailEnterpriseId}
         open={detailOpen}
         canWrite={canWrite}
+        currentId={selected?.id}
+        currentTab={view}
         onOpenChange={setDetailOpen}
         onSelectEnterprise={(id) => setDetailEnterpriseId(id)}
         onSetGraphRoot={(id) => select(id, { view: 'graph' })}

@@ -1,14 +1,15 @@
 import { useEffect, useId, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Select, SelectItem, TableCell, TableRow, Tag, TextInput, Search, Checkbox } from '@carbon/react'
-import { Add, Catalog, Download, Radar, Search as SearchIcon, TrashCan } from '@carbon/icons-react'
+import { Button, MenuButton, MenuItem, Select, SelectItem, TableCell, TableRow, Tag, TextInput, Search, Checkbox } from '@carbon/react'
+import { Add, Catalog, Radar, Search as SearchIcon, TrashCan } from '@carbon/icons-react'
 import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
 import { EngineSelector, useSyncedEngineSelection } from '@/components/common/EngineSelector'
 import { PaginationBar } from '@/components/common/PaginationBar'
 import { useAuthStore } from '@/store/authStore'
+import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { EmptyState } from '@/components/common/EmptyState'
 import { LoadFailed, Loading } from '@/components/common/LoadStates'
 import type { ICPLookupResponse, ICPRecord } from '@/types'
@@ -26,6 +27,8 @@ const SOURCE_LABELS: Record<string, string> = {
 /** Filing records: the whole library, or those of one enterprise when `enterprise` is given. */
 export function IcpRecords({ enterprise }: { enterprise?: { id: number; name: string } }) {
   const uid = useId()
+  // on a phone the toolbar wraps to the left edge, so its menu has to open towards the right
+  const phone = useMediaQuery('(max-width: 41.98rem)')
   const enterpriseId = enterprise?.id ?? 0
   const navigate = useNavigate()
   const qc = useQueryClient()
@@ -265,14 +268,12 @@ export function IcpRecords({ enterprise }: { enterprise?: { id: number; name: st
           <h2 className="vl-heading">备案台账 ({totalRecords.toLocaleString()})</h2>
           {canWrite && (
             <div className="vl-actions">
-              <Button kind="ghost" size="sm" renderIcon={Download} onClick={() => exportRecords('xlsx')}>
-                导出 Excel
-              </Button>
-              <Button kind="ghost" size="sm" onClick={() => exportRecords('csv')}>
-                导出 CSV
-              </Button>
+              <MenuButton className="vl-menu-compact" label="导出" kind="ghost" size="sm" menuAlignment={phone ? 'bottom-start' : 'bottom-end'}>
+                <MenuItem label="导出 Excel" onClick={() => exportRecords('xlsx')} />
+                <MenuItem label="导出 CSV" onClick={() => exportRecords('csv')} />
+              </MenuButton>
               <Button kind={embedded ? 'tertiary' : 'primary'} size="sm" renderIcon={Add} onClick={() => setAddOpen(true)}>
-                手工新增备案
+                新增备案
               </Button>
             </div>
           )}
@@ -322,7 +323,7 @@ export function IcpRecords({ enterprise }: { enterprise?: { id: number; name: st
             </EmptyState>
           ) : (
             <EmptyState icon={Catalog} title="暂无 ICP 备案记录">
-              {canWrite ? '可使用上方「反查并入库」或在「目标企业」导入表格' : undefined}
+              {canWrite ? '可使用上方「反查并入库」或在「目标企业」使用「导入数据」' : undefined}
             </EmptyState>
           )
         ) : (

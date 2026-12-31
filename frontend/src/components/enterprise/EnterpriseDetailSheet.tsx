@@ -35,6 +35,9 @@ export interface EnterpriseDetailSheetProps {
   enterpriseId: number | null
   open: boolean
   canWrite?: boolean
+  /** The enterprise the page is showing, and on which tab: the graph is centred on it. */
+  currentId?: number
+  currentTab: 'graph' | 'icp' | 'assets'
   onOpenChange: (open: boolean) => void
   onSelectEnterprise: (id: number) => void
   onSetGraphRoot: (id: number) => void
@@ -47,6 +50,8 @@ export function EnterpriseDetailSheet({
   enterpriseId,
   open,
   canWrite,
+  currentId,
+  currentTab,
   onOpenChange,
   onSelectEnterprise,
   onSetGraphRoot,
@@ -66,6 +71,16 @@ export function EnterpriseDetailSheet({
   const parents = (detail?.relations ?? []).filter((r) => ent && r.child_id === ent.id)
   const children = (detail?.relations ?? []).filter((r) => ent && r.parent_id === ent.id)
   const icps = detail?.icp_records ?? []
+
+  // Centring on the enterprise the graph is already centred on does nothing while that graph is on
+  // screen. From another tab the same button is the way back to it.
+  const centre = (targetId: number, label: string) =>
+    targetId !== currentId ? label : currentTab === 'graph' ? null : '查看股权关系'
+  const goToCentre = (targetId: number) => {
+    onSetGraphRoot(targetId)
+    onOpenChange(false)
+  }
+  const ownCentreLabel = ent ? centre(ent.id, '设为图谱中心') : null
 
   const relationList = (items: EnterpriseRelationBrief[], direction: 'parent' | 'child', empty: string) => {
     if (items.length === 0) return <p className="vl-support vl-row">{empty}</p>
@@ -90,16 +105,11 @@ export function EnterpriseDetailSheet({
                 </div>
               </div>
               <div className="flex items-center">
-                <Button
-                  kind="ghost"
-                  size="sm"
-                  onClick={() => {
-                    onSetGraphRoot(otherId)
-                    onOpenChange(false)
-                  }}
-                >
-                  设为中心
-                </Button>
+                {centre(otherId, '设为中心') && (
+                  <Button kind="ghost" size="sm" onClick={() => goToCentre(otherId)}>
+                    {centre(otherId, '设为中心')}
+                  </Button>
+                )}
                 {canWrite && (
                   <Button
                     kind="danger--ghost"
@@ -149,22 +159,20 @@ export function EnterpriseDetailSheet({
             </span>
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => onAggregate(ent.id)}>
-              聚合测绘
-            </Button>
-            <Button
-              kind="tertiary"
-              size="sm"
-              renderIcon={ChartNetwork}
-              onClick={() => {
-                onSetGraphRoot(ent.id)
-                onOpenChange(false)
-              }}
-            >
-              设为图谱中心
-            </Button>
-          </div>
+          {(canWrite || ownCentreLabel) && (
+            <div className="flex flex-wrap gap-2">
+              {canWrite && (
+                <Button size="sm" onClick={() => onAggregate(ent.id)}>
+                  聚合资产
+                </Button>
+              )}
+              {ownCentreLabel && (
+                <Button kind="tertiary" size="sm" renderIcon={ChartNetwork} onClick={() => goToCentre(ent.id)}>
+                  {ownCentreLabel}
+                </Button>
+              )}
+            </div>
+          )}
 
           <Tabs>
             <TabList aria-label="企业详情">

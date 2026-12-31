@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Button,
@@ -6,6 +6,8 @@ import {
   InlineLoading,
   MenuButton,
   MenuItem,
+  OverflowMenu,
+  OverflowMenuItem,
   Search,
   Select,
   SelectItem,
@@ -27,14 +29,11 @@ import {
   ChartNetwork,
   Copy,
   DataBase,
-  Edit,
   FolderAdd,
   Launch,
   Link as LinkIcon,
   PlayFilledAlt,
-  TrashCan,
   Unlink,
-  Upload,
   View,
   Search as SearchIcon,
 } from '@carbon/icons-react'
@@ -139,6 +138,13 @@ export function TargetDetail({
 }) {
   const id = enterprise.id
   const setView = onViewChange
+  const moreRef = useRef<HTMLDivElement>(null)
+  // The menu item is gone once the menu shuts, so a dialog it opens could not give the focus back to
+  // it. Put the focus on the menu's own button first.
+  const fromMenu = (action: () => void) => () => {
+    moreRef.current?.querySelector('button')?.focus()
+    action()
+  }
   const qc = useQueryClient()
   const [scopeOpen, setScopeOpen] = useState(startAggregating)
   useEffect(() => {
@@ -398,23 +404,23 @@ export function TargetDetail({
               聚合资产
             </Button>
           )}
-          <Button kind="ghost" size="md" renderIcon={View} onClick={() => onOpenDetail(id)}>
-            详情
+          <Button className="vl-group-start" kind="ghost" size="md" renderIcon={View} onClick={() => onOpenDetail(id)}>
+            企业详情
           </Button>
           {canWrite && (
-            <>
-              <Button kind="ghost" size="md" hasIconOnly renderIcon={Edit} iconDescription="编辑企业" onClick={onEdit} />
-              {/* last and set apart: it deletes at once */}
-              <Button
-                className="vl-danger-apart"
-                kind="danger--ghost"
+            <div ref={moreRef}>
+              <OverflowMenu
                 size="md"
-                hasIconOnly
-                renderIcon={TrashCan}
-                iconDescription="删除企业"
-                onClick={onDelete}
-              />
-            </>
+                flipped
+                aria-label="更多企业操作"
+                iconDescription="更多企业操作"
+                menuOptionsClass="vl-more-menu"
+              >
+                <OverflowMenuItem itemText="编辑企业" onClick={fromMenu(onEdit)} />
+                {/* asks before it deletes anything */}
+                <OverflowMenuItem itemText="删除企业" isDelete hasDivider onClick={fromMenu(onDelete)} />
+              </OverflowMenu>
+            </div>
           )}
         </div>
       </div>
@@ -495,7 +501,7 @@ export function TargetDetail({
                 disabled={ providers.length === 0 || aggregateMutation.isPending}
                 onClick={() => aggregateMutation.mutate()}
               >
-                {aggregateMutation.isPending ? '聚合测绘中...' : '开始聚合'}
+                {aggregateMutation.isPending ? '正在聚合资产...' : '开始聚合'}
               </Button>
             )}
           </div>
@@ -591,14 +597,9 @@ export function TargetDetail({
                       </ContentSwitcher>
                     </div>
                     {canWrite && (
-                      <>
-                        <Button kind="ghost" size="sm" renderIcon={Upload} onClick={onImport}>
-                          导入
-                        </Button>
-                        <Button kind="tertiary" size="sm" renderIcon={LinkIcon} onClick={() => onAddRelation(id, 'child')}>
-                          添加关联关系
-                        </Button>
-                      </>
+                      <Button kind="ghost" size="sm" renderIcon={LinkIcon} onClick={() => onAddRelation(id, 'child')}>
+                        添加关联关系
+                      </Button>
                     )}
                   </div>
                 </div>
@@ -682,12 +683,16 @@ export function TargetDetail({
                                   <Button kind="ghost" size="sm" onClick={() => onOpenDetail(node.id)}>
                                     详情
                                   </Button>
-                                  <Button kind="ghost" size="sm" renderIcon={ChartNetwork} onClick={() => onSelect(node.id)}>
-                                    设为中心
-                                  </Button>
-                                  <Button kind="ghost" size="sm" onClick={() => onAggregate(node.id)}>
-                                    聚合
-                                  </Button>
+                                  {node.id !== id && (
+                                    <Button kind="ghost" size="sm" renderIcon={ChartNetwork} onClick={() => onSelect(node.id)}>
+                                      设为中心
+                                    </Button>
+                                  )}
+                                  {canWrite && (
+                                    <Button kind="ghost" size="sm" onClick={() => onAggregate(node.id)}>
+                                      聚合资产
+                                    </Button>
+                                  )}
                                 </div>
                               </li>
                             )
