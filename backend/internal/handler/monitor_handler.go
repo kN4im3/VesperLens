@@ -87,6 +87,10 @@ func (h *MonitorHandler) Create(c *gin.Context) {
 	}
 
 	webhookURL := strings.TrimSpace(req.WebhookURL)
+	if model.IsMaskedWebhookURL(webhookURL) {
+		Fail(c, http.StatusBadRequest, maskedWebhookMsg)
+		return
+	}
 	if webhookURL != "" {
 		if err := service.ValidateWebhookURL(webhookURL); err != nil {
 			Fail(c, http.StatusBadRequest, "Webhook 地址不合法: "+err.Error())
@@ -105,7 +109,7 @@ func (h *MonitorHandler) Create(c *gin.Context) {
 		IntervalMinutes: interval,
 		PageSize:        pageSize,
 		ChannelID:       channelID,
-		WebhookURL:      webhookURL,
+		WebhookURL:      model.WebhookURL(webhookURL),
 		WebhookType:     whType,
 		Enabled:         enabled,
 		NextRunAt:       &nextRun,
@@ -160,15 +164,20 @@ func (h *MonitorHandler) Update(c *gin.Context) {
 			task.ChannelID = &ch.ID
 		}
 	}
-	if req.WebhookURL != nil {
+	// A client that sends back the masked value it was given means "unchanged".
+	if req.WebhookURL != nil && strings.TrimSpace(*req.WebhookURL) != task.WebhookURL.Masked() {
 		webhookURL := strings.TrimSpace(*req.WebhookURL)
+		if model.IsMaskedWebhookURL(webhookURL) {
+			Fail(c, http.StatusBadRequest, maskedWebhookMsg)
+			return
+		}
 		if webhookURL != "" {
 			if err := service.ValidateWebhookURL(webhookURL); err != nil {
 				Fail(c, http.StatusBadRequest, "Webhook 地址不合法: "+err.Error())
 				return
 			}
 		}
-		task.WebhookURL = webhookURL
+		task.WebhookURL = model.WebhookURL(webhookURL)
 	}
 	if req.WebhookType != nil {
 		task.WebhookType = strings.TrimSpace(*req.WebhookType)

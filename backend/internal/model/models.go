@@ -207,7 +207,7 @@ type MonitorTask struct {
 	IntervalMinutes   int        `gorm:"not null;default:1440" json:"interval_minutes"`
 	PageSize          int        `gorm:"not null;default:50" json:"page_size"`
 	ChannelID         *uint      `gorm:"index" json:"channel_id"`
-	WebhookURL        string     `gorm:"size:512" json:"webhook_url"`
+	WebhookURL        WebhookURL `gorm:"size:512" json:"webhook_url"`
 	WebhookType       string     `gorm:"size:32;not null;default:'generic'" json:"webhook_type"` // generic, feishu, dingtalk, wecom
 	Enabled           bool       `gorm:"not null;default:true" json:"enabled"`
 	LastRunAt         *time.Time `json:"last_run_at"`
@@ -222,14 +222,14 @@ type MonitorTask struct {
 }
 
 type NotificationChannel struct {
-	ID         uint      `gorm:"primaryKey" json:"id"`
-	Name       string    `gorm:"size:128;not null" json:"name"`
-	Type       string    `gorm:"size:32;not null;default:'generic'" json:"type"` // generic, feishu, dingtalk, wecom
-	WebhookURL string    `gorm:"size:512;not null" json:"webhook_url"`
-	Enabled    bool      `gorm:"not null;default:true" json:"enabled"`
-	CreatedBy  string    `gorm:"size:64" json:"created_by"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	ID         uint       `gorm:"primaryKey" json:"id"`
+	Name       string     `gorm:"size:128;not null" json:"name"`
+	Type       string     `gorm:"size:32;not null;default:'generic'" json:"type"` // generic, feishu, dingtalk, wecom
+	WebhookURL WebhookURL `gorm:"size:512;not null" json:"webhook_url"`
+	Enabled    bool       `gorm:"not null;default:true" json:"enabled"`
+	CreatedBy  string     `gorm:"size:64" json:"created_by"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
 }
 
 type MonitorAlert struct {

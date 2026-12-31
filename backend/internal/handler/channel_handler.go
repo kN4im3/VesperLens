@@ -24,6 +24,8 @@ func NewChannelHandler(db *gorm.DB, monitorSvc *service.MonitorService, authSvc 
 	return &ChannelHandler{db: db, monitorSvc: monitorSvc, authSvc: authSvc}
 }
 
+const maskedWebhookMsg = "Webhook 地址是脱敏后的值，请填写完整地址"
+
 func isValidChannelType(t string) bool {
 	switch t {
 	case "feishu", "dingtalk", "wecom", "generic":
@@ -69,6 +71,10 @@ func (h *ChannelHandler) Create(c *gin.Context) {
 		return
 	}
 	whURL := strings.TrimSpace(req.WebhookURL)
+	if model.IsMaskedWebhookURL(whURL) {
+		Fail(c, http.StatusBadRequest, maskedWebhookMsg)
+		return
+	}
 	if err := service.ValidateWebhookURL(whURL); err != nil {
 		Fail(c, http.StatusBadRequest, "Webhook 地址不合法: "+err.Error())
 		return
@@ -82,7 +88,7 @@ func (h *ChannelHandler) Create(c *gin.Context) {
 	ch := model.NotificationChannel{
 		Name:       name,
 		Type:       chType,
-		WebhookURL: whURL,
+		WebhookURL: model.WebhookURL(whURL),
 		Enabled:    enabled,
 		CreatedBy:  user.Username,
 	}
@@ -133,13 +139,18 @@ func (h *ChannelHandler) Update(c *gin.Context) {
 		}
 		ch.Type = t
 	}
-	if req.WebhookURL != nil {
+	// A client that sends back the masked value it was given means "unchanged".
+	if req.WebhookURL != nil && strings.TrimSpace(*req.WebhookURL) != ch.WebhookURL.Masked() {
 		whURL := strings.TrimSpace(*req.WebhookURL)
+		if model.IsMaskedWebhookURL(whURL) {
+			Fail(c, http.StatusBadRequest, maskedWebhookMsg)
+			return
+		}
 		if err := service.ValidateWebhookURL(whURL); err != nil {
 			Fail(c, http.StatusBadRequest, "Webhook 地址不合法: "+err.Error())
 			return
 		}
-		ch.WebhookURL = whURL
+		ch.WebhookURL = model.WebhookURL(whURL)
 	}
 	if req.Enabled != nil {
 		ch.Enabled = *req.Enabled
@@ -180,7 +191,7 @@ func (h *ChannelHandler) Test(c *gin.Context) {
 		Fail(c, http.StatusNotFound, "通知渠道不存在")
 		return
 	}
-	if err := h.monitorSvc.SendTestWebhook(c.Request.Context(), ch.Type, ch.WebhookURL, ch.Name); err != nil {
+	if err := h.monitorSvc.SendTestWebhook(c.Request.Context(), ch.Type, string(ch.WebhookURL), ch.Name); err != nil {
 		Fail(c, http.StatusBadRequest, "测试推送失败: "+err.Error())
 		return
 	}

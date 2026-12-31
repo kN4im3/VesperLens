@@ -74,6 +74,9 @@ func Migrate(db *gorm.DB) error {
 	); err != nil {
 		return fmt.Errorf("auto migrate: %w", err)
 	}
+	if err := scrubStoredSecrets(db); err != nil {
+		return fmt.Errorf("scrub stored secrets: %w", err)
+	}
 	return nil
 }
 

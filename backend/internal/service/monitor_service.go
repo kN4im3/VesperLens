@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"strings"
@@ -230,11 +230,11 @@ func (s *MonitorService) RunTask(ctx context.Context, taskID uint) (*model.Monit
 func (s *MonitorService) resolveWebhookTarget(task *model.MonitorTask) (string, string) {
 	if task.ChannelID != nil && *task.ChannelID > 0 {
 		var ch model.NotificationChannel
-		if err := s.db.First(&ch, *task.ChannelID).Error; err == nil && ch.Enabled && strings.TrimSpace(ch.WebhookURL) != "" {
-			return ch.Type, strings.TrimSpace(ch.WebhookURL)
+		if err := s.db.First(&ch, *task.ChannelID).Error; err == nil && ch.Enabled && strings.TrimSpace(string(ch.WebhookURL)) != "" {
+			return ch.Type, strings.TrimSpace(string(ch.WebhookURL))
 		}
 	}
-	return task.WebhookType, strings.TrimSpace(task.WebhookURL)
+	return task.WebhookType, strings.TrimSpace(string(task.WebhookURL))
 }
 
 func (s *MonitorService) SendTestWebhook(ctx context.Context, webhookType, webhookURL, channelName string) error {
@@ -314,37 +314,39 @@ func buildWebhookPayload(webhookType, text string, genericPayload map[string]any
 	}
 }
 
+// dispatchWebhook posts payload to webhookURL. Its errors never contain the URL or the response
+// body, so callers may store and return them.
 func (s *MonitorService) dispatchWebhook(ctx context.Context, webhookURL string, payload any) error {
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return err
+		return deliveryError(err)
 	}
 
 	if err := ValidateWebhookURL(webhookURL); err != nil {
-		return fmt.Errorf("webhook 地址不安全: %w", err)
+		return errors.New(model.DeliveryErrorPrefix + "webhook 地址不安全或无效")
 	}
 
 	proxyURL := s.providerSvc.GetSetting("proxy_url", "")
 	client, err := NewSafeHTTPClient(15*time.Second, false, AllowPrivateWebhooks(), proxyURL)
 	if err != nil {
-		return err
+		// Can quote the proxy URL, which may hold a password.
+		return errors.New(model.DeliveryErrorPrefix + "代理配置无效")
 	}
 	defer client.CloseIdleConnections()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, webhookURL, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return deliveryError(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return deliveryError(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("webhook HTTP %d: %s", resp.StatusCode, string(respBody))
+		return fmt.Errorf("%swebhook HTTP %d", model.DeliveryErrorPrefix, resp.StatusCode)
 	}
 	return nil
 }
