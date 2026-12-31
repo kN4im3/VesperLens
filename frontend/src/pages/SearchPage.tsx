@@ -148,7 +148,7 @@ export function SearchPage() {
         </div>
         <TabPanels>
           {tabs.map((t) => (
-            <TabPanel key={t.id} className="!px-0 !pb-0">
+            <TabPanel key={t.id} className="!p-0">
               {/* Both modes stay mounted so switching back and forth loses nothing. */}
               <div hidden={t.mode !== 'single'}>
                 <QueryWorkspace

@@ -19,7 +19,6 @@ import {
   TableRow,
   Tag,
   TextInput,
-  Tile,
   Toggle,
 } from '@carbon/react'
 import {
@@ -27,6 +26,7 @@ import {
   ArrowUpRight,
   ChartNetwork,
   Copy,
+  DataBase,
   Edit,
   FolderAdd,
   Launch,
@@ -36,10 +36,13 @@ import {
   Unlink,
   Upload,
   View,
+  Search as SearchIcon,
 } from '@carbon/icons-react'
 import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
 import { EngineSelector, useSyncedEngineSelection } from '@/components/common/EngineSelector'
+import { EmptyState } from '@/components/common/EmptyState'
+import { LoadFailed, Loading } from '@/components/common/LoadStates'
 import { PaginationBar } from '@/components/common/PaginationBar'
 import { ProviderTag } from '@/components/common/ProviderTag'
 import { SimpleTable } from '@/components/common/SimpleTable'
@@ -139,7 +142,12 @@ export function TargetDetail({
   const [graphDirection, setGraphDirection] = useState<'both' | 'down' | 'up'>('both')
   const [graphViewMode, setGraphViewMode] = useState<'canvas' | 'list'>('canvas')
 
-  const { data: graphData, isFetching: graphLoading } = useQuery({
+  const {
+    data: graphData,
+    isFetching: graphLoading,
+    error: graphError,
+    refetch: retryGraph,
+  } = useQuery({
     queryKey: ['equity-graph', id, graphDepth, graphMinRatio, graphDirection],
     queryFn: () =>
       api.getEquityGraph(id, graphDepth, graphMinRatio, graphDirection),
@@ -199,7 +207,12 @@ export function TargetDetail({
     queryFn: api.listProjects,
   })
 
-  const { data: assetsPage, isFetching: assetsLoading } = useQuery({
+  const {
+    data: assetsPage,
+    isFetching: assetsLoading,
+    error: assetsError,
+    refetch: retryAssets,
+  } = useQuery({
     queryKey: ['enterprise-assets', id, assetFilter, page, pageSize],
     queryFn: () =>
       api.listEnterpriseAssetsPaged(id, {
@@ -283,16 +296,16 @@ export function TargetDetail({
   const relationRow = (edgeId: number, icon: 'up' | 'down', name: string | undefined, type: string, ratio: number) => {
     const Icon = icon === 'up' ? ArrowUpRight : ArrowDownRight
     return (
-      <div key={`${icon}-${edgeId}`} className="flex items-center justify-between gap-2 text-xs">
-        <span className="flex min-w-0 items-center gap-1">
+      <div key={`${icon}-${edgeId}`} className="vl-support flex items-center gap-2">
+        <span className="flex min-w-0 items-start gap-1">
           <Icon size={16} className="shrink-0" />
-          <span className="truncate text-secondary">
-            {icon === 'up' ? '控股方' : '下级'}: {name}
+          <span className="min-w-0 break-words">
+            {icon === 'up' ? '控股方' : '下级'}: {name}{' '}
+            <Tag type="gray" size="sm">
+              {REL_LABELS[type] || type}
+              {ratio > 0 ? ` ${ratio}%` : ''}
+            </Tag>
           </span>
-          <Tag type="gray" size="sm">
-            {REL_LABELS[type] || type}
-            {ratio > 0 ? ` ${ratio}%` : ''}
-          </Tag>
         </span>
         {canWrite && (
           <Button
@@ -309,25 +322,42 @@ export function TargetDetail({
     )
   }
 
-  const summary = lastSummary
+  const n = (v: number | undefined) => (v === undefined ? '—' : v.toLocaleString())
+  const summary: [string, string][] = lastSummary
     ? [
-        ['覆盖企业', lastSummary.company_count],
-        ['域名', lastSummary.domain_count],
-        ['备案记录', lastSummary.icp_count],
-        ['去重资产', lastSummary.total_assets],
+        ['覆盖企业', n(lastSummary.company_count)],
+        ['域名', n(lastSummary.domain_count)],
+        ['备案记录', n(lastSummary.icp_count)],
+        ['去重资产', n(lastSummary.total_assets)],
       ]
     : [
-        ['控股方 / 子公司', `${enterprise.parent_count ?? 0} / ${enterprise.subsidiary_count}`],
-        ['备案记录', enterprise.icp_count],
-        ['聚合资产', enterprise.asset_count],
+        ['控股方 / 子公司', `${n(enterprise.parent_count)} / ${n(enterprise.subsidiary_count)}`],
+        ['备案记录', n(enterprise.icp_count)],
+        ['聚合资产', n(enterprise.asset_count)],
       ]
 
+  const nodes = graphData?.nodes ?? []
+  const legend = (
+    <div className="vl-graph-legend vl-support">
+      <span>
+        <span className="vl-dot vl-dot--warning" /> 上游控股/股东 {graphData ? graphStats.upstream : '—'}
+      </span>
+      <span>
+        <span className="vl-dot vl-dot--info" /> 当前中心
+      </span>
+      <span>
+        <span className="vl-dot vl-dot--success" /> 下游子公司/关联 {graphData ? graphStats.downstream : '—'}
+      </span>
+      <span>关系连线 {graphData ? graphStats.edges : '—'}</span>
+    </div>
+  )
+
   return (
-    <div className="vl-page">
+    <div className="vl-page vl-target">
       <div className="vl-page-header">
-        <div className="min-w-0">
+        <div className="vl-target-id">
           <h2 className="vl-subtitle break-words">{enterprise.name}</h2>
-          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-secondary">
+          <div className="vl-support mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
             <Tag type="outline" size="sm">{enterprise.status || '存续'}</Tag>
             {enterprise.credit_code && <span className="font-mono">{enterprise.credit_code}</span>}
             {enterprise.legal_person && <span>法人 {enterprise.legal_person}</span>}
@@ -335,13 +365,26 @@ export function TargetDetail({
           </div>
         </div>
         <div className="vl-actions">
+          {canWrite && (
+            <Button
+              kind="tertiary"
+              size="md"
+              renderIcon={PlayFilledAlt}
+              aria-expanded={scopeOpen}
+              onClick={() => setScopeOpen((v) => !v)}
+            >
+              聚合资产
+            </Button>
+          )}
           <Button kind="ghost" size="md" renderIcon={View} onClick={() => onOpenDetail(id)}>
             详情
           </Button>
           {canWrite && (
             <>
               <Button kind="ghost" size="md" hasIconOnly renderIcon={Edit} iconDescription="编辑企业" onClick={onEdit} />
+              {/* last and set apart: it deletes at once */}
               <Button
+                className="vl-danger-apart"
                 kind="danger--ghost"
                 size="md"
                 hasIconOnly
@@ -349,9 +392,6 @@ export function TargetDetail({
                 iconDescription="删除企业"
                 onClick={onDelete}
               />
-              <Button size="md" renderIcon={PlayFilledAlt} aria-expanded={scopeOpen} onClick={() => setScopeOpen((v) => !v)}>
-                聚合资产
-              </Button>
             </>
           )}
         </div>
@@ -361,7 +401,7 @@ export function TargetDetail({
         <section className="vl-panel vl-panel-body flex flex-col gap-4" aria-label="聚合范围">
           <div>
             <h3 className="vl-heading">聚合范围</h3>
-            <p className="m-0 mt-1 text-xs text-secondary">
+            <p className="vl-support mt-1">
               串联「本企业 → 控股子公司 → 备案域名/备案号 → 多引擎去重」。优先复用本地缓存以节省积分。
             </p>
           </div>
@@ -440,16 +480,21 @@ export function TargetDetail({
         </section>
       )}
 
-      <div className="vl-stats">
-        {summary.map(([label, value]) => (
-          <Tile key={label}>
-            <div className="vl-stat-label">{label}</div>
-            <div className="vl-stat-value">{value}</div>
-          </Tile>
-        ))}
+      <div className="vl-strip-wrap">
+        <dl className="vl-strip" data-count={summary.length}>
+          {summary.map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd className="vl-strip-value" style={{ '--chars': value.length } as React.CSSProperties}>
+                {value}
+              </dd>
+            </div>
+          ))}
+        </dl>
       </div>
       {aggregateMutation.isPending && <InlineLoading description="正在聚合：展开股权、检索备案并向各引擎查询..." />}
 
+      <div className="vl-target-tabs">
       <Tabs
         selectedIndex={['graph', 'icp', 'assets'].indexOf(view)}
         onChange={({ selectedIndex }) => setView((['graph', 'icp', 'assets'] as const)[selectedIndex])}
@@ -460,56 +505,56 @@ export function TargetDetail({
           <Tab>资产</Tab>
         </TabList>
         <TabPanels>
-          <TabPanel className="!px-0">
+          <TabPanel className="!px-0 !pb-0">
             {view === 'graph' && (
-              <div className="flex flex-col gap-4">
-                <section className="vl-panel vl-panel-body flex flex-wrap items-end justify-between gap-4">
-                  <div className="flex flex-wrap items-end gap-4">
-                    <div className="w-44">
-                      <Select
-                        id="target-graph-direction"
-                        labelText="穿透方向"
-                        value={graphDirection}
-                        onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
-                          setGraphDirection(e.target.value as 'both' | 'down' | 'up')
-                        }
-                      >
-                        <SelectItem value="both" text="上下游全览" />
-                        <SelectItem value="down" text="仅看下游子公司" />
-                        <SelectItem value="up" text="仅看上游控股方" />
-                      </Select>
-                    </div>
-                    <div className="w-28">
-                      <Select
-                        id="target-graph-depth"
-                        labelText="穿透层级"
-                        value={graphDepth}
-                        onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setGraphDepth(Number(e.target.value))}
-                      >
-                        {[1, 2, 3, 4].map((n) => (
-                          <SelectItem key={n} value={n} text={`${n} 级`} />
-                        ))}
-                      </Select>
-                    </div>
-                    <div className="w-36">
-                      <Select
-                        id="target-graph-ratio"
-                        labelText="最低持股"
-                        value={graphMinRatio}
-                        onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setGraphMinRatio(Number(e.target.value))}
-                      >
-                        <SelectItem value={0} text="全部" />
-                        <SelectItem value={20} text="≥ 20%" />
-                        <SelectItem value={50} text="≥ 50% (控股)" />
-                        <SelectItem value={100} text="100% (全资)" />
-                      </Select>
-                    </div>
+              <section className="vl-panel vl-graph-panel" aria-label="股权关系">
+                <div className="vl-graph-bar">
+                  <div className="vl-graph-filters">
+                    <Select
+                      id="target-graph-direction"
+                      inline
+                      size="sm"
+                      labelText="穿透方向"
+                      value={graphDirection}
+                      onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
+                        setGraphDirection(e.target.value as 'both' | 'down' | 'up')
+                      }
+                    >
+                      <SelectItem value="both" text="上下游全览" />
+                      <SelectItem value="down" text="仅看下游子公司" />
+                      <SelectItem value="up" text="仅看上游控股方" />
+                    </Select>
+                    <Select
+                      id="target-graph-depth"
+                      inline
+                      size="sm"
+                      labelText="穿透层级"
+                      value={graphDepth}
+                      onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setGraphDepth(Number(e.target.value))}
+                    >
+                      {[1, 2, 3, 4].map((depth) => (
+                        <SelectItem key={depth} value={depth} text={`${depth} 级`} />
+                      ))}
+                    </Select>
+                    <Select
+                      id="target-graph-ratio"
+                      inline
+                      size="sm"
+                      labelText="最低持股"
+                      value={graphMinRatio}
+                      onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setGraphMinRatio(Number(e.target.value))}
+                    >
+                      <SelectItem value={0} text="全部" />
+                      <SelectItem value={20} text="≥ 20%" />
+                      <SelectItem value={50} text="≥ 50% (控股)" />
+                      <SelectItem value={100} text="100% (全资)" />
+                    </Select>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="w-56">
+                  <div className="vl-graph-actions">
+                    <div className="vl-graph-switch">
                       <ContentSwitcher
-                        size="md"
+                        size="sm"
                         selectedIndex={graphViewMode === 'canvas' ? 0 : 1}
                         onChange={({ name }: { name?: string | number }) => setGraphViewMode(name as 'canvas' | 'list')}
                       >
@@ -519,111 +564,109 @@ export function TargetDetail({
                     </div>
                     {canWrite && (
                       <>
-                        <Button kind="ghost" size="md" renderIcon={Upload} onClick={onImport}>
+                        <Button kind="ghost" size="sm" renderIcon={Upload} onClick={onImport}>
                           导入
                         </Button>
-                        <Button size="md" renderIcon={LinkIcon} onClick={() => onAddRelation(id, 'child')}>
+                        <Button kind="tertiary" size="sm" renderIcon={LinkIcon} onClick={() => onAddRelation(id, 'child')}>
                           添加关联关系
                         </Button>
                       </>
                     )}
                   </div>
-                </section>
-
-                {graphData && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Tag type="warm-gray" size="sm">上游控股公司 {graphStats.upstream} 家</Tag>
-                    <Tag type="blue" size="sm">下游子公司/关联 {graphStats.downstream} 家</Tag>
-                    <Tag type="gray" size="sm">关系连线 {graphStats.edges} 条</Tag>
-                  </div>
-                )}
+                </div>
 
                 {graphLoading ? (
-                  <div className="vl-panel vl-empty">
-                    <InlineLoading description="正在加载股权图谱..." className="justify-center" />
-                  </div>
-                ) : graphViewMode === 'canvas' && graphData ? (
+                  <Loading>正在加载股权图谱…</Loading>
+                ) : !graphData ? (
+                  <LoadFailed title="股权图谱加载失败" error={graphError} retry={retryGraph} />
+                ) : graphViewMode === 'canvas' ? (
                   <EquityGraphCanvas
                     graph={graphData}
                     canWrite={canWrite}
+                    legend={legend}
                     onSelectNode={(id) => onOpenDetail(id)}
                     onSetRoot={(id) => onSelect(id)}
                     onAddRelation={() => onAddRelation(id, 'child')}
                     onImport={onImport}
                   />
                 ) : (
-                  nodesByDepth.map(([depth, nodes]) => (
-                    <section key={depth}>
-                      <h3 className="vl-stat-label mb-2">
-                        {depth === 0
-                          ? '当前中心企业 (根节点)'
-                          : depth < 0
-                          ? `上游控股 / 股东 (上 ${Math.abs(depth)} 层 · ${nodes.length} 家)`
-                          : `下游子公司 / 关联 (第 ${depth} 层 · ${nodes.length} 家)`}
-                      </h3>
-                      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                        {nodes.map((node) => {
-                          const incoming = (graphData?.edges ?? []).filter((ed) => ed.child_id === node.id)
-                          const outgoing = (graphData?.edges ?? []).filter((ed) => ed.parent_id === node.id)
-                          return (
-                            <Tile key={node.id} className="flex flex-col gap-2">
-                              <div className="flex items-start justify-between gap-2">
-                                <button type="button" className="vl-text-button" onClick={() => onOpenDetail(node.id)}>
-                                  {node.name}
-                                </button>
-                                <Tag type="outline" size="sm">{node.status || '存续'}</Tag>
-                              </div>
-                              {node.credit_code && <div className="font-mono text-xs text-secondary">{node.credit_code}</div>}
-                              {incoming.map((ed) =>
-                                relationRow(
-                                  ed.id,
-                                  'up',
-                                  graphData?.nodes.find((n) => n.id === ed.parent_id)?.name,
-                                  ed.relation_type,
-                                  ed.holding_ratio
-                                )
-                              )}
-                              {outgoing.map((ed) =>
-                                relationRow(
-                                  ed.id,
-                                  'down',
-                                  graphData?.nodes.find((n) => n.id === ed.child_id)?.name,
-                                  ed.relation_type,
-                                  ed.holding_ratio
-                                )
-                              )}
-                              <div className="mt-auto text-xs text-helper">
-                                控股 {node.parent_count ?? 0} · 子 {node.subsidiary_count ?? 0} · ICP {node.icp_count} · 资产{' '}
-                                {node.asset_count}
-                              </div>
-                              <div className="flex">
-                                <Button kind="ghost" size="sm" onClick={() => onOpenDetail(node.id)}>
-                                  详情
-                                </Button>
-                                <Button kind="ghost" size="sm" renderIcon={ChartNetwork} onClick={() => onSelect(node.id)}>
-                                  设为中心
-                                </Button>
-                                <Button kind="ghost" size="sm" onClick={() => onAggregate(node.id)}>
-                                  聚合
-                                </Button>
-                              </div>
-                            </Tile>
-                          )
-                        })}
-                      </div>
-                    </section>
-                  ))
+                  <>
+                    <div className="vl-graph-legendbar">{legend}</div>
+                    {nodesByDepth.map(([depth, group]) => (
+                      <section key={depth}>
+                        <h3 className="vl-node-group vl-support">
+                          {depth === 0
+                            ? '当前中心企业 (根节点)'
+                            : depth < 0
+                            ? `上游控股 / 股东 (上 ${Math.abs(depth)} 层 · ${group.length} 家)`
+                            : `下游子公司 / 关联 (第 ${depth} 层 · ${group.length} 家)`}
+                        </h3>
+                        <ul className="m-0 list-none p-0">
+                          {group.map((node) => {
+                            const incoming = graphData.edges.filter((ed) => ed.child_id === node.id)
+                            const outgoing = graphData.edges.filter((ed) => ed.parent_id === node.id)
+                            return (
+                              <li key={node.id} className="vl-node-row">
+                                <div className="vl-node-main">
+                                  <div className="flex flex-wrap items-center gap-x-2">
+                                    <button type="button" className="vl-text-button" onClick={() => onOpenDetail(node.id)}>
+                                      {node.name}
+                                    </button>
+                                    <Tag type="outline" size="sm">{node.status || '存续'}</Tag>
+                                  </div>
+                                  {node.credit_code && <div className="vl-support font-mono">{node.credit_code}</div>}
+                                  <div className="vl-support">
+                                    控股 {node.parent_count ?? 0} · 子 {node.subsidiary_count ?? 0} · ICP {node.icp_count} ·
+                                    资产 {node.asset_count}
+                                  </div>
+                                  {incoming.map((ed) =>
+                                    relationRow(
+                                      ed.id,
+                                      'up',
+                                      nodes.find((x) => x.id === ed.parent_id)?.name,
+                                      ed.relation_type,
+                                      ed.holding_ratio
+                                    )
+                                  )}
+                                  {outgoing.map((ed) =>
+                                    relationRow(
+                                      ed.id,
+                                      'down',
+                                      nodes.find((x) => x.id === ed.child_id)?.name,
+                                      ed.relation_type,
+                                      ed.holding_ratio
+                                    )
+                                  )}
+                                </div>
+                                <div className="vl-node-actions">
+                                  <Button kind="ghost" size="sm" onClick={() => onOpenDetail(node.id)}>
+                                    详情
+                                  </Button>
+                                  <Button kind="ghost" size="sm" renderIcon={ChartNetwork} onClick={() => onSelect(node.id)}>
+                                    设为中心
+                                  </Button>
+                                  <Button kind="ghost" size="sm" onClick={() => onAggregate(node.id)}>
+                                    聚合
+                                  </Button>
+                                </div>
+                              </li>
+                            )
+                          })}
+                        </ul>
+                      </section>
+                    ))}
+                  </>
                 )}
-              </div>
+              </section>
             )}
           </TabPanel>
-          <TabPanel className="!px-0">
+          <TabPanel className="!px-0 !pb-0">
             {view === 'icp' && <IcpRecords enterprise={{ id, name: enterprise.name }} />}
           </TabPanel>
-          <TabPanel className="!px-0">
+          <TabPanel className="!px-0 !pb-0">
       <section className="vl-panel">
         <div className="vl-panel-header">
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
             <span>
               已沉淀 <strong>{totalAssets.toLocaleString()}</strong> 条聚合资产
             </span>
@@ -633,7 +676,7 @@ export function TargetDetail({
           </div>
 
           <div className="vl-actions">
-            <div className="w-64">
+            <div className="w-64 max-w-full">
               <Search
                 id="target-asset-filter"
                 size="sm"
@@ -677,80 +720,94 @@ export function TargetDetail({
           </div>
         </div>
 
-        <SimpleTable
-          label="聚合资产"
-          headers={['资产地址 (IP:Port)', '网站标题 / 域名', '服务与组件', '命中来源 (关联路径)', '来源引擎']}
-          isEmpty={assetsLoading || savedAssets.length === 0}
-          empty={assetsLoading ? '加载中...' : '当前企业暂无聚合资产，点击上方「聚合资产」开始收集'}
-        >
-          {savedAssets.map((a) => (
-            <TableRow
-              key={a.id}
-              className="vl-clickable"
-              tabIndex={0}
-              onClick={() => setSelectedAsset(toAsset(a))}
-              onKeyDown={(e: React.KeyboardEvent) => {
-                if (e.key !== 'Enter' || e.target !== e.currentTarget) return
-                // the drawer takes the focus at once; the same key press must not then close it
-                e.preventDefault()
-                setSelectedAsset(toAsset(a))
-              }}
-            >
-              <TableCell>
-                <div className="flex items-center gap-1 whitespace-nowrap">
-                  <span className="font-mono">
-                    {a.ip}:{a.port}
-                  </span>
-                  <Button
-                    kind="ghost"
-                    size="sm"
-                    hasIconOnly
-                    renderIcon={Copy}
-                    iconDescription="复制 IP:Port"
-                    onClick={(e: React.MouseEvent) => {
-                      e.stopPropagation()
-                      navigator.clipboard.writeText(`${a.ip}:${a.port}`)
-                      toast.success(`已复制 ${a.ip}:${a.port}`)
-                    }}
-                  />
-                  {a.url && (
+        {assetsLoading ? (
+          <Loading />
+        ) : savedAssets.length === 0 ? (
+          assetsError ? (
+            <LoadFailed title="聚合资产加载失败" error={assetsError} retry={retryAssets} />
+          ) : assetFilter ? (
+            <EmptyState icon={SearchIcon} title="没有匹配的资产">
+              换个关键词再试
+            </EmptyState>
+          ) : (
+            <EmptyState icon={DataBase} title="当前企业暂无聚合资产">
+              {canWrite ? '点击上方「聚合资产」开始收集' : undefined}
+            </EmptyState>
+          )
+        ) : (
+          <SimpleTable
+            label="聚合资产"
+            headers={['资产地址 (IP:Port)', '网站标题 / 域名', '服务与组件', '命中来源 (关联路径)', '来源引擎']}
+          >
+            {savedAssets.map((a) => (
+              <TableRow
+                key={a.id}
+                className="vl-clickable"
+                tabIndex={0}
+                onClick={() => setSelectedAsset(toAsset(a))}
+                onKeyDown={(e: React.KeyboardEvent) => {
+                  if (e.key !== 'Enter' || e.target !== e.currentTarget) return
+                  // the drawer takes the focus at once; the same key press must not then close it
+                  e.preventDefault()
+                  setSelectedAsset(toAsset(a))
+                }}
+              >
+                <TableCell>
+                  <div className="flex items-center gap-1 whitespace-nowrap">
+                    <span className="font-mono">
+                      {a.ip}:{a.port}
+                    </span>
                     <Button
                       kind="ghost"
                       size="sm"
                       hasIconOnly
-                      renderIcon={Launch}
-                      iconDescription="在新标签页打开"
-                      href={a.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      onClick={(e: React.MouseEvent) => e.stopPropagation()}
+                      renderIcon={Copy}
+                      iconDescription="复制 IP:Port"
+                      onClick={(e: React.MouseEvent) => {
+                        e.stopPropagation()
+                        navigator.clipboard.writeText(`${a.ip}:${a.port}`)
+                        toast.success(`已复制 ${a.ip}:${a.port}`)
+                      }}
                     />
-                  )}
-                </div>
-              </TableCell>
-              <TableCell className="max-w-[260px]">
-                <div className="truncate">{a.title || '-'}</div>
-                {a.domain && <div className="truncate font-mono text-xs text-secondary">{a.domain}</div>}
-              </TableCell>
-              <TableCell>
-                <div className="flex flex-wrap gap-1">
-                  {a.service && <Tag type="outline" size="sm">{a.service}</Tag>}
-                  {a.product && <Tag type="gray" size="sm">{a.product}</Tag>}
-                </div>
-              </TableCell>
-              <TableCell className="max-w-[260px] truncate" title={a.matched_via}>
-                {a.matched_via || '-'}
-              </TableCell>
-              <TableCell>
-                <div className="flex flex-wrap gap-1">
-                  {a.sources.split(',').filter(Boolean).map((src) => (
-                    <ProviderTag key={src} provider={src} />
-                  ))}
-                </div>
-              </TableCell>
-            </TableRow>
-          ))}
-        </SimpleTable>
+                    {a.url && (
+                      <Button
+                        kind="ghost"
+                        size="sm"
+                        hasIconOnly
+                        renderIcon={Launch}
+                        iconDescription="在新标签页打开"
+                        href={a.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(e: React.MouseEvent) => e.stopPropagation()}
+                      />
+                    )}
+                  </div>
+                </TableCell>
+                <TableCell className="max-w-[260px]">
+                  <div className="truncate" title={a.title}>{a.title || '-'}</div>
+                  {a.domain && <div className="vl-support truncate font-mono">{a.domain}</div>}
+                </TableCell>
+                <TableCell>
+                  <div className="flex flex-wrap gap-1">
+                    {a.service && <Tag type="outline" size="sm">{a.service}</Tag>}
+                    {a.product && <Tag type="gray" size="sm">{a.product}</Tag>}
+                  </div>
+                </TableCell>
+                <TableCell className="max-w-[260px] truncate" title={a.matched_via}>
+                  {a.matched_via || '-'}
+                </TableCell>
+                <TableCell>
+                  <div className="flex flex-wrap gap-1">
+                    {a.sources.split(',').filter(Boolean).map((src) => (
+                      <ProviderTag key={src} provider={src} />
+                    ))}
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </SimpleTable>
+        )}
         <PaginationBar
           page={page}
           pageSize={assetsPage?.page_size || pageSize}
@@ -767,14 +824,17 @@ export function TargetDetail({
           </TabPanel>
         </TabPanels>
       </Tabs>
+      </div>
 
       <AssetDetailSheet
         asset={selectedAsset}
         open={Boolean(selectedAsset)}
         onOpenChange={(open) => !open && setSelectedAsset(null)}
+        className="vl-targets-surface"
       />
 
       <FormModal
+        className="vl-targets-surface"
         open={projectOpen}
         onClose={() => setProjectOpen(false)}
         title="将企业聚合资产收藏到项目台账"

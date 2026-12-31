@@ -1,90 +1,8 @@
 // The mapping page. Scoped to .vl-query and, for the drawers and dialogs it opens (which are portalled
-// to <body>), to .vl-query-surface.
+// to <body>), to .vl-query-surface. Palette, type, states and touch sizes are in _refined.scss.
 @use '@carbon/react/scss/breakpoint' as *;
-@use 'tokens' as *;
 
 @layer components {
-  html.cds--white .vl-content:has(> .vl-query:not([hidden])) {
-    background: #f4f4f4;
-  }
-
-  html.cds--white .vl-query,
-  html.cds--white .vl-query-surface {
-    @include light-text;
-    // full strength, and still clearly not a typed value or a control that works
-    --cds-text-placeholder: #6f6f6f;
-    --cds-text-disabled: #8d8d8d;
-    --cds-icon-disabled: #8d8d8d;
-  }
-
-  html.cds--white .vl-query,
-  html.cds--white .vl-query-surface {
-    @include light-surfaces;
-
-    // fields and nested blocks step down from the white surfaces they sit on
-    --cds-field-01: #f4f4f4;
-    --cds-field-02: #f4f4f4;
-    --cds-layer-02: #f4f4f4;
-    --cds-layer-accent-01: #f4f4f4;
-    --cds-layer-accent: #f4f4f4;
-  }
-
-  // Carbon draws dark placeholders at 40% strength, about 3:1 on a field
-  html.cds--g100 .vl-query,
-  html.cds--g100 .vl-query-surface {
-    --cds-text-placeholder: #a8a8a8;
-  }
-
-  .vl-query {
-    color: var(--cds-text-primary);
-  }
-
-  // ---- type ---------------------------------------------------------------
-  .vl-support {
-    margin: 0;
-    color: var(--cds-text-secondary);
-    font-size: 0.8125rem;
-    line-height: 1.4;
-    letter-spacing: 0;
-  }
-
-  .vl-query,
-  .vl-query-surface {
-    font-variant-numeric: tabular-nums;
-
-    .cds--label,
-    .vl-stat-label {
-      font-size: 0.8125rem;
-    }
-  }
-
-  @media (max-width: 41.98rem) {
-    .vl-support,
-    .vl-query .cds--label,
-    .vl-query .vl-stat-label,
-    .vl-query-surface .cds--label,
-    .vl-query-surface .vl-stat-label {
-      font-size: 0.75rem;
-    }
-  }
-
-  // ---- controls -------------------------------------------------------------
-  // Secondary actions read as text with an icon; blue is left to the primary action and real links.
-  .vl-query .cds--btn--ghost:not(.cds--btn--icon-only),
-  .vl-query-surface .cds--btn--ghost:not(.cds--btn--icon-only) {
-    padding-inline: calc(0.75rem - 1px);
-    color: var(--cds-text-primary);
-
-    svg {
-      fill: currentColor;
-    }
-
-    &:disabled,
-    &:hover:disabled {
-      color: var(--cds-text-disabled);
-    }
-  }
-
   .vl-query .vl-flush-start {
     margin-inline-start: -0.75rem;
   }
@@ -219,25 +137,6 @@
   }
 
   // the page controls move to a second line rather than past the edge
-  .vl-results .cds--pagination {
-    flex-wrap: wrap;
-    block-size: auto;
-
-    .cds--pagination__left {
-      flex-wrap: wrap;
-      min-width: 0;
-    }
-
-    .cds--pagination__items-count {
-      min-width: 0;
-      white-space: normal;
-    }
-
-    .cds--pagination__right {
-      margin-inline-start: auto;
-    }
-  }
-
   // Filters by value: one column with rules between the groups, not a stack of cards.
   .vl-facets {
     > section {
@@ -269,41 +168,6 @@
     }
   }
 
-  // ---- empty and loading ------------------------------------------------------
-  .vl-state {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 0.5rem;
-    padding: 3rem 1rem;
-    text-align: center;
-
-    > svg {
-      margin-block-end: 0.5rem;
-      fill: var(--cds-text-secondary);
-    }
-
-    p {
-      margin: 0;
-      max-width: 30rem;
-    }
-  }
-
-  .vl-state--panel {
-    min-height: 16rem;
-    background: var(--cds-layer-01);
-
-    .cds--inline-loading {
-      width: auto;
-    }
-  }
-
-  // ---- drawers ----------------------------------------------------------------
-  .vl-query-surface .vl-state {
-    padding-block: 2rem;
-  }
-
   // the four tabs of the asset detail are a pixel too wide for the narrowest phones
   @media (max-width: 23.4rem) {
     .vl-query-surface .cds--tabs__nav-link {
@@ -316,82 +180,6 @@
     // 44px rows already stand apart; the usual gaps on top of them push the results off a phone
     .vl-querybar {
       gap: 0.5rem;
-    }
-
-    .vl-query,
-    .vl-query-surface {
-      .cds--btn {
-        min-block-size: 2.75rem;
-        align-items: center;
-      }
-
-      .cds--btn--icon-only {
-        justify-content: center;
-        inline-size: 2.75rem;
-        padding: 0;
-      }
-
-      .cds--content-switcher {
-        block-size: 2.75rem;
-      }
-
-      .cds--text-input,
-      .cds--select-input,
-      .cds--search-input,
-      .cds--number input[type='number'] {
-        min-block-size: 2.75rem;
-      }
-
-      // the drawn box is positioned from the top, so it moves down with the text
-      .cds--checkbox-label,
-      .cds--data-table .cds--checkbox-label {
-        min-inline-size: 2.75rem;
-        min-block-size: 2.75rem;
-        padding-block: 0.75rem;
-
-        &::before {
-          inset-block-start: 0.8125rem;
-        }
-
-        &::after {
-          inset-block-start: 1.15625rem;
-        }
-      }
-
-      .cds--checkbox:indeterminate + .cds--checkbox-label::after {
-        inset-block-start: 1.375rem;
-      }
-
-      .cds--tabs__nav-link {
-        min-block-size: 2.75rem;
-      }
-
-      .cds--pagination,
-      .cds--pagination__button,
-      .cds--pagination__right .cds--select-input {
-        min-block-size: 2.75rem;
-      }
-
-      .cds--pagination__button {
-        min-inline-size: 2.75rem;
-      }
-
-      .cds--snippet button {
-        min-block-size: 2.75rem;
-        min-inline-size: 2.75rem;
-      }
-
-      .vl-facet,
-      .vl-list-button {
-        min-block-size: 2.75rem;
-      }
-
-      a.cds--link {
-        display: inline-flex;
-        align-items: center;
-        min-block-size: 2.75rem;
-        min-inline-size: 2.75rem;
-      }
     }
   }
 }

@@ -1,6 +1,7 @@
-import { useLayoutEffect, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ComposedModal, ModalBody, ModalHeader } from '@carbon/react'
+import { useReturnFocus } from '@/hooks/useReturnFocus'
 import { cn } from '@/lib/utils'
 
 /**
@@ -24,14 +25,7 @@ export function SidePanel({
   className?: string
   children: ReactNode
 }) {
-  // Hand the focus back to whatever opened the drawer. A layout effect runs before the dialog takes it.
-  useLayoutEffect(() => {
-    if (!open) return
-    const opener = document.activeElement as HTMLElement | null
-    return () => {
-      setTimeout(() => opener?.isConnected && opener.focus())
-    }
-  }, [open])
+  useReturnFocus(open)
 
   if (typeof document === 'undefined') return null
   return createPortal(

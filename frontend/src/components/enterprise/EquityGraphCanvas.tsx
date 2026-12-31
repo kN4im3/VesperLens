@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@carbon/react'
 import { CenterToFit, Link as LinkIcon, Upload, ZoomIn, ZoomOut } from '@carbon/icons-react'
 import type { EquityGraphEdge, EquityGraphNode, EquityGraphResponse } from '@/types'
@@ -231,6 +231,8 @@ function computeEdgeGeometry(
 export interface EquityGraphCanvasProps {
   graph: EquityGraphResponse
   canWrite?: boolean
+  /** The key to the colours, shown beside the zoom controls so that it never covers a node. */
+  legend?: ReactNode
   onSelectNode: (nodeId: number) => void
   onSetRoot: (nodeId: number) => void
   onAddRelation?: () => void
@@ -240,6 +242,7 @@ export interface EquityGraphCanvasProps {
 export function EquityGraphCanvas({
   graph,
   canWrite,
+  legend,
   onSelectNode,
   onSetRoot,
   onAddRelation,
@@ -343,282 +346,279 @@ export function EquityGraphCanvas({
   const onlyRoot = graph.nodes.length <= 1 && graph.edges.length === 0
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="vl-panel relative overflow-hidden">
-        {/* Top-left legend */}
-        <div className="vl-graph-overlay pointer-events-none left-3 top-3 px-3 py-2 text-xs text-secondary">
-          <span className="inline-flex items-center gap-1">
-            <span className="vl-dot vl-dot--warning" /> 上游控股/股东
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="vl-dot vl-dot--info" /> 当前中心
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="vl-dot vl-dot--success" /> 下游子公司/关联
-          </span>
-          <span className="hidden sm:inline">· 单击节点看详情 · 双击设为中心 · 拖拽平移</span>
-        </div>
-
-        {/* Top-right zoom controls */}
-        <div className="vl-graph-overlay right-3 top-3">
+    <>
+      <div className="vl-graph-legendbar">
+        {legend}
+        <span className="vl-support vl-graph-hint">单击节点看详情 · 双击设为中心 · 拖拽平移</span>
+        <div className="vl-graph-zoom">
           <Button kind="ghost" size="sm" hasIconOnly renderIcon={ZoomOut} iconDescription="缩小" onClick={() => zoomBy(0.85)} />
-          <span className="w-11 text-center text-xs tabular-nums text-secondary">{Math.round(scale * 100)}%</span>
+          <span className="vl-support w-11 text-center">{Math.round(scale * 100)}%</span>
           <Button kind="ghost" size="sm" hasIconOnly renderIcon={ZoomIn} iconDescription="放大" onClick={() => zoomBy(1.18)} />
           <Button kind="ghost" size="sm" hasIconOnly renderIcon={CenterToFit} iconDescription="自适应居中" onClick={fitToView} />
         </div>
+      </div>
 
-        {/* Interactive SVG viewport */}
-        <div
-          ref={containerRef}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
-          className={`vl-graph-viewport h-[480px] w-full select-none overflow-hidden sm:h-[540px] ${
-            dragging ? 'cursor-grabbing' : 'cursor-grab'
-          }`}
+      {/* Interactive SVG viewport */}
+      <div
+        ref={containerRef}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        className={`vl-graph-viewport w-full select-none overflow-hidden ${
+          dragging ? 'cursor-grabbing' : 'cursor-grab'
+        }`}
+      >
+        <svg
+          width="100%"
+          height="100%"
+          className="block"
         >
-          <svg
-            width="100%"
-            height="100%"
-            className="block"
-          >
-            <defs>
-              <marker
-                id="arrow-investment"
-                markerWidth="8"
-                markerHeight="8"
-                refX="7"
-                refY="4"
-                orient="auto"
-              >
-                <path d="M0,1 L7,4 L0,7 Z" style={{ fill: EDGE_INVESTMENT }} />
-              </marker>
-              <marker
-                id="arrow-branch"
-                markerWidth="8"
-                markerHeight="8"
-                refX="7"
-                refY="4"
-                orient="auto"
-              >
-                <path d="M0,1 L7,4 L0,7 Z" style={{ fill: EDGE_BRANCH }} />
-              </marker>
-              <marker
-                id="arrow-affiliate"
-                markerWidth="8"
-                markerHeight="8"
-                refX="7"
-                refY="4"
-                orient="auto"
-              >
-                <path d="M0,1 L7,4 L0,7 Z" style={{ fill: EDGE_AFFILIATE }} />
-              </marker>
-            </defs>
+          <defs>
+            <marker
+              id="arrow-investment"
+              markerWidth="8"
+              markerHeight="8"
+              refX="7"
+              refY="4"
+              orient="auto"
+            >
+              <path d="M0,1 L7,4 L0,7 Z" style={{ fill: EDGE_INVESTMENT }} />
+            </marker>
+            <marker
+              id="arrow-branch"
+              markerWidth="8"
+              markerHeight="8"
+              refX="7"
+              refY="4"
+              orient="auto"
+            >
+              <path d="M0,1 L7,4 L0,7 Z" style={{ fill: EDGE_BRANCH }} />
+            </marker>
+            <marker
+              id="arrow-affiliate"
+              markerWidth="8"
+              markerHeight="8"
+              refX="7"
+              refY="4"
+              orient="auto"
+            >
+              <path d="M0,1 L7,4 L0,7 Z" style={{ fill: EDGE_AFFILIATE }} />
+            </marker>
+          </defs>
 
-            <g transform={`translate(${pan.x}, ${pan.y}) scale(${scale})`}>
-              {/* Horizontal layer bands & left depth labels */}
-              {layout.layers.map((layer) => {
-                const label =
-                  layer.depth === 0
-                    ? '当前中心企业'
-                    : layer.depth < 0
-                    ? `上游控股 (上 ${Math.abs(layer.depth)} 层)`
-                    : `下游子公司 (第 ${layer.depth} 层)`
-                const accent = layer.depth === 0 ? CENTER : 'var(--cds-text-secondary)'
-                return (
-                  <g key={`layer-${layer.depth}`}>
-                    <line
-                      x1={16}
-                      y1={layer.y + NODE_H / 2}
-                      x2={layout.width - 16}
-                      y2={layer.y + NODE_H / 2}
-                      stroke="var(--cds-border-subtle-01)"
-                      strokeDasharray="4 6"
-                      strokeWidth={1}
-                      opacity={0.45}
-                    />
-                    <rect
-                      x={12}
-                      y={layer.y + NODE_H / 2 - 14}
-                      width={LABEL_COL_W - 12}
-                      height={28}
-                      fill="var(--cds-background)"
-                      stroke="var(--cds-border-subtle-01)"
-                      strokeWidth={1}
-                    />
-                    <text
-                      x={12 + (LABEL_COL_W - 12) / 2}
-                      y={layer.y + NODE_H / 2 + 4}
-                      textAnchor="middle"
-                      fontSize={12}
-                      fontWeight={600}
-                      fill={accent}
-                    >
-                      {label}
-                    </text>
-                  </g>
-                )
-              })}
-
-              {/* Edges */}
-              {graph.edges.map((edge) => {
-                const p = layout.nodeMap.get(edge.parent_id)
-                const c = layout.nodeMap.get(edge.child_id)
-                if (!p || !c) return null
-                const geom = computeEdgeGeometry(edge, p, c)
-                const style = edgeColor(edge.relation_type)
-                const markerId =
-                  edge.relation_type === 'branch'
-                    ? 'url(#arrow-branch)'
-                    : edge.relation_type === 'affiliate'
-                    ? 'url(#arrow-affiliate)'
-                    : 'url(#arrow-investment)'
-                const label = `${REL_LABELS[edge.relation_type] || edge.relation_type}${
-                  edge.holding_ratio > 0 ? ` ${edge.holding_ratio}%` : ''
-                }`
-                const pillW = Math.max(66, label.length * 8.5 + 16)
-                return (
-                  <g key={`edge-${edge.id}`}>
-                    <path
-                      d={geom.path}
-                      fill="none"
-                      stroke={style.stroke}
-                      strokeWidth={1.8}
-                      strokeDasharray={style.dashed ? '5 4' : undefined}
-                      markerEnd={markerId}
-                      opacity={0.85}
-                    />
-                    <rect
-                      x={geom.labelX - pillW / 2}
-                      y={geom.labelY - 10}
-                      width={pillW}
-                      height={20}
-                      fill="var(--cds-background)"
-                      stroke={style.stroke}
-                      strokeWidth={1}
-                      opacity={0.96}
-                    />
-                    <text
-                      x={geom.labelX}
-                      y={geom.labelY + 3.5}
-                      textAnchor="middle"
-                      fontSize={11}
-                      fontWeight={500}
-                      fill={style.stroke}
-                    >
-                      {label}
-                    </text>
-                  </g>
-                )
-              })}
-
-              {/* Nodes */}
-              {layout.nodes.map(({ node, x, y }) => {
-                const isRoot = node.id === graph.root_id
-                const isUpstream = node.depth < 0
-                const topBar = isRoot ? CENTER : isUpstream ? UPSTREAM : DOWNSTREAM
-                const borderColor = isRoot ? CENTER : 'var(--cds-border-subtle-01)'
-                const metaLine = node.credit_code || node.region || node.legal_person || '暂未录入信用代码'
-                return (
-                  <g
-                    key={`node-${node.id}`}
-                    data-graph-node="true"
-                    transform={`translate(${x}, ${y})`}
-                    className="cursor-pointer"
-                    onClick={() => {
-                      if (didMoveRef.current) return
-                      if (clickTimerRef.current !== null) {
-                        window.clearTimeout(clickTimerRef.current)
-                      }
-                      const nodeId = node.id
-                      clickTimerRef.current = window.setTimeout(() => {
-                        clickTimerRef.current = null
-                        onSelectNode(nodeId)
-                      }, 220)
-                    }}
-                    onDoubleClick={(e) => {
-                      e.stopPropagation()
-                      if (clickTimerRef.current !== null) {
-                        window.clearTimeout(clickTimerRef.current)
-                        clickTimerRef.current = null
-                      }
-                      onSetRoot(node.id)
-                    }}
+          <g transform={`translate(${pan.x}, ${pan.y}) scale(${scale})`}>
+            {/* Horizontal layer bands & left depth labels */}
+            {layout.layers.map((layer) => {
+              const label =
+                layer.depth === 0
+                  ? '当前中心企业'
+                  : layer.depth < 0
+                  ? `上游控股 (上 ${Math.abs(layer.depth)} 层)`
+                  : `下游子公司 (第 ${layer.depth} 层)`
+              const accent = layer.depth === 0 ? CENTER : 'var(--cds-text-secondary)'
+              return (
+                <g key={`layer-${layer.depth}`}>
+                  <line
+                    x1={16}
+                    y1={layer.y + NODE_H / 2}
+                    x2={layout.width - 16}
+                    y2={layer.y + NODE_H / 2}
+                    stroke="var(--cds-border-subtle-01)"
+                    strokeDasharray="4 6"
+                    strokeWidth={1}
+                    opacity={0.45}
+                  />
+                  <rect
+                    x={12}
+                    y={layer.y + NODE_H / 2 - 14}
+                    width={LABEL_COL_W - 12}
+                    height={28}
+                    fill="var(--cds-background)"
+                    stroke="var(--cds-border-subtle-01)"
+                    strokeWidth={1}
+                  />
+                  <text
+                    x={12 + (LABEL_COL_W - 12) / 2}
+                    y={layer.y + NODE_H / 2 + 4}
+                    textAnchor="middle"
+                    fontSize={12}
+                    fontWeight={600}
+                    fill={accent}
                   >
-                    <title>
-                      {node.name}（点击查看详情，双击设为中心）
-                    </title>
-                    <rect
-                      width={NODE_W}
-                      height={NODE_H}
-                      fill="var(--cds-layer-01)"
-                      stroke={borderColor}
-                      strokeWidth={isRoot ? 2 : 1.2}
-                    />
-                    <rect width={NODE_W} height={4} fill={topBar} />
-                    <text
-                      x={12}
-                      y={28}
-                      fontSize={14}
-                      fontWeight={600}
-                      fill="var(--cds-text-primary)"
-                    >
-                      {truncateText(node.name, 20)}
-                    </text>
-                    {/* Status pill */}
-                    <rect
-                      x={NODE_W - 50}
-                      y={16}
-                      width={38}
-                      height={16}
-                      fill="var(--cds-layer-accent-01)"
-                    />
-                    <text
-                      x={NODE_W - 31}
-                      y={27.5}
-                      textAnchor="middle"
-                      fontSize={11}
-                      fill="var(--cds-text-secondary)"
-                    >
-                      {truncateText(node.status || '存续', 4)}
-                    </text>
-                    <text
-                      x={12}
-                      y={50}
-                      fontSize={12}
-                      fill="var(--cds-text-secondary)"
-                      className="font-mono"
-                    >
-                      {truncateText(metaLine, 24)}
-                    </text>
-                    <line
-                      x1={12}
-                      y1={66}
-                      x2={NODE_W - 12}
-                      y2={66}
-                      stroke="var(--cds-border-subtle-01)"
-                      strokeWidth={1}
-                    />
-                    <text
-                      x={12}
-                      y={86}
-                      fontSize={12}
-                      fill="var(--cds-text-secondary)"
-                    >
-                      {`控股 ${node.parent_count ?? 0} · 子 ${node.subsidiary_count ?? 0} · ICP ${node.icp_count} · 资产 ${node.asset_count}`}
-                    </text>
-                  </g>
-                )
-              })}
-            </g>
-          </svg>
-        </div>
+                    {label}
+                  </text>
+                </g>
+              )
+            })}
+
+            {/* Edges */}
+            {graph.edges.map((edge) => {
+              const p = layout.nodeMap.get(edge.parent_id)
+              const c = layout.nodeMap.get(edge.child_id)
+              if (!p || !c) return null
+              const geom = computeEdgeGeometry(edge, p, c)
+              const style = edgeColor(edge.relation_type)
+              const markerId =
+                edge.relation_type === 'branch'
+                  ? 'url(#arrow-branch)'
+                  : edge.relation_type === 'affiliate'
+                  ? 'url(#arrow-affiliate)'
+                  : 'url(#arrow-investment)'
+              const label = `${REL_LABELS[edge.relation_type] || edge.relation_type}${
+                edge.holding_ratio > 0 ? ` ${edge.holding_ratio}%` : ''
+              }`
+              const pillW = Math.max(66, label.length * 8.5 + 16)
+              return (
+                <g key={`edge-${edge.id}`}>
+                  <path
+                    d={geom.path}
+                    fill="none"
+                    stroke={style.stroke}
+                    strokeWidth={1.8}
+                    strokeDasharray={style.dashed ? '5 4' : undefined}
+                    markerEnd={markerId}
+                    opacity={0.85}
+                  />
+                  <rect
+                    x={geom.labelX - pillW / 2}
+                    y={geom.labelY - 10}
+                    width={pillW}
+                    height={20}
+                    fill="var(--cds-background)"
+                    stroke={style.stroke}
+                    strokeWidth={1}
+                    opacity={0.96}
+                  />
+                  <text
+                    x={geom.labelX}
+                    y={geom.labelY + 3.5}
+                    textAnchor="middle"
+                    fontSize={11}
+                    fontWeight={500}
+                    fill="var(--cds-text-primary)"
+                  >
+                    {label}
+                  </text>
+                </g>
+              )
+            })}
+
+            {/* Nodes */}
+            {layout.nodes.map(({ node, x, y }) => {
+              const isRoot = node.id === graph.root_id
+              const isUpstream = node.depth < 0
+              const topBar = isRoot ? CENTER : isUpstream ? UPSTREAM : DOWNSTREAM
+              const borderColor = isRoot ? CENTER : 'var(--cds-border-subtle-01)'
+              const metaLine = node.credit_code || node.region || node.legal_person || '暂未录入信用代码'
+              return (
+                <g
+                  key={`node-${node.id}`}
+                  data-graph-node="true"
+                  transform={`translate(${x}, ${y})`}
+                  className="vl-graph-node cursor-pointer"
+                  tabIndex={0}
+                  role="button"
+                  aria-label={`${node.name}，查看详情`}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter' && e.key !== ' ') return
+                    // the drawer takes the focus at once; the same key press must not then close it
+                    e.preventDefault()
+                    onSelectNode(node.id)
+                  }}
+                  onClick={() => {
+                    if (didMoveRef.current) return
+                    if (clickTimerRef.current !== null) {
+                      window.clearTimeout(clickTimerRef.current)
+                    }
+                    const nodeId = node.id
+                    clickTimerRef.current = window.setTimeout(() => {
+                      clickTimerRef.current = null
+                      onSelectNode(nodeId)
+                    }, 220)
+                  }}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation()
+                    if (clickTimerRef.current !== null) {
+                      window.clearTimeout(clickTimerRef.current)
+                      clickTimerRef.current = null
+                    }
+                    onSetRoot(node.id)
+                  }}
+                >
+                  <title>
+                    {node.name}（点击查看详情，双击设为中心）
+                  </title>
+                  <rect
+                    className="vl-graph-box"
+                    width={NODE_W}
+                    height={NODE_H}
+                    fill="var(--cds-layer-01)"
+                    stroke={borderColor}
+                    strokeWidth={isRoot ? 2 : 1.2}
+                  />
+                  <rect width={NODE_W} height={4} fill={topBar} />
+                  <text
+                    x={12}
+                    y={28}
+                    fontSize={14}
+                    fontWeight={600}
+                    fill="var(--cds-text-primary)"
+                  >
+                    {truncateText(node.name, 20)}
+                  </text>
+                  {/* Status pill */}
+                  <rect
+                    x={NODE_W - 50}
+                    y={16}
+                    width={38}
+                    height={16}
+                    fill="var(--cds-layer-accent-01)"
+                  />
+                  <text
+                    x={NODE_W - 31}
+                    y={27.5}
+                    textAnchor="middle"
+                    fontSize={11}
+                    fill="var(--cds-text-secondary)"
+                  >
+                    {truncateText(node.status || '存续', 4)}
+                  </text>
+                  <text
+                    x={12}
+                    y={50}
+                    fontSize={12}
+                    fill="var(--cds-text-secondary)"
+                    className="font-mono"
+                  >
+                    {truncateText(metaLine, 24)}
+                  </text>
+                  <line
+                    x1={12}
+                    y1={66}
+                    x2={NODE_W - 12}
+                    y2={66}
+                    stroke="var(--cds-border-subtle-01)"
+                    strokeWidth={1}
+                  />
+                  <text
+                    x={12}
+                    y={86}
+                    fontSize={12}
+                    fill="var(--cds-text-secondary)"
+                  >
+                    {`控股 ${node.parent_count ?? 0} · 子 ${node.subsidiary_count ?? 0} · ICP ${node.icp_count} · 资产 ${node.asset_count}`}
+                  </text>
+                </g>
+              )
+            })}
+          </g>
+        </svg>
       </div>
 
       {onlyRoot && (
-        <div className="vl-panel vl-panel-body flex flex-wrap items-center justify-between gap-3 text-xs text-secondary">
-          <div>当前企业暂未建立上下游关联关系。可使用右侧入口导入 ENScan 股权表，或手工添加上级控股/下级子公司。</div>
+        <div className="vl-graph-note">
+          <p className="vl-support">当前企业暂未建立上下游关联关系。可导入 ENScan 股权表，或手工添加上级控股/下级子公司。</p>
           {canWrite && (
             <div className="vl-actions">
               {onImport && (
@@ -627,7 +627,7 @@ export function EquityGraphCanvas({
                 </Button>
               )}
               {onAddRelation && (
-                <Button size="sm" renderIcon={LinkIcon} onClick={onAddRelation}>
+                <Button kind="tertiary" size="sm" renderIcon={LinkIcon} onClick={onAddRelation}>
                   添加关联关系
                 </Button>
               )}
@@ -635,6 +635,6 @@ export function EquityGraphCanvas({
           )}
         </div>
       )}
-    </div>
+    </>
   )
 }
