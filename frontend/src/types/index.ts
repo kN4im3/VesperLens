@@ -440,6 +440,13 @@ export interface EnterpriseRelationBrief {
   notes: string
 }
 
+/** A relation about to be removed, named so the person can tell which one. */
+export interface RelationRef {
+  id: number
+  parent: string
+  child: string
+}
+
 export interface ICPRecord {
   id: number
   enterprise_id?: number | null

@@ -88,7 +88,7 @@ func (f *Filters) any() bool {
 }
 
 type SearchInput struct {
-	Query    string   `json:"query,omitempty" jsonschema:"测绘查询语法（各引擎语法不同，不确定时优先使用 filters 结构化筛选）"`
+	Query    string   `json:"query,omitempty" jsonschema:"测绘查询语法（各引擎语法不同，不确定时优先使用 filters 结构化筛选）。Quake 排除写法：title:\"登录\" AND NOT title:\"管理系统\""`
 	Filters  *Filters `json:"filters,omitempty" jsonschema:"结构化筛选条件，平台会自动翻译成各引擎的语法；与 query 至少填一个"`
 	Engines  []string `json:"engines,omitempty" jsonschema:"指定引擎：quake / zoomeye / fofa；不填则使用平台已启用的全部引擎并聚合"`
 	Page     int      `json:"page,omitempty" jsonschema:"页码，从 1 开始"`
@@ -313,7 +313,7 @@ func getAccountStatus(c *Client) func(context.Context, *mcp.CallToolRequest, Sta
 // ---- export tasks --------------------------------------------------------------------------------
 
 type CreateExportInput struct {
-	Query       string   `json:"query,omitempty" jsonschema:"测绘查询语法"`
+	Query       string   `json:"query,omitempty" jsonschema:"测绘查询语法。Quake 排除写法：title:\"登录\" AND NOT title:\"管理系统\""`
 	Filters     *Filters `json:"filters,omitempty" jsonschema:"结构化筛选条件；与 query 至少填一个"`
 	Engines     []string `json:"engines,omitempty" jsonschema:"引擎：quake / zoomeye / fofa；必须至少指定一个"`
 	Format      string   `json:"format,omitempty" jsonschema:"导出格式：xlsx、csv、json、ip_port、urls；默认 csv"`

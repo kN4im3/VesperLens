@@ -58,18 +58,32 @@
 | --- | --- | --- | --- |
 | 与 | `AND`（平台代码；官方前端） | `&&`（平台代码） | `&&`（平台代码；官方文档） |
 | 或 | `OR`（官方前端）：`domain:"a.com" OR domain:"b.com"` | `\|\|`（平台预设）：`(protocol="http" \|\| protocol="https")` | `\|\|`（官方文档）：`service="ssh" \|\| service="http"` |
-| 排除 | 见下 | 见 FOFA 官方文档 | `!=`（官方文档）：`country="CN" && subdivisions!="Beijing"` |
+| 排除 | `NOT`（见下节）：`title:"登录" AND NOT title:"管理系统"` | 见 FOFA 官方文档 | `!=`（官方文档）：`country="CN" && subdivisions!="Beijing"` |
 | 分组 | `( )`（官方前端）：`port:80 AND (app:"nginx" OR app:"apache")` | `( )`（平台代码） | `( )`（官方文档）：`(country="CN" && port!=80) \|\| (country="US" && title!="404 Not Found")` |
 | 字符串值 | 双引号 `"…"` | 双引号 `"…"` | 双引号 `"…"` |
 | 数字值 | `port:443`（不加引号） | `port="443"`（加引号） | `port=443`（不加引号） |
 
 细节：
 
-- **Quake**：关键字用**大写**，两边留空格（`a AND b`、`a OR b`）。官方前端拼出的就是这种写法；它对用户输入里的小写 `and` 会自动改成大写，所以别写小写。`NOT` 和排除写法在官方前端里没找到用例，**没有确认**，需要排除时优先改用正向条件，或在小范围先试一次。
+- **Quake**：关键字用**大写**，两边留空格（`a AND b`、`a OR b`）。官方前端拼出的就是这种写法；它对用户输入里的小写 `and` 会自动改成大写，所以别写小写。排除条件用 `NOT`，见下节。
 - **ZoomEye**：`=` 是包含/分词模糊匹配（通常不区分大小写），`==` 是精确且区分大小写，两者不要混用；`*` 只能放在引号里的字符串中当通配符（`title="google*"`）。字面值里的引号和括号需要转义，官方没写具体转义符，平台里一般用反斜杠 `\"`。官方还提醒：过于具体的精确查询可能错误地查不到结果，没结果时先放宽条件。
 - 平台翻译器里 ZoomEye 用到的字段名（`ip` `port` `domain` `hostname` `title` `http.body` `http.header` `http.header.server` `http.header.status_code` `app` `ssl` `iconhash` `org` `asn` `country` `city` `service`）都已逐个对照官方字段表，全部存在。
 
 查询出错时 `provider_summary[].error` 或 `warnings` 会写明原因，不要原样重试。要写含 OR 的查询时，仍然建议先用 `engines` 指定单个引擎、小范围试一次再放大。
+
+## Quake 的排除查询（NOT）
+
+`NOT` 大写，写在要排除的条件前面，用 `AND` 和其他条件连起来；需要时可以把它括起来。
+
+| 要找什么 | Quake 写法 |
+| --- | --- |
+| 网页标题包含“登录”但不包含“管理系统” | `title:"登录" AND (NOT title:"管理系统")` |
+| 证书含“奇虎”、域名不以 `360.cn` 结尾的域名资产 | `cert:"奇虎" AND NOT domain:*.360.cn AND is_domain:true` |
+
+- 冒号用半角 `:`。
+- 通配写法 `domain:*.360.cn` 按例子不加引号；`is_domain:true` 只要域名资产。
+- 配合 `filters` 使用时，`query` 只写排除部分，并指定 `engines: ["quake"]`：`filters: {"title": "登录"}` 加 `query: NOT title:"管理系统"`，平台拼成 `title:"登录" AND (NOT title:"管理系统")`。
+- `NOT` 是 Quake 的写法，不要照搬给另外两家（ZoomEye 用 `!=`）。
 
 ## 平台内置预设（真实可用的例子）
 

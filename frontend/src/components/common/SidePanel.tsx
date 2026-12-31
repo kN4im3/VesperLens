@@ -37,6 +37,9 @@ export function SidePanel({
       }}
       className={cn('vl-side-panel', wide && 'vl-side-panel--wide', className)}
       size="lg"
+      // A dialog opened from the drawer sits outside it. Without this the drawer's focus trap pulls
+      // the focus back, and a click in that dialog counts as a click outside and closes the drawer.
+      selectorsFloatingMenus={['.cds--modal:not(.vl-side-panel)']}
     >
       <ModalHeader title={title as string} label={label as string} iconDescription="关闭" />
       <ModalBody hasScrollingContent aria-label="详情">

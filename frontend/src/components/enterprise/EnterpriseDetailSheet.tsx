@@ -14,7 +14,7 @@ import {
 import { ArrowDownRight, ArrowUpRight, Catalog, ChartNetwork, Link as LinkIcon, Radar, Unlink } from '@carbon/icons-react'
 import { api } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'
-import type { EnterpriseRelationBrief } from '@/types'
+import type { EnterpriseRelationBrief, RelationRef } from '@/types'
 import { SidePanel } from '@/components/common/SidePanel'
 import { EmptyState } from '@/components/common/EmptyState'
 
@@ -39,7 +39,7 @@ export interface EnterpriseDetailSheetProps {
   onSelectEnterprise: (id: number) => void
   onSetGraphRoot: (id: number) => void
   onAddRelation: (targetId: number, direction: 'child' | 'parent') => void
-  onDeleteRelation: (relId: number) => void
+  onDeleteRelation: (relation: RelationRef) => void
   onAggregate: (id: number) => void
 }
 
@@ -108,7 +108,7 @@ export function EnterpriseDetailSheet({
                     renderIcon={Unlink}
                     iconDescription="解除该关联"
                     tooltipPosition="left"
-                    onClick={() => onDeleteRelation(r.id)}
+                    onClick={() => onDeleteRelation({ id: r.id, parent: r.parent_name, child: r.child_name })}
                   />
                 )}
               </div>

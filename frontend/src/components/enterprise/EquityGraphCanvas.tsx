@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Button } from '@carbon/react'
-import { CenterToFit, Link as LinkIcon, Upload, ZoomIn, ZoomOut } from '@carbon/icons-react'
+import { CenterToFit, Link as LinkIcon, Maximize, Minimize, Upload, ZoomIn, ZoomOut } from '@carbon/icons-react'
 import type { EquityGraphEdge, EquityGraphNode, EquityGraphResponse } from '@/types'
 
 // Colours come from Carbon tokens so the graph follows the light/dark theme.
@@ -18,6 +18,38 @@ const V_GAP = 108
 const LABEL_COL_W = 148
 const PAD_X = 48
 const PAD_Y = 48
+
+/** Below this the names on the nodes stop being comfortable to read. */
+const READABLE = 0.8
+const MIN_SCALE = 0.3
+const MAX_SCALE = 2
+
+/** Automatic: readable, around the current enterprise. All: everything. Manual: as the user left it. */
+type Framing = 'auto' | 'all' | 'manual'
+
+const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
+
+/** Where the drawing goes along one axis: centred if it fits, else showing `focus` without a gap at either end. */
+function place(view: number, drawing: number, focusStart: number, focusSize: number, rootStart: number, rootSize: number) {
+  if (drawing <= view) return (view - drawing) / 2
+  const [start, size] = focusSize <= view ? [focusStart, focusSize] : [rootStart, rootSize]
+  return clamp(view / 2 - (start + size / 2), view - drawing, 0)
+}
+
+export function ExpandButton({ expanded, onClick }: { expanded: boolean; onClick: () => void }) {
+  return (
+    <Button
+      className="vl-graph-expand"
+      kind="ghost"
+      size="sm"
+      hasIconOnly
+      renderIcon={expanded ? Minimize : Maximize}
+      iconDescription={expanded ? '退出全屏 (Esc)' : '全屏查看图谱'}
+      tooltipAlignment="end"
+      onClick={onClick}
+    />
+  )
+}
 
 const REL_LABELS: Record<string, string> = {
   investment: '对外投资',
@@ -233,6 +265,8 @@ export interface EquityGraphCanvasProps {
   canWrite?: boolean
   /** The key to the colours, shown beside the zoom controls so that it never covers a node. */
   legend?: ReactNode
+  expanded: boolean
+  onToggleExpanded: () => void
   onSelectNode: (nodeId: number) => void
   onSetRoot: (nodeId: number) => void
   onAddRelation?: () => void
@@ -243,18 +277,29 @@ export function EquityGraphCanvas({
   graph,
   canWrite,
   legend,
+  expanded,
+  onToggleExpanded,
   onSelectNode,
   onSetRoot,
   onAddRelation,
   onImport,
 }: EquityGraphCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
-  const [scale, setScale] = useState(1)
-  const [pan, setPan] = useState({ x: 0, y: 0 })
+  const [view, setViewState] = useState({ scale: 1, x: 0, y: 0 })
+  const viewRef = useRef(view)
+  const framing = useRef<Framing>('auto')
+  // the size of the box the last time it was looked at, kept across entering and leaving full screen
+  const boxSize = useRef({ w: 0, h: 0 })
   const [dragging, setDragging] = useState(false)
-  const dragStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null)
+  // fingers (or the mouse button) down on the graph
+  const pointers = useRef(new Map<number, { x: number; y: number }>())
   const didMoveRef = useRef(false)
   const clickTimerRef = useRef<number | null>(null)
+
+  const setView = (next: { scale: number; x: number; y: number }) => {
+    viewRef.current = next
+    setViewState(next)
+  }
 
   useEffect(() => {
     return () => {
@@ -267,80 +312,137 @@ export function EquityGraphCanvas({
 
   const layout = useMemo(() => computeLayout(graph), [graph])
 
-  const fitToView = useCallback(() => {
-    const el = containerRef.current
-    if (!el) return
-    const rect = el.getBoundingClientRect()
-    if (rect.width <= 0 || rect.height <= 0) return
-    const nextScale = Math.min(
-      1.1,
-      Math.max(0.35, Math.min((rect.width - 24) / layout.width, (rect.height - 24) / layout.height))
-    )
-    const panX = (rect.width - layout.width * nextScale) / 2
-    const panY = (rect.height - layout.height * nextScale) / 2
-    setScale(Number(nextScale.toFixed(2)))
-    setPan({ x: panX, y: panY })
-  }, [layout.width, layout.height])
+  const frame = useCallback(
+    (how: Exclude<Framing, 'manual'>) => {
+      const el = containerRef.current
+      if (!el) return
+      const rect = el.getBoundingClientRect()
+      if (rect.width <= 0 || rect.height <= 0) return
+      framing.current = how
+      // on first sight only what is above the fold counts, so the current enterprise lands there
+      const onScreen = window.innerHeight - (rect.top + window.scrollY)
+      const height = how === 'auto' && !expanded ? clamp(onScreen, Math.min(240, rect.height), rect.height) : rect.height
+      const whole = Math.min((rect.width - 24) / layout.width, (height - 24) / layout.height)
+
+      const root = layout.nodeMap.get(graph.root_id)
+      if (how === 'all' || whole >= READABLE || !root) {
+        const scale = Number(clamp(whole, MIN_SCALE, 1.1).toFixed(2))
+        setView({ scale, x: (rect.width - layout.width * scale) / 2, y: (height - layout.height * scale) / 2 })
+        return
+      }
+
+      // too big to show whole: keep it readable around the current enterprise and what touches it
+      const near = [root]
+      for (const e of graph.edges) {
+        const other = e.parent_id === graph.root_id ? e.child_id : e.child_id === graph.root_id ? e.parent_id : null
+        const found = other === null ? undefined : layout.nodeMap.get(other)
+        if (found) near.push(found)
+      }
+      const left = Math.min(...near.map((n) => n.x))
+      const top = Math.min(...near.map((n) => n.y))
+      const right = Math.max(...near.map((n) => n.x + NODE_W))
+      const bottom = Math.max(...near.map((n) => n.y + NODE_H))
+      const s = READABLE
+      setView({
+        scale: s,
+        x: place(rect.width, layout.width * s, left * s - 8, (right - left) * s + 16, root.x * s, NODE_W * s),
+        y: place(height, layout.height * s, top * s - 8, (bottom - top) * s + 16, root.y * s, NODE_H * s),
+      })
+    },
+    [layout, graph, expanded]
+  )
+
+  // Fit once per graph, and again when the box changes size unless the user has taken over.
+  useEffect(() => {
+    framing.current = 'auto'
+  }, [layout])
 
   useEffect(() => {
-    fitToView()
-  }, [fitToView, graph.root_id])
-
-  const zoomBy = (factor: number) => {
     const el = containerRef.current
-    const rect = el?.getBoundingClientRect()
-    setScale((prev) => {
-      const next = Math.min(2, Math.max(0.3, Number((prev * factor).toFixed(2))))
-      if (rect && prev > 0) {
-        const cx = rect.width / 2
-        const cy = rect.height / 2
-        setPan((p) => ({
-          x: cx - ((cx - p.x) / prev) * next,
-          y: cy - ((cy - p.y) / prev) * next,
-        }))
+    if (!el) return
+    // how much room is left under whatever sits above the graph; the stylesheet does the rest
+    const measure = () => {
+      if (expanded) return
+      const top = el.getBoundingClientRect().top + window.scrollY
+      el.style.setProperty('--vl-graph-space', `${Math.round(window.innerHeight - top - 16)}px`)
+    }
+    const refit = () => {
+      measure()
+      const { width: w, height: h } = el.getBoundingClientRect()
+      if (framing.current !== 'manual') frame(framing.current)
+      else if (boxSize.current.w) {
+        // hold the middle of what the user was looking at
+        const v = viewRef.current
+        setView({ scale: v.scale, x: v.x + (w - boxSize.current.w) / 2, y: v.y + (h - boxSize.current.h) / 2 })
       }
-      return next
-    })
+      boxSize.current = { w, h }
+    }
+    refit()
+
+    const sizes = new ResizeObserver(refit)
+    sizes.observe(el)
+    // the scope panel, the figures and the like push the graph down without resizing it
+    const above = new ResizeObserver(measure)
+    const page = el.closest('.vl-content')
+    if (page) above.observe(page)
+    window.addEventListener('resize', refit)
+    return () => {
+      sizes.disconnect()
+      above.disconnect()
+      window.removeEventListener('resize', refit)
+    }
+  }, [frame, expanded])
+
+  /** Zoom by `factor`, keeping the point (cx, cy) of the box where it is. */
+  const zoomBy = (factor: number, cx?: number, cy?: number) => {
+    const rect = containerRef.current?.getBoundingClientRect()
+    if (!rect) return
+    const v = viewRef.current
+    const scale = clamp(v.scale * factor, MIN_SCALE, MAX_SCALE)
+    const [px, py] = [cx ?? rect.width / 2, cy ?? rect.height / 2]
+    framing.current = 'manual'
+    setView({ scale, x: px - ((px - v.x) / v.scale) * scale, y: py - ((py - v.y) / v.scale) * scale })
   }
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return
-    didMoveRef.current = false
-    const target = e.target as HTMLElement
-    if (target.closest('[data-graph-node="true"]')) return
-    setDragging(true)
-    dragStartRef.current = {
-      x: e.clientX,
-      y: e.clientY,
-      panX: pan.x,
-      panY: pan.y,
-    }
-    e.currentTarget.setPointerCapture(e.pointerId)
+    if (pointers.current.size === 0) didMoveRef.current = false
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
   }
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragging || !dragStartRef.current) return
-    const dx = e.clientX - dragStartRef.current.x
-    const dy = e.clientY - dragStartRef.current.y
-    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+    const last = pointers.current.get(e.pointerId)
+    if (!last) return
+    const here = { x: e.clientX, y: e.clientY }
+    // a few pixels of wobble is still a click, so only then take the pointer from the node under it
+    if (!didMoveRef.current) {
+      if (Math.abs(here.x - last.x) <= 3 && Math.abs(here.y - last.y) <= 3) return
       didMoveRef.current = true
+      setDragging(true)
+      e.currentTarget.setPointerCapture(e.pointerId)
     }
-    setPan({
-      x: dragStartRef.current.panX + dx,
-      y: dragStartRef.current.panY + dy,
-    })
+    const other = [...pointers.current].find(([id]) => id !== e.pointerId)?.[1]
+    pointers.current.set(e.pointerId, here)
+    if (other) {
+      const rect = e.currentTarget.getBoundingClientRect()
+      const before = Math.hypot(last.x - other.x, last.y - other.y)
+      if (before > 0) {
+        zoomBy(
+          Math.hypot(here.x - other.x, here.y - other.y) / before,
+          (here.x + other.x) / 2 - rect.left,
+          (here.y + other.y) / 2 - rect.top
+        )
+      }
+      return
+    }
+    framing.current = 'manual'
+    const v = viewRef.current
+    setView({ scale: v.scale, x: v.x + here.x - last.x, y: v.y + here.y - last.y })
   }
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (dragging) {
-      setDragging(false)
-      dragStartRef.current = null
-      try {
-        e.currentTarget.releasePointerCapture(e.pointerId)
-      } catch {
-        // ignore if already released
-      }
-    }
+    pointers.current.delete(e.pointerId)
+    if (pointers.current.size === 0) setDragging(false)
   }
 
   const onlyRoot = graph.nodes.length <= 1 && graph.edges.length === 0
@@ -352,9 +454,10 @@ export function EquityGraphCanvas({
         <span className="vl-support vl-graph-hint">单击节点看详情 · 双击设为中心 · 拖拽平移</span>
         <div className="vl-graph-zoom">
           <Button kind="ghost" size="sm" hasIconOnly renderIcon={ZoomOut} iconDescription="缩小" onClick={() => zoomBy(0.85)} />
-          <span className="vl-support w-11 text-center">{Math.round(scale * 100)}%</span>
+          <span className="vl-support w-11 text-center">{Math.round(view.scale * 100)}%</span>
           <Button kind="ghost" size="sm" hasIconOnly renderIcon={ZoomIn} iconDescription="放大" onClick={() => zoomBy(1.18)} />
-          <Button kind="ghost" size="sm" hasIconOnly renderIcon={CenterToFit} iconDescription="自适应居中" onClick={fitToView} />
+          <Button kind="ghost" size="sm" hasIconOnly renderIcon={CenterToFit} iconDescription="自适应居中" onClick={() => frame('all')} />
+          <ExpandButton expanded={expanded} onClick={onToggleExpanded} />
         </div>
       </div>
 
@@ -365,6 +468,8 @@ export function EquityGraphCanvas({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
+        onPointerLeave={(e) => !dragging && pointers.current.delete(e.pointerId)}
+        style={{ '--vl-graph-content': `${layout.height}px` } as CSSProperties}
         className={`vl-graph-viewport w-full select-none overflow-hidden ${
           dragging ? 'cursor-grabbing' : 'cursor-grab'
         }`}
@@ -407,7 +512,7 @@ export function EquityGraphCanvas({
             </marker>
           </defs>
 
-          <g transform={`translate(${pan.x}, ${pan.y}) scale(${scale})`}>
+          <g transform={`translate(${view.x}, ${view.y}) scale(${view.scale})`}>
             {/* Horizontal layer bands & left depth labels */}
             {layout.layers.map((layer) => {
               const label =
