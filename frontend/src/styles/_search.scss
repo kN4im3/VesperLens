@@ -318,11 +318,6 @@
       gap: 0.5rem;
     }
 
-    .vl-querybar-options,
-    .vl-querybar .vl-engines {
-      row-gap: 0;
-    }
-
     .vl-query,
     .vl-query-surface {
       .cds--btn {
@@ -397,6 +392,16 @@
         min-block-size: 2.75rem;
         min-inline-size: 2.75rem;
       }
+    }
+  }
+}
+
+// in the utilities layer, to win over the gap utilities on the same elements
+@layer utilities {
+  @media (pointer: coarse) {
+    .vl-querybar .vl-querybar-options,
+    .vl-querybar .vl-engines {
+      row-gap: 0;
     }
   }
 }
