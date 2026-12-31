@@ -313,6 +313,16 @@
 
   // ---- touch ------------------------------------------------------------------
   @media (pointer: coarse) {
+    // 44px rows already stand apart; the usual gaps on top of them push the results off a phone
+    .vl-querybar {
+      gap: 0.5rem;
+    }
+
+    .vl-querybar-options,
+    .vl-querybar .vl-engines {
+      row-gap: 0;
+    }
+
     .vl-query,
     .vl-query-surface {
       .cds--btn {

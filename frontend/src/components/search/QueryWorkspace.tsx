@@ -771,7 +771,7 @@ export function QueryWorkspace({
           </Button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        <div className="vl-querybar-options flex flex-wrap items-center gap-x-6 gap-y-2">
           <EngineSelector
             compact
             selected={selectedProviders}
