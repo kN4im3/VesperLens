@@ -690,7 +690,10 @@ export function TargetDetail({
               tabIndex={0}
               onClick={() => setSelectedAsset(toAsset(a))}
               onKeyDown={(e: React.KeyboardEvent) => {
-                if (e.key === 'Enter' && e.target === e.currentTarget) setSelectedAsset(toAsset(a))
+                if (e.key !== 'Enter' || e.target !== e.currentTarget) return
+                // the drawer takes the focus at once; the same key press must not then close it
+                e.preventDefault()
+                setSelectedAsset(toAsset(a))
               }}
             >
               <TableCell>
