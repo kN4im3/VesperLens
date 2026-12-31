@@ -12,12 +12,13 @@ import {
   TextArea,
   TextInput,
 } from '@carbon/react'
-import { Copy, Download, FolderAdd, Launch, PlayFilledAlt } from '@carbon/icons-react'
+import { Copy, Download, FolderAdd, Launch, PlayFilledAlt, Search } from '@carbon/icons-react'
 import { toast } from '@/lib/toast'
 import { api } from '@/lib/api'
 import { EngineSelector, useSyncedEngineSelection } from '@/components/common/EngineSelector'
 import type { Asset, BatchSearchResponse } from '@/types'
 import { AssetDetailSheet } from '@/components/search/AssetDetailSheet'
+import { EmptyState } from '@/components/common/EmptyState'
 import { FormModal } from '@/components/common/FormModal'
 import { ProviderTag } from '@/components/common/ProviderTag'
 import { SimpleTable } from '@/components/common/SimpleTable'
@@ -118,7 +119,7 @@ export function BatchPanel() {
         <div className="vl-panel-header">
           <div>
             <h2 className="vl-heading">目标清单</h2>
-            <p className="m-0 mt-1 text-xs text-secondary">每行一个 IP、CIDR 或域名，单次最多 200 条</p>
+            <p className="vl-support mt-1">每行一个 IP、CIDR 或域名，单次最多 200 条</p>
           </div>
           <FileUploaderButton
             labelText="导入 TXT 清单"
@@ -171,7 +172,7 @@ export function BatchPanel() {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-xs text-secondary">
+            <span className="vl-support">
               当前已识别有效目标：<strong className="text-primary">{targetLinesCount}</strong> 个（预计分{' '}
               <strong className="text-primary">{Math.ceil(targetLinesCount / 10)}</strong> 个查询分片）
             </span>
@@ -190,7 +191,7 @@ export function BatchPanel() {
       {result && (
         <section className="vl-panel">
           <div className="vl-panel-header">
-            <span className="text-xs">
+            <span className="vl-support">
               扫描目标 <strong>{result.total_targets}</strong> 个，去重汇总资产 <strong>{result.total_assets}</strong> 条（耗时{' '}
               {result.duration_ms} ms）
             </span>
@@ -226,6 +227,11 @@ export function BatchPanel() {
             label="批量测绘结果"
             headers={['IP:Port', '标题 / 域名', '服务 / 产品', '地区 / 归属', '来源引擎']}
             isEmpty={result.assets.length === 0}
+            empty={
+              <EmptyState icon={Search} title="没有匹配的资产">
+                这批目标没有查到任何资产
+              </EmptyState>
+            }
           >
             {result.assets.map((asset) => (
               <TableRow
@@ -234,7 +240,10 @@ export function BatchPanel() {
                 tabIndex={0}
                 onClick={() => setSelectedAsset(asset)}
                 onKeyDown={(e: React.KeyboardEvent) => {
-                  if (e.key === 'Enter' && e.target === e.currentTarget) setSelectedAsset(asset)
+                  if (e.key !== 'Enter' || e.target !== e.currentTarget) return
+                  // the drawer takes the focus at once; the same key press must not then close it
+                  e.preventDefault()
+                  setSelectedAsset(asset)
                 }}
               >
                 <TableCell>
@@ -269,7 +278,7 @@ export function BatchPanel() {
                 </TableCell>
                 <TableCell className="max-w-[260px]">
                   <div className="truncate">{asset.title || '-'}</div>
-                  <div className="truncate font-mono text-xs text-secondary">{asset.domain}</div>
+                  <div className="vl-support truncate font-mono">{asset.domain}</div>
                 </TableCell>
                 <TableCell>
                   <div className="flex flex-wrap gap-1">
@@ -291,9 +300,15 @@ export function BatchPanel() {
         </section>
       )}
 
-      <AssetDetailSheet asset={selectedAsset} open={onPage && Boolean(selectedAsset)} onOpenChange={(o) => !o && setSelectedAsset(null)} />
+      <AssetDetailSheet
+        asset={selectedAsset}
+        open={onPage && Boolean(selectedAsset)}
+        onOpenChange={(o) => !o && setSelectedAsset(null)}
+        className="vl-query-surface"
+      />
 
       <FormModal
+        className="vl-query-surface"
         open={onPage && projectOpen}
         onClose={() => setProjectOpen(false)}
         title="批量入库到资产项目"

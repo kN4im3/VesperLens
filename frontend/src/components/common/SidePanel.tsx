@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react'
+import { useLayoutEffect, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ComposedModal, ModalBody, ModalHeader } from '@carbon/react'
+import { cn } from '@/lib/utils'
 
 /**
  * A right-hand detail drawer. Built on Carbon's ComposedModal so focus trapping, Escape and the overlay
@@ -12,6 +13,7 @@ export function SidePanel({
   title,
   label,
   wide = false,
+  className,
   children,
 }: {
   open: boolean
@@ -19,8 +21,18 @@ export function SidePanel({
   title: ReactNode
   label?: ReactNode
   wide?: boolean
+  className?: string
   children: ReactNode
 }) {
+  // Hand the focus back to whatever opened the drawer. A layout effect runs before the dialog takes it.
+  useLayoutEffect(() => {
+    if (!open) return
+    const opener = document.activeElement as HTMLElement | null
+    return () => {
+      setTimeout(() => opener?.isConnected && opener.focus())
+    }
+  }, [open])
+
   if (typeof document === 'undefined') return null
   return createPortal(
     <ComposedModal
@@ -29,7 +41,7 @@ export function SidePanel({
         onClose()
         return true
       }}
-      className={wide ? 'vl-side-panel vl-side-panel--wide' : 'vl-side-panel'}
+      className={cn('vl-side-panel', wide && 'vl-side-panel--wide', className)}
       size="lg"
     >
       <ModalHeader title={title as string} label={label as string} iconDescription="关闭" />

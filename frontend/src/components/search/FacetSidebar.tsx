@@ -23,12 +23,12 @@ export function FacetSidebar({ facets, className, onSelectFacet }: FacetSidebarP
   if (!hasAny) return null
 
   return (
-    <div className={cn('flex w-60 shrink-0 flex-col gap-2', className)}>
+    <div className={cn('vl-facets', className)}>
       {sections.map((sec) => {
         if (!sec.buckets || sec.buckets.length === 0) return null
         const max = Math.max(...sec.buckets.map((b) => b.count), 1)
         return (
-          <section key={sec.field} className="vl-panel vl-panel-body">
+          <section key={sec.field}>
             <h3 className="vl-stat-label m-0 mb-2">{sec.title}</h3>
             {sec.buckets.slice(0, 8).map((bucket) => (
               <button
@@ -40,7 +40,7 @@ export function FacetSidebar({ facets, className, onSelectFacet }: FacetSidebarP
               >
                 <span className="flex items-center justify-between gap-2">
                   <span className="truncate">{bucket.key}</span>
-                  <span className="shrink-0 tabular-nums text-secondary">{bucket.count.toLocaleString()}</span>
+                  <span className="shrink-0 text-secondary">{bucket.count.toLocaleString()}</span>
                 </span>
                 <span
                   className="vl-facet-bar"

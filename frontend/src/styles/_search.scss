@@ -1,0 +1,392 @@
+// The mapping page. Scoped to .vl-query and, for the drawers and dialogs it opens (which are portalled
+// to <body>), to .vl-query-surface.
+@use '@carbon/react/scss/breakpoint' as *;
+@use 'tokens' as *;
+
+@layer components {
+  html.cds--white .vl-content:has(> .vl-query:not([hidden])) {
+    background: #f4f4f4;
+  }
+
+  html.cds--white .vl-query,
+  html.cds--white .vl-query-surface {
+    @include light-text;
+    // full strength, and still clearly not a typed value or a control that works
+    --cds-text-placeholder: #6f6f6f;
+    --cds-text-disabled: #8d8d8d;
+    --cds-icon-disabled: #8d8d8d;
+  }
+
+  html.cds--white .vl-query,
+  html.cds--white .vl-query-surface {
+    @include light-surfaces;
+
+    // fields and nested blocks step down from the white surfaces they sit on
+    --cds-field-01: #f4f4f4;
+    --cds-field-02: #f4f4f4;
+    --cds-layer-02: #f4f4f4;
+    --cds-layer-accent-01: #f4f4f4;
+    --cds-layer-accent: #f4f4f4;
+  }
+
+  // Carbon draws dark placeholders at 40% strength, about 3:1 on a field
+  html.cds--g100 .vl-query,
+  html.cds--g100 .vl-query-surface {
+    --cds-text-placeholder: #a8a8a8;
+  }
+
+  .vl-query {
+    color: var(--cds-text-primary);
+  }
+
+  // ---- type ---------------------------------------------------------------
+  .vl-support {
+    margin: 0;
+    color: var(--cds-text-secondary);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    letter-spacing: 0;
+  }
+
+  .vl-query,
+  .vl-query-surface {
+    font-variant-numeric: tabular-nums;
+
+    .cds--label,
+    .vl-stat-label {
+      font-size: 0.8125rem;
+    }
+  }
+
+  @media (max-width: 41.98rem) {
+    .vl-support,
+    .vl-query .cds--label,
+    .vl-query .vl-stat-label,
+    .vl-query-surface .cds--label,
+    .vl-query-surface .vl-stat-label {
+      font-size: 0.75rem;
+    }
+  }
+
+  // ---- controls -------------------------------------------------------------
+  // Secondary actions read as text with an icon; blue is left to the primary action and real links.
+  .vl-query .cds--btn--ghost:not(.cds--btn--icon-only),
+  .vl-query-surface .cds--btn--ghost:not(.cds--btn--icon-only) {
+    padding-inline: calc(0.75rem - 1px);
+    color: var(--cds-text-primary);
+
+    svg {
+      fill: currentColor;
+    }
+
+    &:disabled,
+    &:hover:disabled {
+      color: var(--cds-text-disabled);
+    }
+  }
+
+  .vl-query .vl-flush-start {
+    margin-inline-start: -0.75rem;
+  }
+
+  .vl-query .vl-flush-end {
+    margin-inline-end: -0.75rem;
+  }
+
+  // ---- the query and its options --------------------------------------------
+  .vl-querybar {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    padding: 1rem;
+    background: var(--cds-layer-01);
+  }
+
+  // Carbon stretches a select across the row, which strands the next one. Both they and the engine
+  // names still have to give way when enlarged text makes them wider than the panel.
+  .vl-querybar .cds--form-item {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .vl-querybar .cds--checkbox-label-text {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .vl-querybar .cds--select--inline {
+    flex-wrap: wrap;
+
+    .cds--select-input--inline__wrapper,
+    .cds--select-input__wrapper,
+    .cds--select-input {
+      min-width: 0;
+      max-width: 100%;
+    }
+  }
+
+  .vl-querybar-tools {
+    padding-block-start: 0.5rem;
+    border-block-start: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .vl-querybar .vl-presets .cds--btn {
+    background: var(--cds-layer-02);
+
+    &:hover {
+      background: var(--cds-layer-hover-01);
+    }
+  }
+
+  .vl-syntax {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.75rem;
+    background: var(--cds-layer-02);
+
+    .cds--snippet {
+      min-width: 0;
+      background: var(--cds-layer-01);
+    }
+  }
+
+  @media (max-width: 39.98rem) {
+    .vl-querybar-search > .cds--btn {
+      max-inline-size: none;
+      inline-size: 100%;
+    }
+
+    // wrapped under the first group, it starts where that one starts
+    .vl-querybar-tools .vl-flush-end {
+      margin-inline: -0.75rem 0;
+    }
+  }
+
+  // ---- page header ------------------------------------------------------------
+  .vl-query .vl-page-header .vl-actions {
+    gap: 0.25rem;
+  }
+
+  .vl-query .vl-mode {
+    width: 10rem;
+  }
+
+  @media (max-width: 41.98rem) {
+    .vl-query .vl-mode {
+      width: 8rem;
+    }
+  }
+
+  // ---- results --------------------------------------------------------------
+  .vl-results {
+    min-width: 0;
+    flex: 1;
+    background: var(--cds-layer-01);
+  }
+
+  .vl-results-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    min-height: 3.5rem;
+    padding: 0.5rem 1rem;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+    font-size: 0.875rem;
+  }
+
+  // to the right, also when they no longer fit beside the summary
+  .vl-results-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.25rem;
+    margin-inline-start: auto;
+  }
+
+  .vl-results-body {
+    display: flex;
+    align-items: stretch;
+  }
+
+  .vl-results-note {
+    padding: 0.5rem 1rem;
+    border-block-start: 1px solid var(--cds-border-subtle-01);
+  }
+
+  // the page controls move to a second line rather than past the edge
+  .vl-results .cds--pagination {
+    flex-wrap: wrap;
+    block-size: auto;
+
+    .cds--pagination__left {
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .cds--pagination__items-count {
+      min-width: 0;
+      white-space: normal;
+    }
+
+    .cds--pagination__right {
+      margin-inline-start: auto;
+    }
+  }
+
+  // Filters by value: one column with rules between the groups, not a stack of cards.
+  .vl-facets {
+    > section {
+      padding: 0.75rem 1rem;
+    }
+
+    > section + section {
+      border-block-start: 1px solid var(--cds-border-subtle-01);
+    }
+
+    .vl-facet {
+      font-size: 0.8125rem;
+    }
+  }
+
+  .vl-facets-side {
+    flex-shrink: 0;
+    width: 15rem;
+    border-inline-end: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .vl-facets-inline {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+
+    > section + section {
+      border-block-start: 0;
+    }
+  }
+
+  // ---- empty and loading ------------------------------------------------------
+  .vl-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 3rem 1rem;
+    text-align: center;
+
+    > svg {
+      margin-block-end: 0.5rem;
+      fill: var(--cds-text-secondary);
+    }
+
+    p {
+      margin: 0;
+      max-width: 30rem;
+    }
+  }
+
+  .vl-state--panel {
+    min-height: 16rem;
+    background: var(--cds-layer-01);
+
+    .cds--inline-loading {
+      width: auto;
+    }
+  }
+
+  // ---- drawers ----------------------------------------------------------------
+  .vl-query-surface .vl-state {
+    padding-block: 2rem;
+  }
+
+  // the four tabs of the asset detail are a pixel too wide for the narrowest phones
+  @media (max-width: 23.4rem) {
+    .vl-query-surface .cds--tabs__nav-link {
+      padding-inline: 0.75rem;
+    }
+  }
+
+  // ---- touch ------------------------------------------------------------------
+  @media (pointer: coarse) {
+    .vl-query,
+    .vl-query-surface {
+      .cds--btn {
+        min-block-size: 2.75rem;
+        align-items: center;
+      }
+
+      .cds--btn--icon-only {
+        justify-content: center;
+        inline-size: 2.75rem;
+        padding: 0;
+      }
+
+      .cds--content-switcher {
+        block-size: 2.75rem;
+      }
+
+      .cds--text-input,
+      .cds--select-input,
+      .cds--search-input,
+      .cds--number input[type='number'] {
+        min-block-size: 2.75rem;
+      }
+
+      // the drawn box is positioned from the top, so it moves down with the text
+      .cds--checkbox-label,
+      .cds--data-table .cds--checkbox-label {
+        min-inline-size: 2.75rem;
+        min-block-size: 2.75rem;
+        padding-block: 0.75rem;
+
+        &::before {
+          inset-block-start: 0.8125rem;
+        }
+
+        &::after {
+          inset-block-start: 1.15625rem;
+        }
+      }
+
+      .cds--checkbox:indeterminate + .cds--checkbox-label::after {
+        inset-block-start: 1.375rem;
+      }
+
+      .cds--tabs__nav-link {
+        min-block-size: 2.75rem;
+      }
+
+      .cds--pagination,
+      .cds--pagination__button,
+      .cds--pagination__right .cds--select-input {
+        min-block-size: 2.75rem;
+      }
+
+      .cds--pagination__button {
+        min-inline-size: 2.75rem;
+      }
+
+      .cds--snippet button {
+        min-block-size: 2.75rem;
+        min-inline-size: 2.75rem;
+      }
+
+      .vl-facet,
+      .vl-list-button {
+        min-block-size: 2.75rem;
+      }
+
+      a.cds--link {
+        display: inline-flex;
+        align-items: center;
+        min-block-size: 2.75rem;
+        min-inline-size: 2.75rem;
+      }
+    }
+  }
+}

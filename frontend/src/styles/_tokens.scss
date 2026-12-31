@@ -1,0 +1,17 @@
+// The light palette shared by the refined pages (workbench and mapping): near-black text on white
+// surfaces over a grey page, so it stays readable on small displays. The dark theme is Carbon's own.
+
+@mixin light-text {
+  --cds-text-primary: #0d0d0d;
+  --cds-text-secondary: #161616;
+  --cds-text-helper: #262626;
+  --cds-link-primary: #0043ce;
+}
+
+@mixin light-surfaces {
+  --cds-layer-01: #ffffff;
+  --cds-layer: #ffffff;
+  --cds-border-subtle-00: #e0e0e0;
+  --cds-border-subtle-01: #e0e0e0;
+  --cds-border-subtle: #e0e0e0;
+}

@@ -1,5 +1,6 @@
 // The workbench. Everything here is scoped to .vl-dash, so other pages look as they did.
 @use '@carbon/react/scss/breakpoint' as *;
+@use 'tokens' as *;
 
 @layer components {
   // Tokens: Carbon's own values, except on the light theme below. The chart reads them as CSS
@@ -30,15 +31,9 @@
   }
 
   html.cds--white .vl-dash {
-    --cds-text-primary: #0d0d0d;
-    --cds-text-secondary: #161616;
-    --cds-text-helper: #262626;
-    --cds-link-primary: #0043ce;
-    --cds-layer-01: #ffffff;
-    --cds-layer: #ffffff;
-    --cds-border-subtle-00: #e0e0e0;
-    --cds-border-subtle-01: #e0e0e0;
-    --cds-border-subtle: #e0e0e0;
+    @include light-text;
+    @include light-surfaces;
+
     --vl-dash-support: #262626;
     --vl-dash-live: #0f62fe;
     --vl-dash-cached: #007d79;
@@ -544,6 +539,15 @@
         min-block-size: 2.75rem;
         min-inline-size: 2.75rem;
       }
+    }
+
+    // the one link that sits in neither a head nor a foot
+    .vl-dash .vl-dash-empty .cds--link {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-block-size: 2.75rem;
+      min-inline-size: 2.75rem;
     }
 
     .vl-dash-head {

@@ -11,13 +11,20 @@ interface AssetDetailSheetProps {
   asset: Asset | null
   open: boolean
   onOpenChange: (open: boolean) => void
+  className?: string
 }
 
-export function AssetDetailSheet({ asset, open, onOpenChange }: AssetDetailSheetProps) {
+export function AssetDetailSheet({ asset, open, onOpenChange, className }: AssetDetailSheetProps) {
   if (!asset) return null
 
   return (
-    <SidePanel open={open} onClose={() => onOpenChange(false)} title={`${asset.ip}:${asset.port}`} label="资产详情">
+    <SidePanel
+      open={open}
+      onClose={() => onOpenChange(false)}
+      title={`${asset.ip}:${asset.port}`}
+      label="资产详情"
+      className={className}
+    >
       <AssetDetail asset={asset} />
     </SidePanel>
   )
