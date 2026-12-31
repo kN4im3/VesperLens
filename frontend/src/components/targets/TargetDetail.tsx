@@ -412,6 +412,7 @@ export function TargetDetail({
               <OverflowMenu
                 size="md"
                 flipped
+                align="top-end"
                 aria-label="更多企业操作"
                 iconDescription="更多企业操作"
                 menuOptionsClass="vl-more-menu"

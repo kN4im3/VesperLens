@@ -33,6 +33,14 @@
     }
   }
 
+  // Carbon marks a destructive item only once it is under the pointer or focused; say so at rest too.
+  // Those states are left out because this layer would otherwise paint red text on Carbon's red fill.
+  .vl-more-menu
+    .cds--overflow-menu-options__option--danger
+    .cds--overflow-menu-options__btn:not(:hover, :focus, :active) {
+    color: var(--cds-text-error);
+  }
+
   // enlarged text: labels break onto a second line rather than widen the page
   .vl-targets .vl-actions {
     min-width: 0;
@@ -136,6 +144,12 @@
 
   .vl-target-id {
     min-width: 0;
+
+    // one long word in a person's or a region's name would widen a narrow phone
+    .vl-support > span:not(.cds--tag) {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
   }
 
   .vl-strip-wrap {
