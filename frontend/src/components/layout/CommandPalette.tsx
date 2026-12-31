@@ -4,7 +4,7 @@ import { ComposedModal, ModalBody, ModalHeader, Search } from '@carbon/react'
 import { useAuthStore } from '@/store/authStore'
 import { useUiStore } from '@/store/uiStore'
 import { cn } from '@/lib/utils'
-import { parseUnifiedSearchInput, hasStructuredValues } from '@/lib/queryParser'
+import { parseUnifiedSearchInput, hasStructuredValues, isRawSyntax } from '@/lib/queryParser'
 import { DESTINATIONS } from '@/components/layout/nav'
 
 interface Command {
@@ -44,12 +44,14 @@ export function CommandPalette({ open, onClose }: Props) {
   const queries: Command[] = []
   if (term) {
     const structured = parseUnifiedSearchInput(term)
-    if (hasStructuredValues(structured)) {
+    const rawSyntax = isRawSyntax(term)
+    if (rawSyntax || hasStructuredValues(structured)) {
+      const query = rawSyntax ? term : JSON.stringify(structured)
       queries.push({
         key: 'search',
         group: '查询',
         label: `在测绘中查询 “${term}”`,
-        run: () => navigate('/', { state: { query: JSON.stringify(structured), provider: '' } }),
+        run: () => navigate('/', { state: { query, provider: '' } }),
       })
     }
     queries.push({ key: 'ask', group: '查询', label: `问 AI 助手 “${term}”`, run: () => openAi(term) })

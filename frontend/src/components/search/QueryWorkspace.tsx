@@ -46,6 +46,7 @@ import {
   describeQuery,
   formatStructuredToSearchText,
   hasStructuredValues,
+  isRawSyntax,
   parseProviderOverrideQuery,
   parseUnifiedSearchInput,
 } from '@/lib/queryParser'
@@ -171,6 +172,8 @@ export function QueryWorkspace({
   const [structuredForm, setStructuredForm] = useState<StructuredQuery>(EMPTY_STRUCTURED)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [legacyMode, setLegacyMode] = useState(false)
+  // engine syntax typed into the box and not yet run; once run it is held in legacy mode
+  const typedRaw = !legacyMode && !hasStructuredValues(structuredForm) && isRawSyntax(searchText)
 
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
@@ -268,6 +271,17 @@ export function QueryWorkspace({
     onError: (e: Error) => toast.error(e.message),
   })
 
+  const rawRequest = (providers: ProviderId[], page: number, size: number, forceLive: boolean): SearchRequest => ({
+    mode: providers.length > 1 ? 'aggregate' : 'single',
+    providers,
+    query: searchText.trim(),
+    page,
+    page_size: size,
+    force_live: forceLive,
+    sub_type: subType,
+    quake_latest: true,
+  })
+
   const runSearch = (
     override?: Partial<{
       provs: ProviderId[]
@@ -324,6 +338,16 @@ export function QueryWorkspace({
       setPage(targetPage)
       setLastSearchReq({ ...nextLegacy, force_live: false })
       searchMutation.mutate(nextLegacy)
+      return
+    }
+
+    if (typedRaw && !override?.sq) {
+      const nextRaw = rawRequest(activeProvs, targetPage, targetSize, refreshOnce)
+      setLegacyMode(true)
+      setSelectedMap(new Map())
+      setPage(targetPage)
+      setLastSearchReq({ ...nextRaw, force_live: false })
+      searchMutation.mutate(nextRaw)
       return
     }
 
@@ -437,34 +461,36 @@ export function QueryWorkspace({
       (Boolean(lastSearchReq.query?.trim()) ||
         Boolean(lastSearchReq.provider_queries && Object.keys(lastSearchReq.provider_queries).length > 0))
 
-    if (hasLegacyReq && lastSearchReq) {
+    if ((hasLegacyReq || typedRaw) && lastSearchReq) {
+      const base = typedRaw ? rawRequest(selectedProviders, 1, pageSize, false) : lastSearchReq
       let nextReq: SearchRequest
       if (
-        lastSearchReq.providers.length === 1 &&
-        lastSearchReq.query?.trim() &&
-        (!lastSearchReq.provider_queries || Object.keys(lastSearchReq.provider_queries).length === 0)
+        base.providers.length === 1 &&
+        base.query?.trim() &&
+        (!base.provider_queries || Object.keys(base.provider_queries).length === 0)
       ) {
-        const only = lastSearchReq.providers[0]
+        const only = base.providers[0]
         nextReq = {
-          ...lastSearchReq,
-          query: appendFacetClause(only, lastSearchReq.query, buildFacetClause(only, field, val)),
+          ...base,
+          query: appendFacetClause(only, base.query, buildFacetClause(only, field, val)),
           page: 1,
           force_live: false,
         }
       } else {
         const nextPerEngine: Record<string, string> = {}
-        for (const p of lastSearchReq.providers) {
-          const baseQ = lastSearchReq.provider_queries?.[p] ?? lastSearchReq.query ?? ''
+        for (const p of base.providers) {
+          const baseQ = base.provider_queries?.[p] ?? base.query ?? ''
           nextPerEngine[p] = appendFacetClause(p, baseQ, buildFacetClause(p, field, val))
         }
         nextReq = {
-          ...lastSearchReq,
+          ...base,
           query: '',
           provider_queries: nextPerEngine,
           page: 1,
           force_live: false,
         }
       }
+      setLegacyMode(true)
       setSelectedMap(new Map())
       setPage(1)
       setLastSearchReq(nextReq)
@@ -502,7 +528,7 @@ export function QueryWorkspace({
   }
 
   const canSubmitOrExport = () =>
-    (hasStructuredValues(structuredForm) || (legacyMode && Boolean(searchText.trim()))) &&
+    (hasStructuredValues(structuredForm) || typedRaw || (legacyMode && Boolean(searchText.trim()))) &&
     selectedProviders.length > 0
 
   const openFullExportModal = (fromResult = false) => {
@@ -515,7 +541,7 @@ export function QueryWorkspace({
       )
       setExportProviders(valid.length > 0 ? valid : selectedProviders)
     } else {
-      setExportTargetReq(null)
+      setExportTargetReq(typedRaw ? rawRequest(selectedProviders, 1, pageSize, false) : null)
       setExportProviders(selectedProviders)
     }
     setExportCacheOnly(false)
@@ -562,6 +588,7 @@ export function QueryWorkspace({
     if (legacyMode) {
       return (lastSearchReq ? formatLegacyReqForDisplay(lastSearchReq) : '') || searchText.trim()
     }
+    if (typedRaw) return searchText.trim()
     return JSON.stringify(cleanStructured(structuredForm))
   }
 
@@ -771,6 +798,10 @@ export function QueryWorkspace({
           </Button>
         </div>
 
+        {isRawSyntax(searchText) && (
+          <p className="vl-support m-0">识别为引擎原生语法，将原样发送给所选引擎。各家写法不同，建议只选一个。</p>
+        )}
+
         <div className="vl-querybar-options flex flex-wrap items-center gap-x-6 gap-y-2">
           <EngineSelector
             compact
@@ -884,7 +915,7 @@ export function QueryWorkspace({
 
         {syntaxOpen && (
           <div className="vl-syntax">
-            {legacyMode ? (
+            {legacyMode || typedRaw ? (
               <span className="vl-support">当前是某个引擎的原始语法，不做转换。</span>
             ) : !hasStructuredValues(structuredForm) ? (
               <span className="vl-support">输入检索条件后，这里显示发给每个引擎的实际语法。</span>

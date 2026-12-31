@@ -78,6 +78,36 @@ const KNOWN_KEYS: Record<string, keyof StructuredQuery> = {
   org: 'org',
 }
 
+/** Fields an engine knows that have no structured counterpart. */
+const ENGINE_ONLY_KEYS = new Set([
+  'body', 'response', 'header', 'headers', 'server', 'cert', 'ssl', 'favicon', 'icon_hash', 'iconhash', 'icp',
+  'hostname', 'status_code', 'is_domain', 'country_cn', 'city_cn', 'province', 'province_cn', 'os', 'banner',
+])
+
+/**
+ * Whether the input is one engine's own syntax, which the structured fields cannot express: NOT, OR,
+ * `!=`, grouping or a field only that engine has. Splitting it into fields would change what it asks
+ * for (`NOT title:"x"` would search for x), so it has to be sent as typed.
+ */
+export function isRawSyntax(raw: string): boolean {
+  // what is inside quotes is a value, not syntax
+  const bare = raw.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""')
+  if (/\|\||!=/.test(bare)) return true
+
+  let hasField = false
+  for (const [, name, value] of bare.matchAll(/(?:^|[\s(])([a-zA-Z_][\w.]*)\s*(?:==|[:=])\s*(""|[^\s()]*)/g)) {
+    const key = name.toLowerCase()
+    const engineOnly = !KNOWN_KEYS[key] && (value === '""' || ENGINE_ONLY_KEYS.has(key) || key.startsWith('http.'))
+    if (engineOnly) return true
+    if (KNOWN_KEYS[key]) hasField = true
+  }
+  // only beside a field: "404 NOT FOUND" on its own is a title to look for
+  return (
+    hasField &&
+    (/\b(NOT|OR)\b/.test(bare) || /\b(not|or)\s*(\(|[\w.]+\s*[:=])/i.test(bare) || /\(\s*[\w.]+\s*[:=]/.test(bare))
+  )
+}
+
 const IPV4_OR_CIDR_RE = /^(\d{1,3}\.){3}\d{1,3}(\/\d{1,2})?$/
 const IPV6_OR_CIDR_RE = /^[0-9a-fA-F:]+(\/\d{1,3})?$/
 const DOMAIN_LIKE_RE = /^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$/
@@ -177,7 +207,7 @@ function splitFieldExpression(token: string): { field: keyof StructuredQuery; va
 export function parseUnifiedSearchInput(raw: string): StructuredQuery {
   const out: StructuredQuery = { ...EMPTY_STRUCTURED }
   const trimmed = raw.trim()
-  if (!trimmed) return out
+  if (!trimmed || isRawSyntax(trimmed)) return out
 
   const tokens = tokenizeSearchInput(trimmed)
   const bareWords: string[] = []
