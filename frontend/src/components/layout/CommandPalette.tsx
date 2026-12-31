@@ -14,7 +14,13 @@ interface Command {
   run: () => void
 }
 
-export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
+interface Props {
+  open: boolean
+  /** `dismissed` when the reader backed out rather than picking something. */
+  onClose: (dismissed?: boolean) => void
+}
+
+export function CommandPalette({ open, onClose }: Props) {
   const navigate = useNavigate()
   const role = useAuthStore((s) => s.user?.role)
   const openAi = useUiStore((s) => s.openAi)
@@ -63,7 +69,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       open={open}
       size="sm"
       onClose={() => {
-        onClose()
+        onClose(true)
         return true
       }}
     >
@@ -82,7 +88,10 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
             setCursor(0)
           }}
           onKeyDown={(e: React.KeyboardEvent) => {
-            if (e.key === 'ArrowDown') {
+            // Carbon's search box keeps Escape to itself; with nothing left to clear it closes the dialog.
+            if (e.key === 'Escape' && !text && !e.nativeEvent.isComposing) {
+              onClose(true)
+            } else if (e.key === 'ArrowDown') {
               e.preventDefault()
               setCursor(Math.min(active + 1, commands.length - 1))
             } else if (e.key === 'ArrowUp') {

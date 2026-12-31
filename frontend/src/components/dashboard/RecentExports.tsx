@@ -61,7 +61,7 @@ export function RecentExports({ tasks, failed, retry }: Props) {
                     onClick={() => setOpen(expanded ? null : t.id)}
                   >
                     {expanded ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
-                    <span className="min-w-0 flex-1">
+                    <span className="vl-dash-grow">
                       <span className="vl-dash-title">{label}</span>
                       <span className="vl-dash-support vl-dash-meta">
                         <span>{t.fetched_count.toLocaleString()} 条</span>
